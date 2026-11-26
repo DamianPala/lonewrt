@@ -5,7 +5,8 @@ Every subcommand takes --run DIR, the guest's run directory: disk.img (the guest
 sockets QEMU listens on (console.sock, monitor.sock, modem.sock), qemu.pid, ssh_port, console.log
 (everything the guest printed on ttyS0) and markers.tsv (host time of every LWVM-MARK line).
 
-  start       boot QEMU in the background (KVM, user-mode networking only, nothing needs root)
+  start       boot QEMU in the background (KVM, user-mode networking only, nothing needs root);
+              --https also forwards a host port to LAN:443 and writes it to https_port
   wait-ready  follow the console until this boot's LWVM-READY line, or cut the power on a marker
   sh          run a shell script in the guest over the serial console, print output, exit with rc
   link        set the wwan NIC's link up or down (QEMU monitor set_link)
@@ -94,7 +95,7 @@ def link_nic(a):
     ]
 
 
-def nic_args(a, ssh_port, lan_net, lan_host):
+def nic_args(a, ssh_port, lan_net, lan_host, https_port=None):
     if a.guest and a.udp_fwd:
         # a guest that is reached from the host through a UDP port (a WireGuard peer behind the
         # NAT64 of tests/vm/96-clat-verify.sh): user-mode networking that is not restricted (slirp does
@@ -119,7 +120,8 @@ def nic_args(a, ssh_port, lan_net, lan_host):
     nics = [
         "-netdev",
         f"user,id=lan,restrict=on,net={lan_net},host={lan_host},"
-        f"hostfwd=tcp:127.0.0.1:{ssh_port}-{a.lan_ip}:22",
+        f"hostfwd=tcp:127.0.0.1:{ssh_port}-{a.lan_ip}:22"
+        + (f",hostfwd=tcp:127.0.0.1:{https_port}-{a.lan_ip}:443" if https_port else ""),
         "-device",
         "virtio-net-pci,netdev=lan,id=lan-nic,mac=52:54:00:52:48:01,addr=0x3",
         "-netdev",
@@ -150,6 +152,7 @@ def cmd_start(a):
             pass
     qemu = shutil.which("qemu-system-x86_64") or sys.exit("vm: qemu-system-x86_64 not found")
     ssh_port = free_port()
+    https_port = free_port() if a.https else None
     lan_net, lan_host = lan_addresses(a.lan_ip)
     argv = [
         qemu,
@@ -187,7 +190,7 @@ def cmd_start(a):
             "-serial",
             "chardev:xfer",
         ]
-    argv += nic_args(a, ssh_port, lan_net, lan_host) + [
+    argv += nic_args(a, ssh_port, lan_net, lan_host, https_port) + [
         "-monitor",
         f"unix:{run_path(run, 'monitor.sock')},server=on,wait=off",
         "-pidfile",
@@ -198,6 +201,9 @@ def cmd_start(a):
     ]
     with open(run_path(run, "ssh_port"), "w", encoding="ascii") as f:
         f.write(f"{ssh_port}\n")
+    if https_port:
+        with open(run_path(run, "https_port"), "w", encoding="ascii") as f:
+            f.write(f"{https_port}\n")
     res = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if res.returncode != 0:
         sys.exit(f"vm: QEMU failed to start: {res.stderr.strip()}")
@@ -443,6 +449,9 @@ def main():
     p.add_argument("--mem", type=int, default=256)
     p.add_argument("--internet", action="store_true", help="wwan NIC with NAT to the real internet")
     p.add_argument("--xfer", action="store_true", help="an extra, unlogged UART (see recv)")
+    p.add_argument(
+        "--https", action="store_true", help="forward a host port to LAN:443 (LuCI), see https_port"
+    )
     p.add_argument("--guest", action="store_true", help="a small LAN guest: only the link NIC (or --udp-fwd)")
     p.add_argument("--wwan-peer", help="unix socket path of a host program that is the wwan NIC's peer")
     p.add_argument(

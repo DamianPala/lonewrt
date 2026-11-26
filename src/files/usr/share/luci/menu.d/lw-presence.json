@@ -1,0 +1,13 @@
+{
+	"admin/status/presence": {
+		"title": "Presence",
+		"order": 8,
+		"action": {
+			"type": "view",
+			"path": "status/presence"
+		},
+		"depends": {
+			"acl": [ "lw-presence" ]
+		}
+	}
+}

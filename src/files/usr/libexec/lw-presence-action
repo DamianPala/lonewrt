@@ -1,0 +1,186 @@
+#!/bin/sh
+# The program behind the LuCI page Status > Presence (SPEC R87 to R87i, R84, R84c, R79b, D255). The page
+# runs it with fs.exec_direct, which the ACL file lw-presence.json allows call by call, so it is the
+# only way the page reads or changes presence. It talks to /usr/sbin/lw-presence and to the uci config
+# lw_state, nothing else, and checks every argument against a fixed word or a MAC pattern before it
+# uses it: no argument goes into a shell string. busybox ash.
+#
+#   summary                  one JSON object, exit 0, on stdout:
+#                              {"presence":"off"}                      the switch is off, nothing is read
+#                              {"presence":"on","ready":false}         the read cache is not made yet;
+#                                                                     `lw-presence ready` has started it
+#                                                                     (detached); the page asks again in 10 s (R87i)
+#                              {"presence":"on","error":"read"}        the data cannot be read (a read fails,
+#                                                                     or `lw-presence ready` exits 2: the cache build failed)
+#                              the whole page, see luci.awk (one `lw-presence query multi`)
+#   csv stays|hours          the content of presence-stays.csv or presence-hours.csv (R86e, R87g) on
+#                            stdout; exit 1 and a line on stderr when it cannot be made
+#   presence on|off confirm  the switch (R84): `off` only with the word `confirm`, since it deletes the
+#                            presence data and the class settings for good (R84c); a switch already in
+#                            the state asked for writes nothing
+#   alert arrived|empty on|off   the alert switch (R85, R87e), `lw_state.settings.alert_*`, committed
+#                            only on a change (R84d, R87i); refused while presence is off
+#   class MAC auto|home|guest    the class setting of a device (R79b), MAC as aa:bb:cc:dd:ee:ff
+# The actions that write take one lock, so two calls never run at once (lw-presence has none between two
+# `class` calls); one that cannot get it in LW_PRESENCE_ACTION_WAIT seconds says so. A write answers
+# {"ok":true,...} or, when it could not be done, {"ok":false,"error":"..."} with exit 0; a call the page
+# never makes (an unknown word, a bad MAC, `off` without `confirm`) prints a usage line on stderr and
+# exits 2 and changes nothing.
+umask 077
+
+LWP=/usr/sbin/lw-presence
+LIB=${LW_PRESENCE_LIB:-/usr/share/lw/presence}
+LOCK=${LW_PRESENCE_ACTION_LOCK:-/tmp/lw-presence-action.lock}
+WAIT=${LW_PRESENCE_ACTION_WAIT:-20}
+READ_LIMIT=45    # seconds: uhttpd stops a CGI program at 60
+
+usage() {
+    echo "usage: lw-presence-action summary | csv stays|hours | presence on|off confirm | alert arrived|empty on|off | class MAC auto|home|guest" >&2
+    exit 2
+}
+
+# the stored settings go through the helpers of the bot (AGENTS.md): nt_ls_get, nt_ls_set, nt_presence_on
+. /usr/lib/lw/lang.sh
+switch_on() { nt_presence_on; }
+reply_error() { printf '{"ok":false,"error":"%s"}\n' "$1"; }
+
+now_epoch() {
+    if [ -n "${LW_PRESENCE_NOW_FILE:-}" ]; then head -n 1 "$LW_PRESENCE_NOW_FILE"; else date +%s; fi
+}
+zone() { [ -z "${LW_PRESENCE_TZ:-}" ] || { printf '%s\n' "$LW_PRESENCE_TZ"; return; }; { cat /etc/TZ 2>/dev/null || uci -q get system.@system[0].timezone; } | head -n 1; }
+
+# ready: `lw-presence ready` exits 0 when a read is answered from the cache at once, 1 when it is not
+# (the recorder has started the detached build itself, R87i), 2 when the build for this history failed
+cache_state() { _rc=0; "$LWP" ready >/dev/null 2>&1 || _rc=$?; }
+
+# month_start NOW TZ: the first of the 12 months that end with the current one, YYYY-MM
+month_start() {
+    _ym=$(awk -f "$LIB/lib.awk" -e 'BEGIN { tz_init(tz); print ymk(ldn(t)) }' -v tz="$2" -v t="$1") || return 1
+    _y=${_ym%??}
+    _m=${_ym#????}
+    _i=$((_y * 12 + ${_m#0} - 1 - 11))
+    printf '%04d-%02d\n' $((_i / 12)) $((_i % 12 + 1))
+}
+
+do_summary() {
+    if ! switch_on; then
+        printf '{"presence":"off"}\n'
+        return 0
+    fi
+    cache_state
+    case $_rc in
+        0) ;;
+        2)
+            # the build for this history failed: no build is coming, so waiting would never end
+            printf '{"presence":"on","error":"read"}\n'
+            return 0
+            ;;
+        *)
+            printf '{"presence":"on","ready":false}\n'
+            return 0
+            ;;
+    esac
+    _now=$(now_epoch)
+    _tz=$(zone)
+    _from=$(month_start "$_now" "$_tz") || { printf '{"presence":"on","error":"read"}\n'; return 0; }
+    _tg=0
+    [ -z "$(uci -q get lonewrt.notify.token)" ] || [ -z "$(uci -q get lonewrt.notify.chat)" ] || _tg=1
+    _out=$(timeout "$READ_LIMIT" "$LWP" query multi now "calendar:$_from:12" nights stays:30 hours:30 gaps classes:30 2>/dev/null) ||
+        { printf '{"presence":"on","error":"read"}\n'; return 0; }
+    printf '%s\n' "$_out" | awk -f "$LIB/lib.awk" -f "$LIB/luci.awk" -v tz="$_tz" -v now="$_now" -v telegram="$_tg" \
+        -v alert_arrived="$(nt_ls_get alert_arrived 0)" \
+        -v alert_empty="$(nt_ls_get alert_empty 0)" ||
+        printf '{"presence":"on","error":"read"}\n'
+}
+
+do_csv() {
+    cache_state
+    case $_rc in
+        0) ;;
+        2)
+            echo "the presence data cannot be read" >&2
+            exit 1
+            ;;
+        *)
+            echo "the presence data are being prepared" >&2
+            exit 1
+            ;;
+    esac
+    _dir=$(mktemp -d /tmp/lw-presence-csv.XXXXXX) || exit 1
+    trap 'rm -rf "$_dir"' EXIT
+    timeout "$READ_LIMIT" "$LWP" query csv "$1" "$_dir/out.csv" >/dev/null || { echo "the CSV could not be made" >&2; exit 1; }
+    cat "$_dir/out.csv"
+}
+
+# locked COMMAND...: runs the command with the lock of the writing actions, fd 9 (the detached cache
+# build that a class change starts closes fd 9, so it never holds the lock)
+locked() {
+    exec 9>"$LOCK" || { reply_error "lock"; return 0; }
+    timeout "$WAIT" flock -x 9 || { reply_error "busy"; return 0; }
+    "$@"
+}
+
+do_presence() {
+    case $1 in
+        on)
+            ! switch_on || { printf '{"ok":true,"presence":"on"}\n'; return 0; }
+            "$LWP" on >/dev/null 2>&1 || { reply_error "on"; return 0; }
+            printf '{"ok":true,"presence":"on"}\n'
+            ;;
+        off)
+            switch_on || { printf '{"ok":true,"presence":"off"}\n'; return 0; }
+            "$LWP" off >/dev/null 2>&1 || { reply_error "off"; return 0; }
+            printf '{"ok":true,"presence":"off"}\n'
+            ;;
+    esac
+}
+
+do_alert() {
+    switch_on || { reply_error "presence-off"; return 0; }
+    _v=0
+    [ "$2" != on ] || _v=1
+    nt_ls_set "alert_$1" "$_v" 0 || { reply_error "save"; return 0; }
+    printf '{"ok":true,"alert":"%s","value":"%s"}\n' "$1" "$2"
+}
+
+do_class() {
+    switch_on || { reply_error "presence-off"; return 0; }
+    "$LWP" class "$1" "$2" >/dev/null 2>&1 || { reply_error "class"; return 0; }
+    printf '{"ok":true,"class":"%s"}\n' "$2"
+}
+
+# mac_ok MAC: six pairs of hex digits with colons
+mac_ok() {
+    case $1 in
+        [0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]) return 0 ;;
+    esac
+    return 1
+}
+
+case ${1:-}:$# in
+    summary:1) do_summary ;;
+    csv:2)
+        case $2 in stays | hours) do_csv "$2" ;; *) usage ;; esac
+        ;;
+    presence:2)
+        [ "$2" = on ] || usage
+        locked do_presence on
+        ;;
+    presence:3)
+        [ "$2" = off ] && [ "$3" = confirm ] || usage
+        locked do_presence off
+        ;;
+    alert:3)
+        case $2:$3 in
+            arrived:on | arrived:off | empty:on | empty:off) locked do_alert "$2" "$3" ;;
+            *) usage ;;
+        esac
+        ;;
+    class:3)
+        mac_ok "$2" || usage
+        case $3 in auto | home | guest) ;; *) usage ;; esac
+        _mac=$(printf '%s' "$2" | tr 'A-F' 'a-f')
+        locked do_class "$_mac" "$3"
+        ;;
+    *) usage ;;
+esac

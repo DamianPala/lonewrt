@@ -61,8 +61,16 @@ cmp -s "$F/etc/dropbear/authorized_keys" "$FIX/fake-full-authorized_keys" ||
 [ "$(stat -c %a "$D/etc/init.d/lw-firstboot")" = 755 ] || fail "lw-firstboot is not executable"
 [ "$(stat -c %a "$D/usr/lib/lw/lw-apn")" = 755 ] || fail "lw-apn is not executable"
 [ "$(stat -c %a "$D/usr/lib/lw/common.sh")" = 644 ] || fail "common.sh is not 0644"
-for f in usr/sbin/lw-heartbeat etc/hotplug.d/ntp/30-lw-nlbwmon; do
+for f in usr/sbin/lw-heartbeat etc/hotplug.d/ntp/30-lw-nlbwmon usr/libexec/lw-presence-action; do
     [ "$(stat -c %a "$D/$f")" = 755 ] || fail "$f is not executable"
+done
+# R87, D255: the files of the presence page are in the generic and in a tailscale overlay, data files 0644
+for o in "$D" "$RENDER/ts-plain"; do
+    for f in www/luci-static/resources/view/status/presence.js usr/share/luci/menu.d/lw-presence.json \
+        usr/share/rpcd/acl.d/lw-presence.json usr/share/lw/presence/luci.awk; do
+        [ "$(stat -c %a "$o/$f")" = 644 ] || fail "$f is not 0644 in ${o##*/}"
+    done
+    [ "$(stat -c %a "$o/usr/libexec/lw-presence-action")" = 755 ] || fail "lw-presence-action is not 0755 in ${o##*/}"
 done
 # Directory modes become those of /, /etc, /usr/sbin ... in the image (cp -p in ImageBuilder)
 bad=$(find "$D" "$F" -type d ! -perm 755 ! -path "$F/etc/dropbear" ! -path "$F/etc/tailscale")

@@ -112,6 +112,21 @@ check_watchcat() {
     grep -qx "	option lw_family_check '1'" "$img/etc/config/watchcat" || fail "image's /etc/config/watchcat lacks the hook option"
 }
 
+# check_luci ROOTFS: R87, D255. Every image holds the files of the presence page and its program, as
+# the overlay has them: the page, the menu entry, the ACL file, the awk file and the program (the only
+# executable one), none with a placeholder left; the page is English and loads nothing from outside
+check_luci() {
+    local r=$1 f
+    for f in www/luci-static/resources/view/status/presence.js usr/share/luci/menu.d/lw-presence.json \
+        usr/share/rpcd/acl.d/lw-presence.json usr/share/lw/presence/luci.awk usr/libexec/lw-presence-action; do
+        cmp -s "$r/$f" "$FW/src/files/$f" || fail "R87: the image's /$f is not the repository's"
+        ! grep -qE '@[A-Z][A-Z0-9_]*@' "$r/$f" || fail "R87: a placeholder is left in /$f"
+    done
+    [ -x "$r/usr/libexec/lw-presence-action" ] || fail "D255: /usr/libexec/lw-presence-action is not executable"
+    ! grep -qE 'https?://' "$r/www/luci-static/resources/view/status/presence.js" ||
+        fail "R89: the presence page names an address outside the router"
+}
+
 # check_clat ROOTFS: R76e, R76 to R76d. Every image holds what the translation of an IPv6-only
 # session needs: netifd's protocol 464xlat with its helper, the kernel module nat46 of the kernel of
 # this very image, and lonewrt's check and the hotplug file that starts it, which pass the syntax
@@ -202,6 +217,7 @@ R=$SCRATCH/generic/rootfs
 check_qmi "$R"
 check_watchcat "$R"
 check_clat "$R"
+check_luci "$R"
 cmp -s "$R/etc/init.d/odhcpd" "$FW/src/files/etc/init.d/odhcpd" ||
     fail "generic image does not contain the LAN IPv6 odhcpd init"
 assert_absent "$R" "${LW_VALUES[@]}" "${FAKE_VALUES[@]}"
@@ -254,6 +270,7 @@ R=$SCRATCH/fake/rootfs
 check_qmi "$R"
 check_watchcat "$R"
 check_clat "$R"
+check_luci "$R"
 assert_present "$R" "${FAKE_VALUES[@]}"
 assert_absent "$R" "${LW_VALUES[@]}"
 grep -qxF '0 10 * * 1 /usr/sbin/lw-notify balance' "$R/etc/crontabs/root" ||

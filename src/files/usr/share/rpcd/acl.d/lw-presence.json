@@ -1,0 +1,25 @@
+{
+	"lw-presence": {
+		"description": "Grant access to the presence page (Status > Presence)",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/lw-presence-action summary": [ "exec" ],
+				"/usr/libexec/lw-presence-action csv stays": [ "exec" ],
+				"/usr/libexec/lw-presence-action csv hours": [ "exec" ]
+			}
+		},
+		"write": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/lw-presence-action presence on": [ "exec" ],
+				"/usr/libexec/lw-presence-action presence off confirm": [ "exec" ],
+				"/usr/libexec/lw-presence-action alert arrived on": [ "exec" ],
+				"/usr/libexec/lw-presence-action alert arrived off": [ "exec" ],
+				"/usr/libexec/lw-presence-action alert empty on": [ "exec" ],
+				"/usr/libexec/lw-presence-action alert empty off": [ "exec" ],
+				"/usr/libexec/lw-presence-action class *": [ "exec" ]
+			}
+		}
+	}
+}
