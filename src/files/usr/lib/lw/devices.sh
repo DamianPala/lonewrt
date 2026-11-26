@@ -464,8 +464,8 @@ nt_devices_text() {
     } >"$NT_RUN/stations"
     nt_devices_list >"$NT_RUN/dev_list"
     read -r _ _dn _dc _ds <"$NT_RUN/dev_list"
-    _dcon=$(sed -n 's/^C //p' "$NT_RUN/dev_list" | nt_hf)
-    _doff=$(sed -n 's/^O //p' "$NT_RUN/dev_list" | nt_hf)
+    _dcon=$(sed -n 's/^C //p' "$NT_RUN/dev_list" | nt_hfd)
+    _doff=$(sed -n 's/^O //p' "$NT_RUN/dev_list" | nt_hfd)
     if [ "$NT_DATA" = ok ]; then
         _dtxt=$(nt_t dev.head "$(nt_data_gb)" "$(nt_data_since)")
         [ -z "$_dcon" ] || _dtxt="$_dtxt

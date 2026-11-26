@@ -239,8 +239,12 @@ nt_defuse() {
 # a file holds. The tags of the messages are written by the code and stand only around such text.
 nt_h() { printf '%s' "$1" | nt_hf; }
 
-# nt_hf: nt_h for a stream of lines (the device list).
+# nt_hf: nt_h for a stream of lines.
 nt_hf() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+
+# nt_hfd: nt_hf for the lines of the device list, which also must not carry a time marker (R39f): what
+# nt_defuse does, as sed does it (every "@@T" gets a space, left to right, so none is left).
+nt_hfd() { sed 's/@@T/@ @T/g' | nt_hf; }
 
 # nt_hd TEXT: nt_h for the texts that also must not carry a time marker (R39f).
 nt_hd() {
