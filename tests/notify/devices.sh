@@ -27,15 +27,15 @@ GB=1000000000
 
 # The R44 picture: two phones and an unnamed one on Wi-Fi, a PC on the cable, a laptop that is not
 # here any more but used 24.9 GB, and the router's own speed tests
-wifi_client hostapd.phy0-ap0 2437 aa:bb:cc:00:00:02 66:8a:a5:ac:6e:94 aa:bb:cc:00:00:09=noassoc
+wifi_client hostapd.phy0-ap0 2437 aa:bb:cc:00:00:02 66:aa:bb:00:be:ef aa:bb:cc:00:00:09=noassoc
 wifi_client hostapd.phy1-ap0 5180 aa:bb:cc:00:00:01
-arp_set aa:bb:cc:00:00:01 aa:bb:cc:00:00:02 66:8a:a5:ac:6e:94 aa:bb:cc:00:00:07
+arp_set aa:bb:cc:00:00:01 aa:bb:cc:00:00:02 66:aa:bb:00:be:ef aa:bb:cc:00:00:07
 lease_set "aa:bb:cc:00:00:01 192.168.1.20 Alice-iPhone" "aa:bb:cc:00:00:02 192.168.1.21 Galaxy-S21" \
-    "66:8a:a5:ac:6e:94 192.168.1.22 *" "aa:bb:cc:00:00:07 192.168.1.23 cable-pc" \
+    "66:aa:bb:00:be:ef 192.168.1.22 *" "aa:bb:cc:00:00:07 192.168.1.23 cable-pc" \
     "11:22:33:44:55:66 192.168.1.24 old-laptop"
 nlbw_set "aa:bb:cc:00:00:01 $((12 * GB)) 400000000" \
     "aa:bb:cc:00:00:02 $((2 * GB)) 1100000000" \
-    "66:8a:a5:ac:6e:94 130350000 50000000" \
+    "66:aa:bb:00:be:ef 130350000 50000000" \
     "aa:bb:cc:00:00:07 800000000 100000000" \
     "11:22:33:44:55:66 $((20 * GB)) $((4900000000))" \
     "00:00:00:00:00:00 300000000 200000000"
@@ -47,7 +47,7 @@ EXPECT="📱 <b>Devices</b> · 42 GB this month (since 1 Nov)
 • Alice-iPhone · 12.4 GB
 • Galaxy-S21 · 3.1 GB
 • cable-pc · 0.9 GB
-• Unknown device (…6e:94) · 0.2 GB
+• Unknown device (…be:ef) · 0.2 GB
 
 <b>Earlier this month (1)</b>
 • old-laptop · 24.9 GB
@@ -132,7 +132,7 @@ lw_expect_eq "$(ask)" "📱 <b>Devices</b> · data this month: unknown
 <b>Connected now (4)</b>
 • Alice-iPhone
 • Galaxy-S21
-• Unknown device (…6e:94)
+• Unknown device (…be:ef)
 • cable-pc" "without nlbwmon"
 tg_push "$TG_CHAT" /status
 pass
