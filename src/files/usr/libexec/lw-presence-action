@@ -12,7 +12,10 @@
 #                                                                     (detached); the page asks again in 10 s (R87i)
 #                              {"presence":"on","error":"read"}        the data cannot be read (a read fails,
 #                                                                     or `lw-presence ready` exits 2: the cache build failed)
-#                              the whole page, see luci.awk (one `lw-presence query multi`)
+#                              the whole page, see luci.awk (one `lw-presence query multi`); right after a
+#                                                                     class change (`lw-presence ready` exits 3, R83j) it
+#                                                                     also has "stale":true: the figures are the previous
+#                                                                     ones, and the page asks again until they have none
 #   csv stays|hours          the content of presence-stays.csv or presence-hours.csv (R86e, R87g) on
 #                            stdout; exit 1 and a line on stderr when it cannot be made
 #   presence on|off confirm  the switch (R84): `off` only with the word `confirm`, since it deletes the
@@ -49,8 +52,9 @@ now_epoch() {
 }
 zone() { [ -z "${LW_PRESENCE_TZ:-}" ] || { printf '%s\n' "$LW_PRESENCE_TZ"; return; }; { cat /etc/TZ 2>/dev/null || uci -q get system.@system[0].timezone; } | head -n 1; }
 
-# ready: `lw-presence ready` exits 0 when a read is answered from the cache at once, 1 when it is not
-# (the recorder has started the detached build itself, R87i), 2 when the build for this history failed
+# ready: `lw-presence ready` exits 0 when a read is answered from the cache at once, 3 when it is, but
+# from the previous cache while the new one is made (R83j), 1 when it is not (the recorder has started
+# the detached build itself, R87i), 2 when the build for this history failed
 cache_state() { _rc=0; "$LWP" ready >/dev/null 2>&1 || _rc=$?; }
 
 # month_start NOW TZ: the first of the 12 months that end with the current one, YYYY-MM
@@ -68,8 +72,10 @@ do_summary() {
         return 0
     fi
     cache_state
+    _stale=0
     case $_rc in
         0) ;;
+        3) _stale=1 ;;
         2)
             # the build for this history failed: no build is coming, so waiting would never end
             printf '{"presence":"on","error":"read"}\n'
@@ -87,7 +93,7 @@ do_summary() {
     [ -z "$(uci -q get lonewrt.notify.token)" ] || [ -z "$(uci -q get lonewrt.notify.chat)" ] || _tg=1
     _out=$(timeout "$READ_LIMIT" "$LWP" query multi now "calendar:$_from:12" nights stays:30 hours:30 gaps classes:30 2>/dev/null) ||
         { printf '{"presence":"on","error":"read"}\n'; return 0; }
-    printf '%s\n' "$_out" | awk -f "$LIB/lib.awk" -f "$LIB/luci.awk" -v tz="$_tz" -v now="$_now" -v telegram="$_tg" \
+    printf '%s\n' "$_out" | awk -f "$LIB/lib.awk" -f "$LIB/luci.awk" -v tz="$_tz" -v now="$_now" -v telegram="$_tg" -v stale="$_stale" \
         -v alert_arrived="$(nt_ls_get alert_arrived 0)" \
         -v alert_empty="$(nt_ls_get alert_empty 0)" ||
         printf '{"presence":"on","error":"read"}\n'
@@ -96,7 +102,7 @@ do_summary() {
 do_csv() {
     cache_state
     case $_rc in
-        0) ;;
+        0 | 3) ;;
         2)
             echo "the presence data cannot be read" >&2
             exit 1

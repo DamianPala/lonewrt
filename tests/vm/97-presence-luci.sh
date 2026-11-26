@@ -99,7 +99,8 @@ check "an empty history: no stays, a month without data (R87b, R87c)" is 'docume
 # the TV carries a hostile name, as a guest's DHCP request could (R89): the page must show it as text
 # no real pass between the feed and the checks; 40 days of 5-minute samples ending now: a TV, a stay of
 # two phones that ended 20 days ago, a visit, a stay of two phones that goes on, no samples on one whole
-# day and for some hours of another
+# day and for some hours of another. The TV is active every 35 min, which makes every hour at least a
+# quarter (R80, the TV counts), except for 3 hours a week ago: it is only there then, so those hours are empty
 must "cron stopped, the clock marker set" vm_sh '/etc/init.d/cron stop; mkdir -p /var/state; : >/var/state/dnsmasqsec'
 vm_sh 'mkdir -p /etc/lw-notify; { printf "00:11:22:00:00:01\t<img src=x onerror=window.lwpXss=1>TV living room\n"; printf "a2:aa:aa:00:00:01\tiPhone 15\n"
     printf "a6:bb:bb:00:00:02\tPixel 8\n"; printf "aa:cc:cc:00:00:03\tRedmi Note\n"; printf "a2:dd:dd:00:00:04\tiPhone 14\n"
@@ -111,7 +112,8 @@ awk -v S="$S" '"'"'BEGIN {
         t = S - s
         if (t >= 12 * 288 && t < 13 * 288) continue
         if (t >= 5 * 288 + 36 && t < 5 * 288 + 84) continue
-        line = s " 001122000001:" ((t % 7 == 0) ? "a" : "p")
+        idle = (t >= 7 * 288 && t < 7 * 288 + 36)
+        line = s " 001122000001:" ((t % 7 == 0 && !idle) ? "a" : "p")
         if (t >= 20 * 288 + 120 && t < 25 * 288) line = line " a2aaaa000001:" ((t % 3 == 0) ? "a" : "p") " a6bbbb000002:p"
         if (t >= 10 * 288 && t < 10 * 288 + 12) line = line " aacccc000003:p"
         if (t < 2 * 288 + 100) line = line " a2dddd000004:" ((t % 4 == 0) ? "a" : "p") " a6eeee000005:p"

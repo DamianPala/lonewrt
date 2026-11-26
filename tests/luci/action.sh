@@ -362,13 +362,25 @@ lw_expect_eq "$OUT" '{"ok":true,"class":"guest"}' "class with a detached cache b
 flock -n "$LOCK" true || lw_fail "the detached build still holds the lock of the action program"
 rc=0
 lw-presence ready || rc=$?
-lw_expect_eq "$rc" 1 "the build is still running"
+lw_expect_eq "$rc" 3 "the build is still running: the previous cache answers"
+# the figures of the previous cache carry "stale":true, so the page keeps asking (R83j, R87i)
+act summary
+lw_expect_eq "$RC" 0 "a stale summary: exit 0"
+pr_expect_has "$OUT" '^\{"presence":"on","ready":true,"stale":true,"today":' "a stale summary says so"
+printf '%s\n' "$OUT" >"$J"
+lw_expect_eq "$(jq '@.stale')" true "stale is a JSON true"
+lw_expect_eq "$(jq '@.devices[*].mac' | wc -l | tr -d ' ')" 4 "and still holds the figures"
+act csv stays
+lw_expect_eq "$RC" 0 "the CSV is served from the previous cache"
 n=0
 while ! lw-presence ready; do
     n=$((n + 1))
     [ "$n" -le 30 ] || lw_fail "the detached build never finished"
     sleep 1
 done
+act summary
+pr_expect_has "$OUT" '^\{"presence":"on","ready":true,"today":' "after the build the summary is final"
+pr_expect_no "$OUT" '"stale"' "and carries no stale"
 rm -f "$T/pr/nice-delay"
 
 # --- bad calls in general -----------------------------------------------------------------------------------

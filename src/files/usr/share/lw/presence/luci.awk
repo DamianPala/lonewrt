@@ -2,7 +2,8 @@
 # `lw-presence query multi now calendar:YYYY-MM:12 nights stays:30 hours:30 gaps classes:30` prints and
 # writes one JSON object. Loaded after lib.awk (`awk -f lib.awk -f luci.awk`), busybox awk. The times are
 # the router's local `YYYY-MM-DD HH:MM` (fdt of lib.awk), so the page never has to know the zone.
-# Variables: tz, now (epoch), alert_arrived, alert_empty, telegram (0|1).
+# Variables: tz, now (epoch), alert_arrived, alert_empty, telegram (0|1), stale (0|1: the previous cache
+# answered after a class change, R83j; the object then carries "stale":true).
 
 # a JSON string: control characters become spaces, a backslash and a quote are escaped; other bytes
 # (the UTF-8 of a device name) go through as they are. A loop, not gsub: the backslashes of a gsub
@@ -73,7 +74,7 @@ function gaps_json(   i, a, b, out) {
 
 END {
     if (cmonth != "") cal = push(cal, month_json())
-    printf "{\"presence\":\"on\",\"ready\":true,\"today\":%s,", js(substr(fdt(now), 1, 10))
+    printf "{\"presence\":\"on\",\"ready\":true,%s\"today\":%s,", (stale + 0 ? "\"stale\":true," : ""), js(substr(fdt(now), 1, 10))
     printf "\"now\":{\"state\":%s,\"since\":%s,\"phones\":%d,\"active\":[%s]},", js(nstate), js(nsince), nphones, nactive
     printf "\"nights\":{\"total\":%d,\"current\":{\"month\":%s,\"nights\":%d,\"stays\":%d},\"busiest\":%s,\"busiest_nights\":%d},",
         ntotal, js(ncur), ncurn, ncurs, js(nbest), nbestn

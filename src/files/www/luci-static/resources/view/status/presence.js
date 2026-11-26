@@ -481,6 +481,17 @@ function refresh(ctx) {
 			paint(ctx);
 			return;
 		}
+		if (d.presence === 'on' && d.stale === true) {
+			/* the previous figures while the router makes the new ones (R83j): show them and ask again */
+			ctx.tries++;
+			ctx.preparing = false;
+			ctx.updating = true;
+			ctx.data = d;
+			if (ctx.tries <= RETRY_MAX)
+				ctx.timer = window.setTimeout(function() { refresh(ctx); }, RETRY_MS);
+			paint(ctx);
+			return;
+		}
 		ctx.data = d;
 		ctx.tries = 0;
 		ctx.preparing = false;
@@ -530,6 +541,10 @@ return view.extend({
 		if (data.presence === 'on' && data.ready === false) {
 			ctx.tries = 1;
 			ctx.preparing = true;
+			ctx.timer = window.setTimeout(function() { refresh(ctx); }, RETRY_MS);
+		} else if (data.presence === 'on' && data.stale === true) {
+			ctx.tries = 1;
+			ctx.updating = true;
 			ctx.timer = window.setTimeout(function() { refresh(ctx); }, RETRY_MS);
 		}
 		paint(ctx);

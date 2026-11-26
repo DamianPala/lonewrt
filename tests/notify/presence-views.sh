@@ -233,6 +233,7 @@ pb_ready
 export LW_PRESENCE_CACHE_FG=
 echo 4 >"$T/pr/nice-delay"
 lw-presence class "$TV" guest
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 3 "ready tells the previous cache answers"
 pb_ask /presence
 photo_ok "$PB_M" "$CAL_EN"
 sleep 8

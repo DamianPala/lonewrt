@@ -82,11 +82,13 @@ nt_pres_awk() {
 
 # nt_pres_gate: the answer can be given now: the clock is right and the recorder's cache is ready. Not
 # yet: a tap gets a pop-up and a command one line, nothing else (R86). Returns 1 then. `ready` exits 2
-# when the cache build failed: that answer says the data cannot be read, not "being prepared".
+# when the cache build failed: that answer says the data cannot be read, not "being prepared". It exits
+# 3 while the previous cache answers after a class change: that is ready, the views come from the old
+# cache and say nothing about it (R83j).
 nt_pres_gate() {
     _pgr=0
     if nt_clock_ok; then timeout 5 "$NT_PR_BIN" ready >/dev/null 2>&1 || _pgr=$?; else _pgr=1; fi
-    [ "$_pgr" != 0 ] || return 0
+    case $_pgr in 0 | 3) return 0 ;; esac
     _pgt=$(nt_t pres.wait)
     if [ "$_pgr" = 2 ]; then
         # the build of the class table failed (not "still being made"): say so, and log it once per answer
@@ -516,7 +518,10 @@ nt_pres_alert_text() {
             [ -z "$NT_PW_DAY" ] || _pas="$NT_PW_DAY $NT_PW_TIME"
             _paa=
             if [ "$4" != - ]; then
-                timeout 5 "$NT_PR_BIN" ready >/dev/null 2>&1 || return 1
+                # 3 is the previous cache answering after a class change (R83j): the name is there
+                _par=0
+                timeout 5 "$NT_PR_BIN" ready >/dev/null 2>&1 || _par=$?
+                case $_par in 0 | 3) ;; *) return 1 ;; esac
                 _pan=$(nt_pres_devname "$4") || return 1
                 _paa=$(nt_t pres.al.active "$_pan")
             fi

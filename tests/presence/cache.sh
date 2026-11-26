@@ -224,8 +224,9 @@ key1=$(cat /tmp/lw-presence/cache/key)
 export LW_PRESENCE_CACHE_FG=
 echo 4 >"$T/pr/nice-delay"
 lw-presence class "$TV" guest
-# `ready` (the bot and LuCI ask it before answering): yes at once, the previous cache answers (R83j)
-lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 0 "ready right after a class change"
+# `ready` (the bot and LuCI ask it before answering): yes at once, but 3, not 0: the previous cache
+# answers (R83j), which the LuCI page needs to tell
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 3 "ready right after a class change: the previous cache"
 t0=$(cut -d. -f1 /proc/uptime)
 now_out=$(pr_q now)
 classes_out=$(pr_q classes 0)
@@ -265,7 +266,7 @@ echo 'BEGIN { exit 1 }' >"$T/badlib0/pass1.awk"
 export LW_PRESENCE_LIB=$T/badlib0
 export LW_PRESENCE_CACHE_FG=
 lw-presence class "$TV" home
-lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 0 "ready while the build after a change runs"
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 3 "ready while the build after a change runs: the previous cache"
 sleep 4
 [ -f /tmp/lw-presence/cache.failed ] || lw_fail "setup: the build after the change did not fail"
 lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 2 "ready after the build failed"

@@ -36,11 +36,12 @@
 #   status                 presence=on|off and T <first sample> <newest sample> <valid samples> <devices>
 #   ready                  whether a read can answer now, without making the cache first (R83h; the
 #                          bot and LuCI answer "being prepared" instead of waiting about 30 s): exit 0
-#                          yes, also while the previous cache answers after a class change (R83j: the
-#                          new one is then started in the background); 1 not yet (presence off, or no
-#                          cache for this history: this starts the detached build, pr_cache_kick); 2 the
-#                          last build for this history failed (R83i, "cannot be read"). Prints
-#                          nothing, reads no history
+#                          yes, the cache is of the history as it is now; 3 yes, but the previous cache
+#                          answers after a class change (R83j: the new one is started in the
+#                          background; the LuCI page keeps asking until it gets 0, the bot treats 3 as
+#                          0); 1 not yet (presence off, or no cache for this history: this starts the
+#                          detached build, pr_cache_kick); 2 the last build for this history failed
+#                          (R83i, "cannot be read"). Prints nothing, reads no history
 #   query VIEW [ARG...]    a view of the history, below
 #
 # `query` prints tab separated lines, the first field is the type of the line. Times are epochs in the
@@ -976,10 +977,10 @@ pr_class() {
     pr_cache_kick
 }
 
-# pr_ready: a read can answer now (S3). 0 when the cache is of the flash as it is, or the previous one
-# can answer while a new one is made after a class change (R83j; the build is started in the
-# background); 2 when the build for this history failed; else the build is started, as a pass would,
-# and the answer is 1. Presence off is 1.
+# pr_ready: a read can answer now (S3). 0 when the cache is of the flash as it is; 3 when the previous
+# one can answer while a new one is made after a class change (R83j; the build is started in the
+# background), so a caller that shows the figures can tell that they are not final; 2 when the build for
+# this history failed; else the build is started, as a pass would, and the answer is 1. Presence off is 1.
 pr_ready() {
     pr_enabled || return 1
     pr_cache_fresh && return 0
@@ -988,7 +989,7 @@ pr_ready() {
     [ "$_rk" != "$(cat "$PR_RUN/cache.failed" 2>/dev/null)" ] || return 2
     if pr_cache_servable "$_rk"; then
         pr_cache_kick bg
-        return 0
+        return 3
     fi
     pr_cache_kick
     return 1
