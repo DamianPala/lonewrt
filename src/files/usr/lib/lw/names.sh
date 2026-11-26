@@ -21,13 +21,18 @@ NT_NM_SHOWN=12
 NT_NM_ASKS_MAX=16
 # Seconds a list of devices and a prompt stay valid (uptime clock, like the restart question)
 NT_NM_TTL=${LW_NOTIFY_NAME_TTL:-600}
-# The start of the prompt; a reply to a message that begins so is a name, whatever our memory says
-NT_NM_HEAD='✏️ Send the new name for'
-NT_NM_GONE='This request expired, tap ✏️ Name a device again.'
+
+# nt_nm_heads: the start of the prompt in every shipped language, one per line: the text of nm.prompt
+# up to its first bold name. A reply to a message that begins so is a name, whatever our memory
+# says, and whatever language the chat has now (R91e: a prompt may have been sent before a change).
+nt_nm_heads() {
+    awk -F'\t' '$1 == "nm.prompt" { t = substr($0, index($0, "\t") + 1)
+        i = index(t, " <b>"); if (i > 0) print substr(t, 1, i - 1) }' "$NT_LANG_DIR"/*.txt 2>/dev/null
+}
 
 # nt_nm_markup: the button under the /devices list, as a reply_markup field.
 nt_nm_markup() {
-    nt_markup '{"inline_keyboard":[[{"text":"✏️ Name a device","callback_data":"dn:new"}]]}'
+    nt_markup "{\"inline_keyboard\":[[$(nt_btn "$(nt_t nm.b.name)" dn:new)]]}"
 }
 
 # nt_nm_get MAC: the name of MAC from the file; fails when there is none.
@@ -48,7 +53,8 @@ nt_nm_label() {
     nt_nm_get "$1" && return 0
     awk -v m="$1" '$1 == m && $2 != "" { print $2; f = 1; exit } END { exit !f }' \
         "$NT_NAMES" 2>/dev/null && return 0
-    printf 'Unknown device (…%s)\n' "${1#??:??:??:??:}"
+    nt_t dev.unknown "${1#??:??:??:??:}"
+    echo
 }
 
 # nt_nm_clean TEXT MAX: TEXT as a name: control characters and line breaks gone (C0, DEL and the C1
@@ -96,8 +102,6 @@ nt_nm_clean() {
     printf "$_nce"
 }
 
-# nt_nm_json TEXT: TEXT for a JSON string (a name can hold a quote or a backslash).
-nt_nm_json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 # nt_nm_set MAC NAME: the name into the file (NAME empty: out of it). The newest entry is the last
 # line and a name that is already there is not written again; beyond NT_NM_MAX entries the oldest go.
@@ -194,9 +198,10 @@ nt_nm_pick_markup() {
     while read -r _nmm; do
         _nmlb=$(nt_nm_clean "$(nt_nm_label "$_nmm")" 28)
         _nmd=$(printf '%s' "$_nmm" | tr -d ':')
-        nt_nm_row_add "$_nmlb" "{\"text\":\"$(nt_nm_json "$_nmlb")\",\"callback_data\":\"dn:$_nmd\"}"
+        nt_nm_row_add "$_nmlb" "$(nt_btn "$_nmlb" "dn:$_nmd")"
     done <"$NT_RUN/name_cand"
-    nt_nm_row_add Cancel '{"text":"Cancel","callback_data":"dn:no"}'
+    _nmcl=$(nt_t b.cancel)
+    nt_nm_row_add "$_nmcl" "$(nt_btn "$_nmcl" dn:no)"
     nt_nm_row_end
     printf '{"inline_keyboard":[%s]}' "$_nmj"
 }
@@ -205,7 +210,7 @@ nt_nm_pick_markup() {
 # as /devices lists them, at most NT_NM_SHOWN. The list is built the way /devices builds its own
 # ("M <mac> n|u" lines of nt_devices_list: named or not).
 nt_nm_pick_cmd() {
-    if nt_nm_pick_load; then nt_nm_pick_close "✏️ Naming cancelled."; fi
+    if nt_nm_pick_load; then nt_nm_pick_close "$(nt_t nm.cancelled)"; fi
     nt_devices_text >/dev/null
     sed -n 's/^M \([0-9a-f:]*\) \(.\)$/\1 \2/p' "$NT_RUN/dev_list" >"$NT_RUN/name_all"
     {
@@ -215,10 +220,10 @@ nt_nm_pick_cmd() {
     rm -f "$NT_RUN/name_all"
     if [ ! -s "$NT_RUN/name_cand" ]; then
         rm -f "$NT_RUN/name_cand"
-        nt_send "📱 No device to name yet: none was seen this month."
+        nt_send "$(nt_t nm.none)"
         return 0
     fi
-    if nt_send "✏️ <b>Which device do you want to name?</b>" "$(nt_markup "$(nt_nm_pick_markup)")"; then
+    if nt_send "$(nt_t nm.pick)" "$(nt_markup "$(nt_nm_pick_markup)")"; then
         case $NT_MSGID in
             '' | *[!0-9]*) ;;
             *) { printf '%s\n%s\n' "$NT_MSGID" "$(nt_now)"; cat "$NT_RUN/name_cand"; } >"$NT_NM_PICK" ;;
@@ -229,19 +234,18 @@ nt_nm_pick_cmd() {
 
 # nt_nm_expired: the pop-up of a button that is no longer good; nothing else happens.
 nt_nm_expired() {
-    nt_answer "$NT_CB" "&show_alert=true&text=$(nt_urlencode 'This button expired, tap ✏️ Name a device again.')"
+    nt_answer "$NT_CB" "&show_alert=true&text=$(nt_urlencode "$(nt_t nm.btn.expired)")"
 }
 
 # nt_nm_ask MAC: the prompt for the name of MAC, a force_reply (D87); the list in the chat becomes
 # "Naming X" without buttons. A prompt that does not go out leaves the list as it is.
 nt_nm_ask() {
     _nml=$(nt_nm_label "$1")
-    _nmpl='{"force_reply":true,"input_field_placeholder":"New name, up to 24 characters"}'
-    nt_send "$NT_NM_HEAD <b>$(nt_hd "$_nml")</b> as a reply to this message.
-Up to $NT_NM_LEN characters. Send <code>-</code> to remove a name." "$(nt_markup "$_nmpl")" || return 0
+    _nmpl="{\"force_reply\":true,\"input_field_placeholder\":\"$(nt_json "$(nt_t nm.ph "$NT_NM_LEN")")\"}"
+    nt_send "$(nt_t nm.prompt "$(nt_hd "$_nml")" "$NT_NM_LEN")" "$(nt_markup "$_nmpl")" || return 0
     case $NT_MSGID in '' | *[!0-9]*) return 0 ;; esac
     nt_nm_ask_add "$NT_MSGID" "$1"
-    nt_nm_pick_close "✏️ Naming <b>$(nt_hd "$_nml")</b>"
+    nt_nm_pick_close "$(nt_t nm.naming "$(nt_hd "$_nml")")"
 }
 
 # nt_nm_tap (R50): a tap on a button "dn:..." : "new" under /devices opens the list; in the list
@@ -261,7 +265,7 @@ nt_nm_tap() {
     case $_nmt in
         no)
             nt_answer "$NT_CB"
-            nt_nm_pick_close "✏️ Naming cancelled."
+            nt_nm_pick_close "$(nt_t nm.cancelled)"
             return 0
             ;;
         *[!0-9a-f]* | '') ;;
@@ -284,8 +288,7 @@ nt_nm_apply() {
     nt_defuse "$(nt_nm_clean "$2" 400)"
     _nmn=$(nt_nm_clean "$NT_DEF" "$NT_NM_LEN")
     if [ -z "$_nmn" ]; then
-        nt_send "⚠️ That name is empty. Reply to the message above with a name of up to $NT_NM_LEN characters." ||
-            :
+        nt_send "$(nt_t nm.empty "$NT_NM_LEN")" || :
         return 1
     fi
     _nmo=$(nt_nm_label "$1")
@@ -293,20 +296,20 @@ nt_nm_apply() {
     if [ "$_nmn" = - ]; then
         _nmn=
         if [ -z "$_nmc" ]; then
-            nt_send "ℹ️ <b>$(nt_hd "$_nmo")</b> has no name of its own, nothing to remove." || :
+            nt_send "$(nt_t nm.noname "$(nt_hd "$_nmo")")" || :
             return 0
         fi
     fi
     _nmr=0
     nt_nm_set "$1" "$_nmn" || _nmr=$?
     if [ "$_nmr" = 2 ]; then
-        nt_send "⚠️ Could not save the name (the router's flash is full or read-only)." || :
+        nt_send "$(nt_t nm.fail)" || :
         return 1
     fi
     if [ -z "$_nmn" ]; then
-        nt_send "✅ Name removed: <b>$(nt_hd "$_nmc")</b>." || :
+        nt_send "$(nt_t nm.removed "$(nt_hd "$_nmc")")" || :
     else
-        nt_send "✅ <b>$(nt_hd "$_nmo")</b> is now called <b>$(nt_hd "$_nmn")</b>." || :
+        nt_send "$(nt_t nm.set "$(nt_hd "$_nmo")" "$(nt_hd "$_nmn")")" || :
     fi
     return 0
 }
@@ -323,11 +326,21 @@ nt_nm_reply() {
     # the prompt test forks nothing, so a keyboard press (a reply to the greeting) costs no awk here
     nt_fe_strip "$NT_RTXT"
     _nmh=$NT_STRIP
-    nt_fe_strip "$NT_NM_HEAD"
-    case $_nmh in "$NT_STRIP"*) ;; *) return 1 ;; esac
+    # every prompt starts with the pencil; only then is the list of heads read
+    case $_nmh in "✏"*) ;; *) return 1 ;; esac
+    _nmok=0
+    _nmhl=$(nt_nm_heads)
+    while IFS= read -r _nmhd; do
+        [ -n "$_nmhd" ] || continue
+        nt_fe_strip "$_nmhd"
+        case $_nmh in "$NT_STRIP"*) _nmok=1 ;; esac
+    done <<EOF
+$_nmhl
+EOF
+    [ "$_nmok" = 1 ] || return 1
     [ -z "$(nt_button_cmd "$NT_CMD")" ] || return 1
     if ! _nmm=$(nt_nm_ask_mac "$NT_RTO"); then
-        nt_send "$NT_NM_GONE" || :
+        nt_send "$(nt_t nm.gone)" || :
         return 0
     fi
     ! nt_nm_apply "$_nmm" "$NT_CMD" || nt_nm_ask_drop "$NT_RTO"

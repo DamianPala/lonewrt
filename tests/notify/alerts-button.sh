@@ -16,7 +16,7 @@ flash_state() {
 # the list as R37 words it: a tick or a cross per message, the note about the switch last
 list_text() {
     printf '🔔 <b>Automatic messages</b>\n✅ New SMS\n✅ Low balance\n✅ Internet back\n%s 2G backup\n\n' "$1"
-    printf '<i>Only the 2G message can be turned off.</i>'
+    printf '<i>The 2G message can be changed in ⚙️ Settings.</i>'
 }
 ON=$(list_text ✅)
 OFF=$(list_text ❌)

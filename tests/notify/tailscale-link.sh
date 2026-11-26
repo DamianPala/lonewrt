@@ -207,6 +207,8 @@ rm -f "$G/reject400"
 
 # --- an image without Tailscale: /tailscale and the button say so, nothing is asked for (R37)
 rm -f /usr/sbin/lw-tailscale
+# its keyboard is another one: the chat of this test got that one already (R37h)
+kb_mark
 calls=$(ts_link_calls)
 n=$(sent)
 tg_push "$TG_CHAT" /tailscale

@@ -37,8 +37,7 @@ notify_setup() {
     echo boot-0 >"$T/boot_id"
     # the keyboard message of the first start (R37e) is done: every test but keyboard.sh counts the
     # messages it caused itself
-    mkdir -p /etc/lw-notify
-    : >/etc/lw-notify/keyboard
+    kb_mark
     printf 'IP address HW type Flags HW address Mask Device\n' >"$T/arp"
     : >"$T/leases"
     wall_set '2026-11-07 11:20'
@@ -47,6 +46,17 @@ notify_setup() {
     mkdir -p "$T/wwan0" "$T/speedtest"
     echo 1000000000 >"$T/wwan0/rx_bytes"
     echo 500000000 >"$T/wwan0/tx_bytes"
+}
+
+# kb_mark: the keyboard flag as the image of this test writes it after the greeting (R37h): the
+# fingerprint of its keyboard in the chat's language, taken from the image's own code.
+kb_mark() {
+    mkdir -p /etc/lw-notify
+    sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/lang.sh; . /usr/lib/lw/notify.sh
+        nt_config || :
+        nt_lang_load
+        nt_kb_sig_get
+        printf "%s\n" "$NT_KB_SIG"' >/etc/lw-notify/keyboard
 }
 
 # kb_first_start: the state of an image that has never run: no keyboard flag (R37e).
@@ -409,6 +419,8 @@ ts_on() {
     uci -q set lonewrt.tailscale=tailscale
     uci -q set lonewrt.tailscale.enabled=1
     ts_lan "${1:-0}" "${2:-192.168.5.0/24}"
+    # a tailscale image has another keyboard: the chat of this test has it already
+    ! [ -e /etc/lw-notify/keyboard ] || kb_mark
 }
 # ts_lan 0|1 [PREFIX]: TS_ADVERTISE_LAN of the profile, as the first start wrote it to uci.
 ts_lan() {

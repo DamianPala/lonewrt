@@ -210,7 +210,7 @@ grep -q 'Nothing loaded' <(js 'document.getElementById("load-report").textConten
 # A field with `when` appears with its condition and stays while it holds a value of its own; the
 # two root keys hide each other
 ab click '#reset-btn' >/dev/null
-for key in WG_PRIVATE_KEY WG_KEEPALIVE WWAN_AUTH WWAN_PASSWORD LOW_BALANCE SMS_REBOOT_MAX_AGE_MIN ROUTER_NAME; do
+for key in WG_PRIVATE_KEY WG_KEEPALIVE WWAN_AUTH WWAN_PASSWORD LOW_BALANCE BOT_LANG SMS_REBOOT_MAX_AGE_MIN ROUTER_NAME; do
     expect "$key hidden on the defaults" "$(visible "[data-key=$key]")" 0
 done
 ab select '#f-WG_ENABLED' 1 >/dev/null
@@ -226,6 +226,16 @@ ab fill '#f-TG_BOT_TOKEN' 1:x >/dev/null
 expect "LOW_BALANCE with the token only" "$(visible '[data-key=LOW_BALANCE]')" 0
 ab fill '#f-TG_CHAT_ID' 5 >/dev/null
 expect "LOW_BALANCE with token and chat" "$(visible '[data-key=LOW_BALANCE]')" 1
+# R56j: BOT_LANG follows the bot, PRESENCE does not; both default as generic.conf does and write
+# their lines as chosen
+expect "BOT_LANG with the token only" "$(visible '[data-key=BOT_LANG]')" 1
+expect "PRESENCE without the bot" "$(visible '[data-key=PRESENCE]')" 1
+expect "BOT_LANG default" "$(js 'document.getElementById("f-BOT_LANG").value')" en
+expect "PRESENCE default" "$(js 'document.getElementById("f-PRESENCE").value')" off
+ab fill '#f-BOT_LANG' pl >/dev/null
+ab select '#f-PRESENCE' on >/dev/null
+grep -qx "BOT_LANG='pl'" <<<"$(out_text)" || fail "R56j: no BOT_LANG line for pl"
+grep -qx "PRESENCE='on'" <<<"$(out_text)" || fail "R56j: no PRESENCE line for on"
 ab fill '#f-SMS_ADMINS' +48500000001 >/dev/null
 expect "SMS keys after SMS_ADMINS" "$(visible '[data-key^=SMS_],[data-key=ROUTER_NAME]')" 4
 ab fill '#f-ROOT_PASSWORD' 'fake-pass-q7x9' >/dev/null
@@ -301,7 +311,8 @@ else
     ROUTER_SH=("$(command -v busybox || fail "no busybox to run the router's preset code")" sh)
 fi
 # shellcheck disable=SC2016  # the $ belong to the script the router's shell runs
-ROUTER_READS='. "$1" && . "$2" || exit 3
+ROUTER_READS='. "$1" && . "$2" && . "$5" || exit 3
+NT_LANG_DIR=$6
 nt_p_set BALANCE_REPLY_PATTERN "$3" && nt_p_compile "$NT_P_PAT" || { echo invalid; exit 0; }
 NT_P_STATE=ok NT_P_FROM=x NT_P_CUR=USD
 amount=$(nt_amount x "$4" store)
@@ -309,7 +320,8 @@ amount=$(nt_amount x "$4" store)
 nt_translate "$4" "$amount"'
 router_reads() { # router_reads PATTERN REPLY: invalid, nofit, or the line "= Balance ..." of the chat
     "${ROUTER_SH[@]}" -c "$ROUTER_READS" sh "$FW/src/files/usr/lib/lw/notify.sh" \
-        "$FW/src/files/usr/lib/lw/operators.sh" "$1" "$2" || fail "the router's preset code did not run"
+        "$FW/src/files/usr/lib/lw/operators.sh" "$1" "$2" "$FW/src/files/usr/lib/lw/lang.sh" \
+        "$FW/src/files/usr/share/lw/lang" || fail "the router's preset code did not run"
 }
 page_reads() { # page_reads PATTERN REPLY: the same three answers from the page's preview
     local text

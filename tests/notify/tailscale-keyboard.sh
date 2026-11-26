@@ -1,7 +1,7 @@
-# R37e, R69c, D162: the keyboard of a tailscale image has 10 buttons in rows of 4, 3 and 3, and a press
+# R37e, R69c, D162, D239: the keyboard of a tailscale image has 11 buttons in rows of 4, 4 and 3, and a press
 # of `🔒 Tailscale` (with or without U+FE0F, with white space around) acts like /tailscale: the same
 # answer, the link and its button while the router is not added, the state once it is. An image
-# without Tailscale keeps the 3 x 3 keyboard (tests/notify/keyboard.sh) and the label is text without
+# without Tailscale keeps the 10 buttons in rows of 4, 3 and 3 (tests/notify/keyboard.sh) and the label is text without
 # a slash there, ignored with no answer and no log line.
 # shellcheck source=tests/lib.sh
 . /fw/tests/lib.sh
@@ -14,14 +14,14 @@ echo HomeRouterBot >"$G/username"
 FE=$(printf '\357\270\217')
 LABEL='🔒 Tailscale'
 ENVELOPE=$(printf '\342\234\211')
-LABELS_TS='🟢 Status|📶 Wi-Fi|📱 Devices|⚡ Speed|💶 Balance|✉'"$FE"' SMS|🔔 Alerts|🔒 Tailscale|🔄 Reboot|❓ Help|'
-LABELS_PLAIN='🟢 Status|📶 Wi-Fi|📱 Devices|⚡ Speed|💶 Balance|✉'"$FE"' SMS|🔔 Alerts|🔄 Reboot|❓ Help|'
+LABELS_TS='🟢 Status|📶 Wi-Fi|📱 Devices|🏠 Presence|⚡ Speed|💶 Balance|✉'"$FE"' SMS|🔒 Tailscale|⚙'"$FE"' Settings|🔄 Reboot|❓ Help|'
+LABELS_PLAIN='🟢 Status|📶 Wi-Fi|📱 Devices|🏠 Presence|⚡ Speed|💶 Balance|✉'"$FE"' SMS|⚙'"$FE"' Settings|🔄 Reboot|❓ Help|'
 
 # row_len KB ROW: the number of buttons in row ROW of the keyboard JSON
 row_len() { printf '%s\n' "$1" | jsonfilter -e "@.keyboard[$2][*].text" | wc -l | tr -d ' '; }
 labels() { printf '%s\n' "$1" | jsonfilter -e '@.keyboard[*][*].text' | tr '\n' '|'; }
 
-# ---- a tailscale image: the greeting carries 10 buttons in rows of 4, 3 and 3
+# ---- a tailscale image: the greeting carries 11 buttons in rows of 4, 4 and 3
 ts_on
 ts_state added
 kb_first_start
@@ -31,9 +31,9 @@ KB=$(markup_of 2)
 lw_expect_eq "$(labels "$KB")" "$LABELS_TS" "button labels in a tailscale image"
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.keyboard[*]' | wc -l | tr -d ' ')" 3 "rows"
 lw_expect_eq "$(row_len "$KB" 0)" 4 "buttons in row 0"
-lw_expect_eq "$(row_len "$KB" 1)" 3 "buttons in row 1"
+lw_expect_eq "$(row_len "$KB" 1)" 4 "buttons in row 1"
 lw_expect_eq "$(row_len "$KB" 2)" 3 "buttons in row 2"
-lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.keyboard[2][0].text')" "$LABEL" "first button of row 2"
+lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.keyboard[1][3].text')" "$LABEL" "last button of row 1"
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.is_persistent')" true "is_persistent"
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.resize_keyboard')" true "resize_keyboard"
 case $KB in *"$ENVELOPE$FE SMS"*) ;; *) lw_fail "the envelope button lacks U+FE0F: $KB" ;; esac
@@ -89,14 +89,14 @@ lw_expect_eq "$(button_data "$(sent)" 1)" ts:link "button of the answer to the p
 lw_expect_eq "$(find /etc/lw-notify/queue -type f 2>/dev/null | wc -l | tr -d ' ')" 0 "queue after the press"
 expect_all_html
 
-# ---- an image without Tailscale: the 9 buttons of R37e, and the label is ignored
+# ---- an image without Tailscale: the 10 buttons of R37e, and the label is ignored
 rm -f /usr/sbin/lw-tailscale
 kb_first_start
 passes 2
 KB=$(markup_of "$(sent)")
 lw_expect_eq "$(labels "$KB")" "$LABELS_PLAIN" "button labels in an image without Tailscale"
-for r in 0 1 2; do
-    lw_expect_eq "$(row_len "$KB" "$r")" 3 "buttons in row $r of the plain keyboard"
+for r in 0:4 1:3 2:3; do
+    lw_expect_eq "$(row_len "$KB" "${r%:*}")" "${r#*:}" "buttons in row ${r%:*} of the plain keyboard"
 done
 case $KB in *ailscale*) lw_fail "a Tailscale button in an image without it: $KB" ;; esac
 n=$(sent)

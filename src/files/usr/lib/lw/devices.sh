@@ -51,7 +51,12 @@ nt_wifi_val() {
 # the text is the caption of the QR photo: "Password: none" for an open network, and a last line
 # that tells the reader what to do with the code, so the message makes sense when it is forwarded.
 nt_wifi_text() {
-    nt_wifi_aps | awk -v cap="${1-}" '
+    # the texts with {1} still in them: awk puts the name or the key in, as data, by index and substr
+    nt_wifi_aps | W_NONE=$(nt_t wifi.none) W_HEAD=$(nt_t wifi.head) W_NAME=$(nt_traw wifi.name) \
+        W_PASS=$(nt_traw wifi.pass) W_SAME=$(nt_t wifi.same) W_OPEN=$(nt_t wifi.nopass) \
+        W_OPENCAP=$(nt_t wifi.nopass.cap) W_SCAN=$(nt_t wifi.scan) \
+        W_SCAN1=$(nt_t wifi.scan.first) awk -v cap="${1-}" '
+        function tpl(t, v,    i) { i = index(t, "{1}"); return substr(t, 1, i - 1) v substr(t, i + 3) }
         /^s:/ { ssid = substr($0, 3) }
         /^k:/ { key = substr($0, 3) }
         /^e:/ { enc = substr($0, 3) }
@@ -61,19 +66,18 @@ nt_wifi_text() {
             if (!(id in seen)) { seen[id] = ++ng; gs[ng] = ssid; gk[ng] = key }
         }
         END {
-            if (ng == 0) { print "📶 No Wi-Fi network is switched on."; exit }
-            print "📶 <b>Wi-Fi</b>"
+            if (ng == 0) { print ENVIRON["W_NONE"]; exit }
+            print ENVIRON["W_HEAD"]
             for (g = 1; g <= ng; g++) {
                 if (g > 1) print ""
-                printf "Name: <code>%s</code>\n", gs[g]
-                if (gk[g] == "") print (cap == "caption" ? "Password: none" : "No password")
-                else if (g > 1 && gk[g] == gk[1]) print "Password: same password"
-                else printf "Password: <code>%s</code>\n", gk[g]
+                print tpl(ENVIRON["W_NAME"], gs[g])
+                if (gk[g] == "") print (cap == "caption" ? ENVIRON["W_OPENCAP"] : ENVIRON["W_OPEN"])
+                else if (g > 1 && gk[g] == gk[1]) print ENVIRON["W_SAME"]
+                else print tpl(ENVIRON["W_PASS"], gk[g])
             }
             if (cap == "caption") {
                 print ""
-                print "Scan the code with the phone camera to join" \
-                    (ng > 1 ? " the first network." : ".")
+                print (ng > 1 ? ENVIRON["W_SCAN1"] : ENVIRON["W_SCAN"])
             }
         }'
 }
@@ -241,12 +245,16 @@ nt_data_mark() {
     nt_local $(($(nt_wall) - $(lw_uptime))) | lw_write_atomic "$NT_DATA_SINCE" || :
 }
 
-# nt_data_since: "1 Nov", or the start of the counters when it falls in the current month (R44c).
+# nt_data_since: "1 Nov" (the month's name from the dictionary), or the start of the counters when
+# it falls in the current month (R44c).
 nt_data_since() {
     _dsm=$(head -n 1 "$NT_DATA_SINCE" 2>/dev/null)
     case $_dsm in
         "$(date -d "@$(nt_wall)" +%Y-%m)"-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9]) nt_when "$_dsm" ;;
-        *) printf '1 %s' "$(date -d "@$(nt_wall)" +%b)" ;;
+        *)
+            printf '1 %s' "$(nt_t time.months |
+                awk -v m="$(date -d "@$(nt_wall)" +%m)" '{ print $(m + 0) }')"
+            ;;
     esac
 }
 
@@ -284,20 +292,25 @@ nt_data_read() {
     [ -z "$NT_DATA_TOTAL" ] || NT_DATA=ok
 }
 
-# nt_data_gb: "42 GB", or "&lt;0.1 GB" for less than 50 MB, after nt_data_read; HTML text (R37g).
-nt_data_gb() {
-    awk -v b="$NT_DATA_TOTAL" 'BEGIN {
-        if (b < 5e7) printf "&lt;0.1 GB"
-        else if (b < 1e10) printf "%.1f GB", b / 1e9
-        else printf "%.0f GB", b / 1e9 }'
+# nt_gb BYTES: "42 GB", or "&lt;0.1 GB" for less than 50 MB; HTML text (R37g). The decimal point is
+# the same in every language.
+nt_gb() {
+    _gbv=$(awk -v b="$1" 'BEGIN {
+        if (b < 5e7) printf "lt"
+        else if (b < 1e10) printf "%.1f", b / 1e9
+        else printf "%.0f", b / 1e9 }')
+    if [ "$_gbv" = lt ]; then nt_t unit.gb.lt; else nt_t unit.gb "$_gbv"; fi
 }
+
+# nt_data_gb: the month's total as nt_gb after nt_data_read.
+nt_data_gb() { nt_gb "$NT_DATA_TOTAL"; }
 
 # nt_data_summary: "42 GB (since 1 Nov)" after nt_data_read, or why there is no number.
 nt_data_summary() {
     case $NT_DATA in
-        ok) printf '%s (since %s)' "$(nt_data_gb)" "$(nt_data_since)" ;;
-        noclock) printf 'unknown (the router clock is not set yet)' ;;
-        *) printf unknown ;;
+        ok) nt_t data.sum "$(nt_data_gb)" "$(nt_data_since)" ;;
+        noclock) nt_t data.noclock ;;
+        *) nt_t w.unknown ;;
     esac
 }
 
@@ -307,7 +320,7 @@ nt_data_status_line() {
     case $NT_DATA in
         noclock) NT_DATA=unknown ;;
     esac
-    printf '\n📊 Data this month: %s' "$(nt_data_summary)"
+    printf '\n%s' "$(nt_t st.data "$(nt_data_summary)")"
 }
 
 # Names of the DHCP clients (R44b). dnsmasq forgets a client when its lease runs out and at every
@@ -392,14 +405,18 @@ nt_devices_list() {
         sed 's/^/N /' "$NT_NAMES"
         # R50: the names the owner gave come last, so they replace the DHCP names
         nt_nm_lines
-    } | awk -v ok="$([ "$NT_DATA" = ok ] && echo 1 || echo 0)" -v max="$NT_DEV_MAX" \
-        -v self="$NT_SELF_MAC" '
-        function gb(b) { return b < 5e7 ? "<0.1 GB" : sprintf("%.1f GB", b / 1e9) }
+    } | GB_LT=$(nt_t unit.gb.lt | sed 's/&lt;/</g') GB_T=$(nt_traw unit.gb) \
+        UNK_T=$(nt_traw dev.unknown) awk -v ok="$([ "$NT_DATA" = ok ] && echo 1 || echo 0)" \
+        -v max="$NT_DEV_MAX" -v self="$NT_SELF_MAC" '
+        function tpl(t, v,    i) { i = index(t, "{1}"); return substr(t, 1, i - 1) v substr(t, i + 3) }
+        function gb(b) {
+            return b < 5e7 ? ENVIRON["GB_LT"] : tpl(ENVIRON["GB_T"], sprintf("%.1f", b / 1e9))
+        }
         function less(a, b) {
             return bytes[a] < bytes[b] || (bytes[a] == bytes[b] && text[a] > text[b])
         }
         function add(m,    nm) {
-            nm = (m in name) ? name[m] : "Unknown device (…" substr(m, 13) ")"
+            nm = (m in name) ? name[m] : tpl(ENVIRON["UNK_T"], substr(m, 13))
             n++
             mac[n] = m
             bytes[n] = (m in used) ? used[m] : 0
@@ -451,31 +468,29 @@ nt_devices_text() {
     _dcon=$(sed -n 's/^C //p' "$NT_RUN/dev_list" | nt_hf)
     _doff=$(sed -n 's/^O //p' "$NT_RUN/dev_list" | nt_hf)
     if [ "$NT_DATA" = ok ]; then
-        _dtxt="📱 <b>Devices</b> · $(nt_data_gb) this month (since $(nt_data_since))"
+        _dtxt=$(nt_t dev.head "$(nt_data_gb)" "$(nt_data_since)")
         [ -z "$_dcon" ] || _dtxt="$_dtxt
 
-<b>Connected now ($_dc)</b>
+$(nt_t dev.conn "$_dc")
 $_dcon"
         [ -z "$_doff" ] || _dtxt="$_dtxt
 
-<b>Earlier this month ($((_dn - _dc)))</b>
+$(nt_t dev.earlier "$((_dn - _dc))")
 $_doff"
     else
-        _dtxt="📱 <b>Devices</b> · data this month: $(nt_data_summary)
+        _dtxt="$(nt_t dev.head.nodata "$(nt_data_summary)")
 
-<b>Connected now ($_dc)</b>"
+$(nt_t dev.conn "$_dc")"
         [ -z "$_dcon" ] || _dtxt="$_dtxt
 $_dcon"
     fi
     [ "$_dn" -le "$_ds" ] || _dtxt="$_dtxt
-…and $((_dn - _ds)) more"
+$(nt_t dev.more "$((_dn - _ds))")"
     _dr=$(sed -n "s/^$NT_SELF_MAC \\([0-9][0-9]*\\)\$/\\1/p" "$NT_RUN/usage")
     if [ "$NT_DATA" = ok ] && [ "${_dr:-0}" -gt 0 ]; then
-        _drg=$(awk -v b="$_dr" '
-            BEGIN { printf "%s", b < 5e7 ? "&lt;0.1 GB" : sprintf("%.1f GB", b / 1e9) }')
         _dtxt="$_dtxt
 
-• Router itself · $_drg"
+$(nt_t dev.self "$(nt_gb "$_dr")")"
     fi
     printf '%s' "$_dtxt"
 }

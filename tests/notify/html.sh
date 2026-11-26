@@ -78,7 +78,7 @@ lw_expect_eq "$(last_text)" '🔔 Automatic messages
 ✅ Internet back
 ✅ 2G backup
 
-Only the 2G message can be turned off.' "a command reply as plain text"
+The 2G message can be changed in ⚙️ Settings.' "a command reply as plain text"
 lw_expect_grep "$T/syslog" "$FELL_BACK"
 rm -f "$G/reject400"
 

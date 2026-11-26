@@ -1,8 +1,9 @@
 #!/bin/sh
 # Telegram notifications for the full image (SPEC R34 to R38, D43 to D48): every new SMS to the
 # owner's chat, the weekly balance check, and a bot (/status, /wifi, /devices, /speedtest, /balance,
-# /sms, /alerts, /reboot, /help) that changes only the 2G backup message and, after a tap on a
-# button, restarts the router (R37a, R37c, R45). In an image with Tailscale it also queues the
+# /sms, /alerts, /presence, /settings, /reboot, /help) that changes only its own switches (the 2G
+# backup message, the presence messages, the language: R37c, R85, R90) and, after a tap on a button,
+# restarts the router (R37a, R45). In an image with Tailscale it also queues the
 # service's one-time messages and answers /tailscale (R65 to R69d, R72).
 # Nothing runs without a bot token and chat in uci lonewrt.notify (the default image, D43).
 #
@@ -21,8 +22,12 @@ umask 077
 . /usr/lib/lw/common.sh
 # shellcheck source=src/files/usr/lib/lw/probe.sh
 . /usr/lib/lw/probe.sh
+# shellcheck source=src/files/usr/lib/lw/lang.sh
+. /usr/lib/lw/lang.sh
 # shellcheck source=src/files/usr/lib/lw/notify.sh
 . /usr/lib/lw/notify.sh
+# shellcheck source=src/files/usr/lib/lw/settings.sh
+. /usr/lib/lw/settings.sh
 # shellcheck source=src/files/usr/lib/lw/operators.sh
 . /usr/lib/lw/operators.sh
 # shellcheck source=src/files/usr/lib/lw/multipart.sh
@@ -84,8 +89,8 @@ nt_netname() {
 nt_signal_line() {
     _net=$(nt_netname "$(nt_sig net)")
     _rate=$(nt_rating "$(nt_num "$(nt_sig rsrp)")" "$(nt_num "$(nt_sig sinr)")")
-    printf '📶 Signal: %s' "$_rate"
-    [ -z "$_net" ] || printf ' (%s)' "$_net"
+    _rate=$(nt_t "sig.$_rate")
+    if [ -n "$_net" ]; then nt_t st.signal.net "$_rate" "$_net"; else nt_t st.signal "$_rate"; fi
 }
 
 # nt_wifi_count: devices associated on all Wi-Fi networks, from hostapd over ubus (it needs no
@@ -106,11 +111,11 @@ nt_wifi_count() {
 
 nt_wifi_line() {
     _wc=$(nt_wifi_count) || _wc=
-    case $_wc in
-        '') echo '📱 Wi-Fi: unknown' ;;
-        1) echo '📱 Wi-Fi: 1 device connected' ;;
-        *) echo "📱 Wi-Fi: $_wc devices connected" ;;
-    esac
+    if [ -z "$_wc" ]; then
+        nt_t st.wifi.unknown
+    else
+        nt_plural "$_wc" st.wifi.one st.wifi.few st.wifi.many
+    fi
 }
 
 # nt_bal_amount / nt_bal_time: the last known balance and its time from flash.
@@ -140,7 +145,7 @@ nt_days_ago() {
     _dan=$(date -d "@$(nt_wall)" +%Y-%m-%d)
     _dan=$(date -d "$_dan 12:00:00" +%s)
     _dad=$(((_dan - $(date -d "${1% *} 12:00:00" +%s) + 43200) / 86400))
-    if [ "$_dad" = 1 ]; then printf ', 1 day ago'; else printf ', %s days ago' "$_dad"; fi
+    nt_plural "$_dad" ago.one ago.few ago.many
 }
 
 nt_balance_lines() {
@@ -150,23 +155,21 @@ nt_balance_lines() {
     fi
     _ba=$(nt_bal_amount)
     if [ -z "$_ba" ]; then
-        echo '💶 Balance: unknown'
+        nt_t st.bal.unknown
         return 0
     fi
     _bt=$(nt_bal_time)
-    echo "💶 Balance: $(nt_h "$_ba") $(nt_h "$NT_P_CUR")" \
-        "(checked $(nt_when "$_bt")$(nt_days_ago "$_bt"))"
+    nt_t st.bal "$(nt_h "$_ba")" "$(nt_h "$NT_P_CUR")" "$(nt_when "$_bt")" "$(nt_days_ago "$_bt")"
 }
 
 # nt_since_line (R39c): how long the router has been up, since when and why it started.
 nt_since_line() {
-    _why=$(head -n 1 "$NT_RUN/boot_reason" 2>/dev/null)
-    _why=$(nt_h "${_why:-power cut or manual restart}")
+    _why=$(nt_boot_reason_text)
     _up=$(nt_span "$(lw_uptime)")
     if nt_clock_ok; then
-        echo "⏱ Up $_up, since $(nt_when "$(nt_local $(($(nt_wall) - $(lw_uptime))))") ($_why)"
+        nt_t st.up "$_up" "$(nt_when "$(nt_local $(($(nt_wall) - $(lw_uptime))))")" "$_why"
     else
-        echo "⏱ Up $_up ($_why)"
+        nt_t st.up.noclock "$_up" "$_why"
     fi
 }
 
@@ -175,7 +178,8 @@ nt_outage_line() {
     _os=$(nt_rec_get start)
     case $_os in
         '' | *[!0-9]*)
-            echo '🔧 Last outage: none recorded'
+            nt_t st.out.none
+            echo
             return 0
             ;;
     esac
@@ -187,60 +191,68 @@ nt_outage_line() {
                 _ot=$(nt_when "$(nt_local $(($(nt_wall) - NT_RC_CYCLES * NT_CYCLE)))")
             _ot="~$_ot"
         fi
-        _or="$NT_RC_REBOOTS restarts"
-        [ "$NT_RC_REBOOTS" != 1 ] || _or='1 restart'
-        echo "🔧 Last outage: since $_ot, still going, $_or so far"
+        _or=$(nt_plural "$NT_RC_REBOOTS" n.restart.one n.restart.few n.restart.many)
+        nt_t st.out.open "$_ot" "$_or"
+        echo
         return 0
     fi
     [ "$(nt_rec_get start_approx)" = 0 ] || _ot="~$_ot"
     _od=$(nt_span "$(nt_rec_get dur)")
     [ "$(nt_rec_get dur_approx)" = 0 ] || _od="~$_od"
-    echo "🔧 Last outage: $_ot, $_od, $(nt_restarts_text "$(nt_rec_get restarts)")"
+    nt_t st.out.closed "$_ot" "$_od" "$(nt_restarts_text "$(nt_rec_get restarts)")"
+    echo
 }
 
 # nt_action_line (R39d): what the person has to do, if anything; the line under the verdict.
 nt_action_line() {
     if [ "$NT_RC_PASSIVE" = 1 ]; then
-        echo '❗ Needs a person: unplug the router for 10 s'
+        nt_t st.act.person
+        echo
     elif nt_bal_low; then
         nt_low_text
         echo
     else
-        echo '✅ Nothing to do'
+        nt_t st.act.none
+        echo
     fi
 }
 
-# nt_unit VALUE UNIT / nt_ping_text MS / nt_age_text SECONDS: the readings of the Tech line with
-# their units; a missing reading is "unknown" without one (R39c).
+# nt_unit VALUE KEY / nt_ping_text MS / nt_age_text SECONDS: the readings of the Tech line with
+# their units, from the dictionary (KEY of the unit); a missing reading is "unknown" without one
+# (R39c).
 nt_unit() {
-    if [ -n "$1" ]; then echo "$1 $2"; else echo unknown; fi
+    if [ -n "$1" ]; then nt_t "$2" "$1"; else nt_t w.unknown; fi
+    echo
 }
 
 nt_ping_text() {
-    [ -n "$1" ] || { echo unknown; return 0; }
-    awk -v r="$1" 'BEGIN { printf "%.0f ms\n", r }'
+    [ -n "$1" ] || { nt_t w.unknown; echo; return 0; }
+    nt_t unit.ms "$(awk -v r="$1" 'BEGIN { printf "%.0f", r }')"
+    echo
 }
 
 # nt_age_text SECONDS: "40 s ago", "5 min ago", "2 h ago"; the span is not "ago" for no reading.
 nt_age_text() {
-    [ -n "$1" ] || { echo unknown; return 0; }
-    awk -v a="$1" 'BEGIN { if (a < 60) printf "%d s ago\n", a
-        else if (a < 3600) printf "%.0f min ago\n", a / 60
-        else printf "%.0f h ago\n", a / 3600 }'
+    [ -n "$1" ] || { nt_t w.unknown; echo; return 0; }
+    _agk=$(awk -v a="$1" 'BEGIN { if (a < 60) print "age.s"; else if (a < 3600) print "age.min"
+        else print "age.h" }')
+    nt_t "$_agk" "$(awk -v a="$1" 'BEGIN { if (a < 60) printf "%d", a
+        else if (a < 3600) printf "%.0f", a / 60
+        else printf "%.0f", a / 3600 }')"
+    echo
 }
 
 # nt_tech_line: the one line of numbers, from the newest signal log line.
 nt_tech_line() {
     _b1=$(nt_sig pb | sed 's/(.*//')
     _b2=$(nt_sig s1 | sed 's/(.*//')
-    _bands=${_b1:-unknown}
+    _bands=${_b1:-$(nt_t w.unknown)}
     [ -z "$_b1" ] || [ -z "$_b2" ] || _bands="$_b1+$_b2"
     _rsrp=$(nt_num "$(nt_sig rsrp)")
     _sinr=$(nt_num "$(nt_sig sinr)")
-    printf 'Tech: %s · RSRP %s · SINR %s · ping %s · VPN handshake %s' "$(nt_h "$_bands")" \
-        "$(nt_unit "$_rsrp" dBm)" "$(nt_unit "$_sinr" dB)" \
-        "$(nt_ping_text "$(nt_num "$(nt_sig rtt)")")" \
-        "$(nt_age_text "$(nt_num "$(nt_sig wg_age)")")"
+    printf '%s' "$(nt_t st.tech "$(nt_h "$_bands")" "$(nt_unit "$_rsrp" unit.dbm)" \
+        "$(nt_unit "$_sinr" unit.db)" "$(nt_ping_text "$(nt_num "$(nt_sig rtt)")")" \
+        "$(nt_age_text "$(nt_num "$(nt_sig wg_age)")")")"
 }
 
 # nt_verdict (R39c): the first line of /status in bold, and under it the words that belong to it.
@@ -248,20 +260,19 @@ nt_tech_line() {
 nt_verdict() {
     if nt_online; then
         if [ -e "$NT_EDGE" ]; then
-            printf '🟠 <b>Internet works, but slow (2G backup)</b>\n'
-            printf 'Messages and email OK, video and calls no.'
+            printf '%s\n%s' "$(nt_t st.v.slow)" "$(nt_t edge.what)"
         else
-            printf '🟢 <b>Internet works</b>'
+            nt_t st.v.ok
         fi
         return 0
     fi
-    printf '🔴 <b>Internet does not work</b>\n'
+    printf '%s\n' "$(nt_t st.v.down)"
     if [ "$NT_RC_PASSIVE" = 1 ]; then
-        printf 'The router has used up its self-repair restarts.'
+        nt_t st.v.down.passive
     elif [ "$NT_RC_CYCLES" -gt 0 ]; then
-        printf 'The router is trying to repair it by itself.'
+        nt_t st.v.down.repair
     else
-        printf 'The router checks the connection every 5 minutes.'
+        nt_t st.v.down.check
     fi
 }
 
@@ -291,7 +302,7 @@ nt_balance_cmd() {
     _req=$(nt_get "$NT_RUN/balance_req")
     _bn=$(nt_h "$NT_P_NAME")
     if [ -n "$_req" ] && [ $(($(nt_now) - _req)) -lt "$NT_BALANCE_WAIT" ]; then
-        nt_send "⏳ Still waiting for $_bn's answer (asked $(($(nt_now) - _req)) s ago)."
+        nt_send "$(nt_t bal.wait "$_bn" "$(($(nt_now) - _req))")"
         return
     fi
     if nt_balance_query; then
@@ -299,13 +310,11 @@ nt_balance_cmd() {
         nt_now >"$NT_RUN/balance_asked"
         rm -f "$NT_RUN/balance_late"
         # the id of this message is the second line of the request: the answer edits it (nt_balance)
-        _bt="💶 Asked $_bn for the balance (SMS to $(nt_h "$NT_P_QTO")). "
-        if nt_send "${_bt}The answer comes here, usually within a minute."; then
+        if nt_send "$(nt_t bal.asked "$_bn" "$(nt_h "$NT_P_QTO")")"; then
             case $NT_MSGID in '' | *[!0-9]*) ;; *) echo "$NT_MSGID" >>"$NT_RUN/balance_req" ;; esac
         fi
     else
-        nt_send "⚠️ Could not ask $_bn for the balance (the modem is busy or not answering).
-Try again in a minute."
+        nt_send "$(nt_t bal.fail "$_bn")"
     fi
 }
 
@@ -361,20 +370,19 @@ nt_sms() {
         </dev/null 2>/dev/null) || _rc=$?
     [ "$_rc" != 0 ] || _json=$(lw_sms_list "$_json") || _rc=1
     if [ "$_rc" != 0 ]; then
-        nt_send "⚠️ Could not read the SMS from the modem (busy or not answering).
-Try again in a minute."
+        nt_send "$(nt_t sms.readfail)"
         return
     fi
     nt_sms_order "$_json"
     _total=$(wc -l <"$NT_RUN/sms.order" | tr -d ' ')
     if [ "$_total" -le 0 ]; then
         rm -rf "$NT_RUN/sms.order" "$NT_MP_SMS"
-        nt_send "📥 No SMS in the modem."
+        nt_send "$(nt_t sms.none)"
         return
     fi
     [ "$_n" -le "$_total" ] || _n=$_total
     _order=$(sort -r "$NT_RUN/sms.order" | head -n "$_n" | cut -d' ' -f3)
-    _buf="📥 <b>Newest $_n of $_total SMS</b>
+    _buf="$(nt_t sms.head "$_n" "$_total")
 "
     _sep='
 '
@@ -422,6 +430,8 @@ nt_command() {
         /balance) nt_balance_cmd ;;
         /sms) nt_sms "$_arg" ;;
         /alerts) nt_alerts "$(nt_lower "$_arg")" "$(nt_lower "$_arg2")" ;;
+        /presence) nt_presence_cmd "$(nt_lower "$_arg")" "$(nt_lower "$_arg2")" ;;
+        /settings) nt_settings_cmd ;;
         /speedtest) nt_speedtest_cmd ;;
         /wifi) nt_wifi_cmd ;;
         /devices) nt_devices_cmd ;;
@@ -434,8 +444,8 @@ nt_command() {
 
 # nt_callback: a tap on a button, from the configured chat only (R45); the tap of any other chat is
 # ignored without an answer, like its messages (R37). The data names the button: "rb:<nonce>:go|no"
-# of the restart question (R45), "al:2g:on|off" of the alerts list (R37d), "dn:new|no|<mac>" of the
-# naming of devices (R50). An unknown button just gets its spinner stopped.
+# of the restart question (R45), "al:2g:on|off" of the alerts list (R37d), "st:<what>:<value>" of Settings
+# (R90), "dn:new|no|<mac>" of the naming of devices (R50). An unknown button just gets its spinner stopped.
 nt_callback() {
     [ "$NT_CBCHAT" = "$NT_CHAT" ] || return 0
     case $NT_CBDATA in
@@ -443,6 +453,7 @@ nt_callback() {
         dn:*) nt_nm_tap ;;
         al:2g:off) nt_alerts_tap off ;;
         al:2g:on) nt_alerts_tap on ;;
+        st:*) nt_settings_tap ;;
         ts:link) nt_ts_tap ;;
         *) nt_answer "$NT_CB" ;;
     esac
@@ -583,7 +594,7 @@ nt_run() {
     rm -f "$NT_RUN/offset" "$NT_RUN/next_inbox" "$NT_RUN/need_recv" "$NT_RUN/count" \
         "$NT_RUN/sc_todo" "$NT_RUN/sc_scanned" "$NT_RUN/botname" "$NT_RUN/mccmnc" \
         "$NT_RUN/mccmnc_try" "$NT_RUN/preset_bad" "$NT_RUN/mp_due"
-    rm -rf "$NT_RUN/mp_first"
+    rm -rf "$NT_RUN/mp_first" "$NT_RUN/langmiss"
     # a restart question of the previous run has no buttons that work any more
     [ "$NT_TG" != 1 ] || nt_rb_expire
     while :; do
@@ -600,6 +611,8 @@ case ${1:-} in
 esac
 # no token and chat and no SMS admins: nothing runs (D43, R46d); the chat parts need the chat
 nt_config || exit 0
+# R91c: the chat's language, from the stored settings (English when none is stored)
+nt_lang_load
 case $1 in
     flush | balance | speedtest-run) [ "$NT_TG" = 1 ] || exit 0 ;;
 esac

@@ -56,8 +56,8 @@ nt_utf8() {
 }
 
 # nt_mp_join DIR GROUP: the message of a group in NT_FROM, NT_TS (of the first part present) and
-# NT_TEXT (the parts in order, no separator, then one line "(part n of t missing)" for each missing
-# part). NT_MP_MISSING lists the missing parts, NT_MP_KEY identifies the set of parts present.
+# NT_TEXT (the parts in order, no separator, then one line "(part n of t missing)", in the chat's
+# language, for each missing part). NT_MP_MISSING lists the missing parts, NT_MP_KEY identifies the set of parts present.
 nt_mp_join() {
     _mjd=$1/$2
     _mjt=$(nt_get "$_mjd/total" 2)
@@ -81,7 +81,7 @@ nt_mp_join() {
     NT_MP_KEY=mp$(printf '%s' "$_mjk" | md5sum | cut -c1-14)
     for _mjp in $NT_MP_MISSING; do
         NT_TEXT="$NT_TEXT
-(part $_mjp of $_mjt missing)"
+$(nt_t sms.part.missing "$_mjp" "$_mjt")"
     done
 }
 

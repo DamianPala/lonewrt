@@ -168,7 +168,8 @@ pass
 s=$(status)
 lw_expect_eq "$(line_of "$s" '⏱')" "⏱ Up 2 min, since today 11:20 (restarted by self-repair)" "self-repair"
 rm -f /etc/wwan-recover.state
-lw_expect_grep /tmp/lw-notify/boot_reason "restarted by self-repair"
+# the file holds the reason as a code, which /status words in the chat's language (R91)
+lw_expect_grep /tmp/lw-notify/boot_reason "selfrepair"
 lw_expect_eq "$(line_of "$(status)" '⏱')" "⏱ Up 2 min, since today 11:20 (restarted by self-repair)" "kept"
 lw_reboot_sim 120
 wall_set '2026-11-07 11:22'

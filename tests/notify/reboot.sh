@@ -184,8 +184,8 @@ Q1=$Q
 e=$(edits)
 (
     # shellcheck disable=SC1091  # the image's own files
-    . /usr/lib/lw/common.sh && . /usr/lib/lw/notify.sh && . /usr/lib/lw/devices.sh &&
-        . /usr/lib/lw/reboot.sh
+    . /usr/lib/lw/common.sh && . /usr/lib/lw/lang.sh && . /usr/lib/lw/notify.sh &&
+        . /usr/lib/lw/devices.sh && . /usr/lib/lw/reboot.sh
     nt_config
     lw_uptime_add 61
     # shellcheck disable=SC2034  # read by nt_reboot_tap

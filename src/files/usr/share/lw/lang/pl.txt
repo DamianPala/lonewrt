@@ -1,0 +1,269 @@
+# Słownik polski bota Telegrama (SPEC R91a). Format i klucze jak w en.txt: <klucz><TAB><tekst>,
+# {1}, {2}... to wartości wstawiane przez kod, \n to koniec wiersza, wiersz od # to komentarz.
+lang.name	Polski
+# słowa i jednostki
+w.unknown	brak danych
+w.someone	ktoś
+b.cancel	Anuluj
+time.today	dziś
+time.yesterday	wczoraj
+time.months	sty lut mar kwi maj cze lip sie wrz paź lis gru
+span.min	{1} min
+span.hmin	{1} godz. {2} min
+span.dh	{1} d {2} godz.
+span.s	{1} s
+span.minsec	{1} min {2} s
+age.s	{1} s temu
+age.min	{1} min temu
+age.h	{1} godz. temu
+unit.dbm	{1} dBm
+unit.db	{1} dB
+unit.ms	{1} ms
+unit.mbit	{1} Mbit/s
+unit.gb	{1} GB
+unit.gb.lt	&lt;0.1 GB
+n.restart.one	{1} restart
+n.restart.few	{1} restarty
+n.restart.many	{1} restartów
+fixed.0	naprawione bez restartu
+fixed.unk	liczba restartów: nieznana
+fixed.one	naprawione {1} restartem
+fixed.few	naprawione {1} restartami
+fixed.many	naprawione {1} restartami
+ago.one	, {1} dzień temu
+ago.few	, {1} dni temu
+ago.many	, {1} dni temu
+# klawiatura pod polem wiadomości (R37e)
+kb.status	🟢 Stan
+kb.wifi	📶 Wi-Fi
+kb.devices	📱 Urządzenia
+kb.presence	🏠 Obecność
+kb.speed	⚡ Prędkość
+kb.balance	💶 Saldo
+kb.sms	✉️ SMS
+kb.tailscale	🔒 Tailscale
+kb.settings	⚙️ Ustawienia
+kb.restart	🔄 Restart
+kb.help	❓ Pomoc
+kb.greeting	🤖 Bot routera jest gotowy. Dotknij przycisku poniżej albo wyślij /help, żeby zobaczyć, co robi każdy z nich.
+reset.note	🔄 <b>Router wrócił do ustawień początkowych.</b>\nWcześniejsze logi i zapisane SMS-y zniknęły.
+# /help
+help.head	❓ <b>Co robią przyciski</b>
+help.status	🟢 <b>Stan</b> – czy internet działa
+help.wifi	📶 <b>Wi-Fi</b> – nazwa, hasło i kod QR dla gości
+help.devices	📱 <b>Urządzenia</b> – kto jest połączony, dane w tym miesiącu, nazwy
+help.presence	🏠 <b>Obecność</b> – kiedy ktoś był w mieszkaniu
+help.speed	⚡ <b>Prędkość</b> – zmierz prędkość (~60 s)
+help.balance	💶 <b>Saldo</b> – zapytaj operatora {1} (~1 min)
+help.balance.na	💶 <b>Saldo</b> – niedostępne dla tej karty SIM
+help.sms	✉️ <b>SMS</b> – najnowsze SMS-y (/sms 10, żeby zobaczyć więcej)
+help.settings	⚙️ <b>Ustawienia</b> – język, wiadomości automatyczne, urządzenia domowe
+help.tailscale	🔒 <b>Tailscale</b> – zdalny dostęp z własnych urządzeń
+help.restart	🔄 <b>Restart</b> – uruchom router ponownie (najpierw zapyta)
+help.foot	Bot pisze też sam: {1}. Lista: /alerts.
+help.f.sms	nowe SMS-y
+help.f.low	niskie saldo
+help.f.back	powrót internetu
+help.f.2g	łącze zapasowe 2G
+help.f.arr	ktoś przyjechał
+help.f.emp	mieszkanie znów puste
+# /status
+st.signal	📶 Sygnał: {1}
+st.signal.net	📶 Sygnał: {1} ({2})
+sig.good	dobry
+sig.fair	średni
+sig.poor	słaby
+sig.unknown	nieznany
+st.wifi.unknown	📱 Wi-Fi: brak danych
+st.wifi.one	📱 Wi-Fi: {1} urządzenie połączone
+st.wifi.few	📱 Wi-Fi: {1} urządzenia połączone
+st.wifi.many	📱 Wi-Fi: {1} urządzeń połączonych
+st.bal.unknown	💶 Saldo: brak danych
+st.bal	💶 Saldo: {1} {2} (sprawdzone {3}{4})
+st.bal.na	💶 Saldo: niedostępne dla tego operatora ({1})
+st.up	⏱ Działa {1}, od {2} ({3})
+st.up.noclock	⏱ Działa {1} ({2})
+why.power	brak prądu lub ręczny restart
+why.self	restart po automatycznej naprawie
+why.tg	restart z Telegrama ({1})
+why.sms	restart przez SMS z numeru {1}
+st.out.none	🔧 Ostatnia awaria: brak
+st.out.open	🔧 Ostatnia awaria: od {1}, trwa nadal, dotąd {2}
+st.out.closed	🔧 Ostatnia awaria: {1}, {2}, {3}
+st.act.person	❗ Potrzebny człowiek: odłącz router od prądu na 10 s
+st.act.none	✅ Nic do zrobienia
+st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · handshake VPN {5}
+st.v.ok	🟢 <b>Internet działa</b>
+st.v.slow	🟠 <b>Internet działa, ale wolno (łącze zapasowe 2G)</b>
+st.v.down	🔴 <b>Internet nie działa</b>
+st.v.down.passive	Router wykorzystał wszystkie automatyczne restarty.
+st.v.down.repair	Router próbuje sam to naprawić.
+st.v.down.check	Router sprawdza połączenie co 5 minut.
+st.data	📊 Dane w tym miesiącu: {1}
+data.sum	{1} (od {2})
+data.noclock	brak danych (zegar routera nie jest jeszcze ustawiony)
+edge.what	Wiadomości i poczta działają, wideo i rozmowy nie.
+# saldo
+bal.low	⚠️ Doładuj konto o co najmniej {1} {2}, inaczej pakiet danych się nie odnowi.
+bal.msg	💶 <b>Saldo: {1} {2}</b>
+bal.until	, ważne do {1}
+bal.quote	<blockquote>{1}, {2}:\n{3}</blockquote>
+bal.wait	⏳ Wciąż czekam na saldo od operatora {1} (zapytanie sprzed {2} s).
+bal.asked	💶 Zapytano operatora {1} o saldo (SMS na numer {2}). Odpowiedź pojawi się tutaj, zwykle w ciągu minuty.
+bal.fail	⚠️ Nie udało się zapytać operatora {1} o saldo (modem jest zajęty albo nie odpowiada).\nSpróbuj za minutę.
+bal.noans	⏳ Operator {1} jeszcze nie odpowiedział (zapytanie sprzed {2} s).\nPóźniejsza odpowiedź i tak tu trafi.
+# SMS
+sms.fmt	✉️ <b>{1}</b> · {2}\n<blockquote>{3}</blockquote>
+sms.trans	= Saldo {1} {2}
+sms.trans.until	, ważne do {1}
+sms.notext	(brak treści)
+sms.part.missing	(brakuje części {1} z {2})
+sms.head	📥 <b>Najnowsze: {1} z {2} SMS</b>
+sms.none	📥 W modemie nie ma SMS-ów.
+sms.readfail	⚠️ Nie udało się odczytać SMS-ów z modemu (jest zajęty albo nie odpowiada).\nSpróbuj za minutę.
+sms.unreadable	⚠️ Jeden SMS w modemie jest nieczytelny.\nNowe SMS-y nie są tu publikowane, a polecenia SMS nie działają, dopóki go nie usuniesz.\nUsuń go w LuCI: Modem, SMS.
+# powrót internetu i wiadomość o 2G
+out.back	🟢 Internet wrócił po {1}\nAwaria od {2}, {3}.
+edge.msg	🟠 Internet wolny: przełączono na łącze zapasowe 2G\n{1}\nŁącze 4G nie działa od {2}, router próbuje je przywrócić.\n(/alerts 2g off wyłącza tę wiadomość)
+# /alerts
+alerts.head	🔔 <b>Wiadomości automatyczne</b>
+alerts.l.sms	Nowe SMS-y
+alerts.l.low	Niskie saldo
+alerts.l.back	Powrót internetu
+alerts.l.2g	Łącze zapasowe 2G
+alerts.l.arr	Ktoś przyjechał
+alerts.l.emp	Mieszkanie znów puste
+alerts.note	<i>Wiadomości o łączu 2G i obecności zmienisz w ⚙️ Ustawieniach.</i>
+alerts.note.2g	<i>Wiadomość o łączu 2G zmienisz w ⚙️ Ustawieniach.</i>
+alerts.2g.now.on	🔔 Wiadomość o łączu zapasowym 2G jest teraz włączona.
+alerts.2g.now.off	🔔 Wiadomość o łączu zapasowym 2G jest teraz wyłączona.
+alerts.b.off	Łącze 2G: wyłącz
+alerts.b.on	Łącze 2G: włącz
+# Ustawienia (R90)
+set.head	⚙️ <b>Ustawienia</b>
+set.lang	🌐 Język: {1}
+set.2g.on	🔔 Alert o łączu 2G: włączony
+set.2g.off	🔔 Alert o łączu 2G: wyłączony
+set.arr.on	🏠 Alert „Ktoś przyjechał”: włączony
+set.arr.off	🏠 Alert „Ktoś przyjechał”: wyłączony
+set.emp.on	🏠 Alert „Mieszkanie znów puste”: włączony
+set.emp.off	🏠 Alert „Mieszkanie znów puste”: wyłączony
+set.pres.off	🏠 Obecność jest wyłączona. Włącz ją w LuCI: Status › Presence.
+set.b.2g.on	Alert 2G: włącz
+set.b.2g.off	Alert 2G: wyłącz
+set.b.arr.on	Ktoś przyjechał: włącz
+set.b.arr.off	Ktoś przyjechał: wyłącz
+set.b.emp.on	Mieszkanie puste: włącz
+set.b.emp.off	Mieszkanie puste: wyłącz
+# obecność
+pres.off	🏠 Obecność jest wyłączona na tym routerze. Włącz ją w LuCI: Status › Presence.
+pres.placeholder	🏠 Obecność jest włączona i zapisuje dane. Widoków dni i miesięcy jeszcze tu nie ma.
+pres.alerts.on	🏠 Alerty obecności włączone: {1}, {2}.
+pres.alerts.off	🏠 Alerty obecności wyłączone.
+# test prędkości
+st.started	⏱ Test prędkości rozpoczęty, wynik za około 60 s.
+st.running	⏳ Test prędkości już trwa, wynik zaraz będzie.
+st.skipped	🟠 Pominięto test prędkości: router działa na wolnym łączu zapasowym 2G.\n/status pokaże szczegóły.
+st.res	🚀 <b>Test prędkości: {1}</b>\n\n⬇️ Pobieranie: {2}\n⬆️ Wysyłanie: {3}\n📶 Ping: {4}\n{5}
+st.jitter	{1} (jitter {2} ms)
+st.v.fast	szybko
+st.v.okay	dobrze
+st.v.slowd	wolno
+st.v.vslow	bardzo wolno
+st.e.fast	✅ Wystarczy do wideo 4K na kilku urządzeniach i do rozmów wideo
+st.e.okay	✅ Wystarczy do wideo HD i do rozmów wideo
+st.e.slow	⚠️ Wystarczy do przeglądania stron i wideo niskiej jakości
+st.e.vslow	❌ Wystarczy tylko do wiadomości
+st.prev	Wcześniej dziś: {1} ⬇️ / {2} ⬆️ ({3})
+st.server	Serwer: {1}
+st.server.mb	Serwer: {1} · użyto ok. {2} MB
+st.dist	{1} ({2} km)
+st.fail.time	❌ Test prędkości się nie udał: nie zakończył się na czas.
+st.fail.srv	❌ Test prędkości się nie udał: żaden serwer speedtest.net nie odpowiedział.
+st.fail.later	Spróbuj później.
+st.fail.down	Sam internet też nie działa (brak odpowiedzi na ping), spróbuj później.
+st.fail.up	Sam internet działa, spróbuj później.
+st.fail.ping	Sam internet działa (ping {1} ms), spróbuj później.
+st.line	🚀 Test prędkości: {1} ⬇️ / {2} ⬆️ Mbit/s · ping {3} ({4})
+# /wifi
+wifi.none	📶 Żadna sieć Wi-Fi nie jest włączona.
+wifi.head	📶 <b>Wi-Fi</b>
+wifi.name	Nazwa: <code>{1}</code>
+wifi.pass	Hasło: <code>{1}</code>
+wifi.same	Hasło: takie samo
+wifi.nopass	Bez hasła
+wifi.nopass.cap	Hasło: brak
+wifi.scan	Zeskanuj kod aparatem telefonu, żeby dołączyć.
+wifi.scan.first	Zeskanuj kod aparatem telefonu, żeby dołączyć do pierwszej sieci.
+# /devices
+dev.head	📱 <b>Urządzenia</b> · {1} w tym miesiącu (od {2})
+dev.head.nodata	📱 <b>Urządzenia</b> · dane w tym miesiącu: {1}
+dev.conn	<b>Połączone teraz ({1})</b>
+dev.earlier	<b>Wcześniej w tym miesiącu ({1})</b>
+dev.more	…i {1} więcej
+dev.self	• Sam router · {1}
+dev.unknown	Nieznane urządzenie (…{1})
+# nazywanie urządzeń (R50)
+nm.b.name	✏️ Nazwij urządzenie
+nm.pick	✏️ <b>Które urządzenie chcesz nazwać?</b>
+nm.none	📱 Nie ma jeszcze urządzenia do nazwania: żadnego nie widziano w tym miesiącu.
+nm.prompt	✏️ Wyślij nową nazwę dla <b>{1}</b> jako odpowiedź na tę wiadomość.\nDo {2} znaków. Wyślij <code>-</code>, żeby usunąć nazwę.
+nm.ph	Nowa nazwa, do {1} znaków
+nm.naming	✏️ Nazywanie: <b>{1}</b>
+nm.cancelled	✏️ Anulowano nazywanie.
+nm.btn.expired	Ten przycisk wygasł, dotknij ponownie ✏️ Nazwij urządzenie.
+nm.gone	To zapytanie wygasło, dotknij ponownie ✏️ Nazwij urządzenie.
+nm.empty	⚠️ Ta nazwa jest pusta. Odpowiedz na wiadomość powyżej nazwą do {1} znaków.
+nm.noname	ℹ️ <b>{1}</b> nie ma własnej nazwy, nie ma czego usuwać.
+nm.fail	⚠️ Nie udało się zapisać nazwy (pamięć flash routera jest pełna albo tylko do odczytu).
+nm.removed	✅ Usunięto nazwę: <b>{1}</b>.
+nm.set	✅ <b>{1}</b> nazywa się teraz <b>{2}</b>.
+# /reboot
+rb.ask	⚠️ Uruchomić router ponownie?\nInternet i Wi-Fi nie będą działać przez około 2 min.
+rb.b.go	🔄 Restartuj
+rb.notconf	Restart niepotwierdzony, nic nie zrobiono.
+rb.cancelled	Restart anulowany.
+rb.expired	Ten przycisk wygasł, wyślij /reboot ponownie
+rb.now	🔄 Restartuję teraz (zatwierdzone przez: {1}).
+rb.back	🟢 Router wrócił po restarcie ({1}), przerwa: {2}.
+rb.by.tg	na prośbę: {1}
+rb.by.sms	na prośbę przez SMS z numeru {1}
+# Tailscale
+ts.none	🔒 Tailscale nie jest w tym obrazie. Ustaw TS_ENABLED na 1 w profilu i zbuduj obraz ponownie.
+ts.b.link	🔗 Nowy link
+ts.link.head	🔗 <b>Dodaj ten router do Tailscale</b>
+ts.link.body	Zaloguj się przez link, żeby dostać się do routera z własnych urządzeń. Nie masz jeszcze konta? Logowanie założy darmowe.
+ts.refused.head	⚠️ <b>Klucz Tailscale z profilu nie zadziałał</b> (wygasł albo został już użyty).
+ts.refused.body	Dodaj router przez ten link:
+ts.expired.head	🔴 <b>Tego routera nie ma już w Tailscale</b> (logowanie wygasło albo router usunięto)
+ts.expired.body	Zaloguj się ponownie, żeby odzyskać dostęp:
+ts.send	Wyślij /tailscale, żeby dostać link.
+ts.warn	Tylko dla osoby, która zarządza tym routerem: dostęp dostaje ten, kto zaloguje się pierwszy.
+ts.retry	Nie działa? Wyślij /tailscale po nowy link.
+ts.added	✅ <b>Dodano do Tailscale jako {1}</b>
+ts.account	Konto: {1}
+ts.use	Na laptopie lub telefonie zainstaluj aplikację Tailscale, zaloguj się na to samo konto i otwórz https://{1}.
+ts.where.admin	na login.tailscale.com/admin/machines
+ts.where.there	tam
+ts.step	❗ Jeszcze jeden krok: na login.tailscale.com/admin/machines, w menu ⋯ przy {1}, wybierz Disable key expiry.
+ts.step.date	Inaczej logowanie wygaśnie: {1}.
+ts.oldname	Nazwa {1} była zajęta, prawdopodobnie przez ten router sprzed resetu. Usuń starą pozycję {2} (⋯ &gt; Remove), potem zmień nazwę tej (⋯ &gt; Edit machine name).
+ts.route.ask	Żeby dostać się do urządzeń w sieci routera ({1}), zatwierdź ją {2}: ⋯ &gt; Edit route settings.
+ts.expiry.head	⚠️ <b>Logowanie tego routera w Tailscale kończy się: {1}</b>
+ts.expiry.body	Żeby zachować dostęp, na login.tailscale.com/admin/machines wybierz Disable key expiry w menu ⋯ przy {1}.
+ts.soon	wkrótce
+ts.state.head	🔒 <b>Tailscale: włączony jako {1}</b>
+ts.state.addr	Adres: {1}
+ts.state.ends	Logowanie kończy się: {1}
+ts.state.route	Sieć routera {1}: {2}
+ts.never	nigdy
+ts.route.wait	czeka na zatwierdzenie
+ts.route.ok	osiągalna
+ts.route.now	✅ Tailscale: urządzenia w sieci {1} są już osiągalne.
+ts.down.off	⚠️ Tailscale nie działa na routerze.
+ts.down.start	⏳ Tailscale się uruchamia, spróbuj za minutę.
+ts.st.on	🔒 Tailscale: włączony jako {1}
+ts.st.not	🔒 Tailscale: jeszcze nie dodano (/tailscale)
+ts.st.ended	🔒 Tailscale: logowanie wygasło (/tailscale)
+ts.st.starting	🔒 Tailscale: uruchamia się
+ts.st.off	🔒 Tailscale: nie działa

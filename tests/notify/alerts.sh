@@ -27,7 +27,7 @@ restart() {
 # list_text LOW 2G: the /alerts text with one tick or cross for the low-balance and the 2G message (R37)
 list_text() {
     printf '🔔 <b>Automatic messages</b>\n✅ New SMS\n%s Low balance\n✅ Internet back\n%s 2G backup\n\n' "$1" "$2"
-    printf '<i>Only the 2G message can be turned off.</i>'
+    printf '<i>The 2G message can be changed in ⚙️ Settings.</i>'
 }
 TWOG="🟠 Internet slow: switched to 2G backup
 Messages and email OK, video and calls no.
@@ -40,7 +40,7 @@ pass
 lw_expect_eq "$(last_text)" "$(list_text ✅ ✅)" "/alerts"
 tg_push "$TG_CHAT" /help
 pass
-expect_last '🔔 <b>Alerts</b> – automatic messages, on or off'
+expect_last '⚙️ <b>Settings</b> – language, automatic messages, home devices'
 
 # the R40c scenario: on, EDGE entered twice in one outage -> one 2G message, one Internet back
 wall_set '2026-11-07 14:20'

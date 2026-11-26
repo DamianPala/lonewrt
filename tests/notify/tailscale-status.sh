@@ -57,22 +57,23 @@ case $(status) in
     '🟢 <b>Internet works</b>'*'Tech: '*'</blockquote>') ;;
     *) lw_fail "/status of a tailscale image: $(last_text)" ;;
 esac
-# --- /help: the line after the buttons, before the footer (R69c); the keyboard has 10 buttons (D162)
+# --- /help: the line after the buttons, before the footer (R69c); the keyboard has 11 buttons (D162, D239)
 tg_push "$TG_CHAT" /help
 pass
 lw_expect_eq "$(last_text)" '❓ <b>What the buttons do</b>
 🟢 <b>Status</b> – is the internet OK
 📶 <b>Wi-Fi</b> – name, password and a QR code for guests
 📱 <b>Devices</b> – who is connected, data this month, names
+🏠 <b>Presence</b> – when someone was in the flat
 ⚡ <b>Speed</b> – measure the speed (~60 s)
 💶 <b>Balance</b> – ask Telekom (~1 min)
 ✉️ <b>SMS</b> – newest SMS (/sms 10 for more)
-🔔 <b>Alerts</b> – automatic messages, on or off
 🔒 <b>Tailscale</b> – remote access from your own devices
+⚙️ <b>Settings</b> – language, automatic messages, home devices
 🔄 <b>Reboot</b> – restart the router (asks first)
 
-The bot also posts by itself: new SMS, internet back, 2G backup.' "help of a tailscale image"
-lw_expect_eq "$(markup_of "$(sent)" | jsonfilter -e '@.keyboard[*][*].text' | wc -l | tr -d ' ')" 10 \
+The bot also posts by itself: new SMS, internet back, 2G backup. /alerts lists them.' "help of a tailscale image"
+lw_expect_eq "$(markup_of "$(sent)" | jsonfilter -e '@.keyboard[*][*].text' | wc -l | tr -d ' ')" 11 \
     "buttons of the keyboard"
 case $(markup_of "$(sent)") in *'🔒 Tailscale'*) ;; *) lw_fail "no Tailscale button on the keyboard" ;; esac
 # an unknown command gets the same help

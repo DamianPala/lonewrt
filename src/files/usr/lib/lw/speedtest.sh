@@ -76,13 +76,12 @@ nt_st_start() {
 # nt_speedtest_cmd (R41, R41c): the answer to /speedtest.
 nt_speedtest_cmd() {
     if nt_st_busy; then
-        nt_send "⏳ A speed test is already running, the result comes in a moment."
+        nt_send "$(nt_t st.running)"
     elif [ -e "$NT_EDGE" ]; then
-        nt_send "🟠 Speed test skipped: the router is on the slow 2G backup.
-/status shows the details."
+        nt_send "$(nt_t st.skipped)"
     else
         nt_st_start
-        nt_send "⏱ Speed test started, result in about 60 s."
+        nt_send "$(nt_t st.started)"
     fi
 }
 
@@ -203,10 +202,11 @@ nt_st_get() {
     sed -n "s/^$1=//p" "$NT_RUN/speedtest.result" 2>/dev/null | head -n 1
 }
 
-# nt_st_unit VALUE UNIT: "99 Mbit/s", or "unknown" when there is no number.
+# nt_st_unit VALUE KEY: "99 Mbit/s" (the unit key of the dictionary), or "unknown" when there is no
+# number.
 nt_st_unit() {
     _su=$(nt_st_int "$1")
-    if [ -n "$_su" ]; then echo "$_su $2"; else echo unknown; fi
+    if [ -n "$_su" ]; then nt_t "$2" "$_su"; else nt_t w.unknown; fi
 }
 
 # nt_st_server: "Example ISP, Exampletown (7 km) · ~330 MB used"; the company form
@@ -219,10 +219,10 @@ nt_st_server() {
     if [ -n "$_scy" ]; then
         if [ -n "$_ssv" ]; then _ssv="$_ssv, $_scy"; else _ssv=$_scy; fi
     fi
-    [ -z "$_sdi" ] || [ -z "$_ssv" ] || _ssv="$_ssv ($_sdi km)"
-    printf 'Server: %s' "${_ssv:-unknown}"
+    [ -z "$_sdi" ] || [ -z "$_ssv" ] || _ssv=$(nt_t st.dist "$_ssv" "$_sdi")
+    _ssv=${_ssv:-$(nt_t w.unknown)}
     _smb=$(nt_st_get mb)
-    [ -z "$_smb" ] || printf ' · ~%s MB used' "$_smb"
+    if [ -n "$_smb" ]; then nt_t st.server.mb "$_ssv" "$_smb"; else nt_t st.server "$_ssv"; fi
 }
 
 # nt_st_ok_text STAMP (R41a, R41b): the result message; "Previous today" only when the last good
@@ -230,22 +230,21 @@ nt_st_server() {
 nt_st_ok_text() {
     _sd=$(nt_st_int "$(nt_st_get dl)")
     if [ "$_sd" -ge 50 ]; then
-        _sv=fast _se='✅ Enough for 4K video on several devices and video calls'
+        _sv=$(nt_t st.v.fast) _se=$(nt_t st.e.fast)
     elif [ "$_sd" -ge 10 ]; then
-        _sv=OK _se='✅ Enough for HD video and video calls'
+        _sv=$(nt_t st.v.okay) _se=$(nt_t st.e.okay)
     elif [ "$_sd" -ge 2 ]; then
-        _sv=slow _se='⚠️ Enough for browsing and low-quality video'
+        _sv=$(nt_t st.v.slowd) _se=$(nt_t st.e.slow)
     else
-        _sv='very slow' _se='❌ Enough for messages only'
+        _sv=$(nt_t st.v.vslow) _se=$(nt_t st.e.vslow)
     fi
-    _sj=$(nt_st_get jitter)
-    _sp=$(nt_st_unit "$(nt_st_get ping)" ms)
-    [ "$_sp" = unknown ] || [ -z "$(nt_st_int "$_sj")" ] ||
-        _sp="$_sp (jitter $(nt_st_int "$_sj") ms)"
-    printf '🚀 <b>Speed test: %s</b>\n\n⬇️ Download: %s\n⬆️ Upload: %s\n📶 Ping: %s\n%s\n\n' "$_sv" \
-        "$(nt_st_unit "$_sd" Mbit/s)" "$(nt_st_unit "$(nt_st_get ul)" Mbit/s)" "$_sp" "$_se"
+    _sj=$(nt_st_int "$(nt_st_get jitter)")
+    _sp=$(nt_st_unit "$(nt_st_get ping)" unit.ms)
+    [ -z "$(nt_st_int "$(nt_st_get ping)")" ] || [ -z "$_sj" ] || _sp=$(nt_t st.jitter "$_sp" "$_sj")
+    printf '%s\n\n' "$(nt_t st.res "$_sv" "$(nt_st_unit "$_sd" unit.mbit)" \
+        "$(nt_st_unit "$(nt_st_get ul)" unit.mbit)" "$_sp" "$_se")"
     if nt_st_last && [ -n "$1" ] && [ "${NT_ST_AT%% *}" = "${1%% *}" ]; then
-        printf 'Previous today: %s ⬇️ / %s ⬆️ (%s)\n' "$NT_ST_DL" "$NT_ST_UL" "${NT_ST_AT#* }"
+        printf '%s\n' "$(nt_t st.prev "$NT_ST_DL" "$NT_ST_UL" "${NT_ST_AT#* }")"
     fi
     nt_st_server
 }
@@ -253,18 +252,15 @@ nt_st_ok_text() {
 # nt_st_fail_text: the failure message with the result of the plain ping (R41c).
 nt_st_fail_text() {
     case $(nt_st_get reason) in
-        timeout | gone) printf '❌ Speed test failed: it did not finish in time.\n' ;;
-        *) printf '❌ Speed test failed: no speedtest.net server answered.\n' ;;
+        timeout | gone) printf '%s\n' "$(nt_t st.fail.time)" ;;
+        *) printf '%s\n' "$(nt_t st.fail.srv)" ;;
     esac
     _snp=$(nt_st_get net_ping)
     case $_snp in
-        '') printf 'Try again later.' ;;
-        down)
-            printf 'The internet itself does not work either (no answer to ping), '
-            printf 'try again later.'
-            ;;
-        up) printf 'The internet itself works, try again later.' ;;
-        *) printf 'The internet itself works (ping %s ms), try again later.' "$_snp" ;;
+        '') nt_t st.fail.later ;;
+        down) nt_t st.fail.down ;;
+        up) nt_t st.fail.up ;;
+        *) nt_t st.fail.ping "$_snp" ;;
     esac
 }
 
@@ -328,8 +324,6 @@ nt_st_today() {
 # last good test of this boot was today; nothing otherwise, so the layout keeps no gap.
 nt_st_status_line() {
     nt_st_last && nt_st_today "$NT_ST_AT" || return 0
-    _spg="$NT_ST_PG ms"
-    [ "$NT_ST_PG" != '?' ] || _spg=unknown
-    printf '\n🚀 Speed test: %s ⬇️ / %s ⬆️ Mbit/s · ping %s (%s)' "$NT_ST_DL" "$NT_ST_UL" "$_spg" \
-        "$(nt_when "$NT_ST_AT")"
+    if [ "$NT_ST_PG" != '?' ]; then _spg=$(nt_t unit.ms "$NT_ST_PG"); else _spg=$(nt_t w.unknown); fi
+    printf '\n%s' "$(nt_t st.line "$NT_ST_DL" "$NT_ST_UL" "$_spg" "$(nt_when "$NT_ST_AT")")"
 }

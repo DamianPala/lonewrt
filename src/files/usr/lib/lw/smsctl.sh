@@ -234,7 +234,7 @@ sc_status_text() {
     if nt_clock_ok; then
         _scu="On since $(sc_stamp $(($(nt_wall) - $(lw_uptime))))."
     else
-        _scu="On for $(nt_span "$(lw_uptime)")."
+        _scu="On for $(nt_span_en "$(lw_uptime)")."
     fi
     _scg='2G backup: off.'
     [ ! -e "$NT_EDGE" ] || _scg='2G backup: on.'
@@ -260,9 +260,9 @@ sc_down_text() {
     else
         sc_outage_secs
         if nt_clock_ok; then
-            _scw="$_scw since $(sc_stamp $(($(nt_wall) - _scs)) short) ($(nt_span "$_scs"))"
+            _scw="$_scw since $(sc_stamp $(($(nt_wall) - _scs)) short) ($(nt_span_en "$_scs"))"
         else
-            _scw="$_scw for $(nt_span "$_scs")"
+            _scw="$_scw for $(nt_span_en "$_scs")"
         fi
         _schead="$NT_NAME: $_scw."
         [ "$4" != 1 ] || _schead="$NT_NAME: $_scw, internet slow."
@@ -302,7 +302,7 @@ sc_ts_on_text() {
     if [ "$(nt_ts_val expiry_off)" = 1 ]; then
         _ste=', no expiry.'
     else
-        _std=$(nt_ts_date "$(nt_ts_val expiry)")
+        _std=$(nt_ts_date_en "$(nt_ts_val expiry)")
         [ -z "$_std" ] || _ste=", sign-in ends $_std."
     fi
     _stt="$_sth${_sta:+, account $_sta}$_ste"

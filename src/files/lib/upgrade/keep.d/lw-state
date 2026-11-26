@@ -1,0 +1,2 @@
+# R84d, D261: the stored settings (presence, presence alerts, chat language) survive a flash that keeps settings; sysupgrade reads this list.
+/etc/config/lw_state

@@ -56,6 +56,8 @@ mutate() {
 # fewer values than build.sh accepts
 mutate "LAN_IP: 'empty' differs" '/"key": "LAN_IP"/s/"empty": false/"empty": true/'
 mutate "LOG_LEVEL: the select offers" 's/"options": \["info", "debug"\]/"options": ["info"]/'
+mutate "PRESENCE: the select offers" 's/"options": \["off", "on"\]/"options": ["off"]/'
+mutate "BOT_LANG: 'empty' differs" '/"key": "BOT_LANG"/s/"empty": false/"empty": true/'
 mutate "WIFI_COUNTRY: a select needs" '/"key": "WIFI_COUNTRY"/s/"empty": false/"empty": false, "options": ["PL"]/'
 mutate "SMS_ADMINS: no help text" '/"key": "SMS_ADMINS"/,/"help"/s/"help": "[^"]*"/"help": ""/'
 # R58: every way a page can load something or call out

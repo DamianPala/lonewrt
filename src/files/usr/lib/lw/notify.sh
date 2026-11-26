@@ -69,63 +69,65 @@ NT_TS_LIMIT=${LW_NOTIFY_TS_LIMIT:-27}
 # No preview card for a login page (D140); the button asks for a new link by callback, as a URL button
 # would only repeat the link already in the text (R65a)
 NT_TS_NOPREV='&link_preview_options=%7B%22is_disabled%22%3Atrue%7D'
-NT_TS_BTN='{"inline_keyboard":[[{"text":"🔗 New link","callback_data":"ts:link"}]]}'
+# nt_ts_btn: the button of the link message, in the chat's language
+nt_ts_btn() { printf '{"inline_keyboard":[[%s]]}' "$(nt_btn "$(nt_t ts.b.link)" ts:link)"; }
 # nt_help (R37): what each button does, in the order and with the emoji of the keyboard. The
 # Balance line names the operator of the preset (R47); without a preset the check does not exist
 # for this SIM (R47a), and the footer leaves the low-balance message out, as it does when the
-# profile has no threshold (the message is off then, as /alerts says).
+# profile has no threshold (the message is off then, as /alerts says). The two presence messages are
+# named only while they are on (R85).
 nt_help() {
     if nt_preset_ok; then
-        _hb="💶 <b>Balance</b> – ask $(nt_h "$NT_P_NAME") (~1 min)"
+        _hb=$(nt_t help.balance "$(nt_h "$NT_P_NAME")")
     else
-        _hb='💶 <b>Balance</b> – not available for this SIM'
+        _hb=$(nt_t help.balance.na)
     fi
-    _hf='new SMS, low balance, internet back, 2G backup'
-    if [ -z "$NT_LOW" ] || ! nt_preset_ok; then _hf='new SMS, internet back, 2G backup'; fi
-    printf '%s\n' '❓ <b>What the buttons do</b>' \
-        '🟢 <b>Status</b> – is the internet OK' \
-        '📶 <b>Wi-Fi</b> – name, password and a QR code for guests' \
-        '📱 <b>Devices</b> – who is connected, data this month, names' \
-        '⚡ <b>Speed</b> – measure the speed (~60 s)' \
-        "$_hb" \
-        '✉️ <b>SMS</b> – newest SMS (/sms 10 for more)' \
-        '🔔 <b>Alerts</b> – automatic messages, on or off'
-    # R69c: a tailscale image's tenth button, in the keyboard's order (D162)
-    ! nt_ts_image || printf '%s\n' '🔒 <b>Tailscale</b> – remote access from your own devices'
-    printf '%s\n' '🔄 <b>Reboot</b> – restart the router (asks first)' '' \
-        "The bot also posts by itself: $_hf."
+    _hf=$(nt_t help.f.sms)
+    if [ -n "$NT_LOW" ] && nt_preset_ok; then _hf="$_hf, $(nt_t help.f.low)"; fi
+    _hf="$_hf, $(nt_t help.f.back), $(nt_t help.f.2g)"
+    ! nt_pa_on arrived || _hf="$_hf, $(nt_t help.f.arr)"
+    ! nt_pa_on empty || _hf="$_hf, $(nt_t help.f.emp)"
+    printf '%s\n' "$(nt_t help.head)" "$(nt_t help.status)" "$(nt_t help.wifi)" \
+        "$(nt_t help.devices)" "$(nt_t help.presence)" "$(nt_t help.speed)" "$_hb" \
+        "$(nt_t help.sms)"
+    # R69c: a tailscale image's line, in the keyboard's order (D162)
+    ! nt_ts_image || printf '%s\n' "$(nt_t help.tailscale)"
+    printf '%s\n' "$(nt_t help.settings)" "$(nt_t help.restart)" '' "$(nt_t help.foot "$_hf")"
 }
 # An inline keyboard with no buttons: sent with an edited text, it removes the old buttons
 NT_NOKB='&reply_markup=%7B%22inline_keyboard%22%3A%5B%5D%7D'
 # Sent once after the first start of the image, and again after a reset or a new flash, which remove
 # $NT_DIR (R37e, D64). The flag is written only after Telegram took the message.
 NT_KB_FLAG=$NT_DIR/keyboard
-# The reply keyboard (R37e, D64): 3 x 3, always shown, sized to its buttons. A press arrives as a
-# normal message with the button's text, so every label stands for one command (NT_BUTTONS).
-NT_KB='{"keyboard":[[{"text":"🟢 Status"},{"text":"📶 Wi-Fi"},{"text":"📱 Devices"}],
-[{"text":"⚡ Speed"},{"text":"💶 Balance"},{"text":"✉️ SMS"}],
-[{"text":"🔔 Alerts"},{"text":"🔄 Reboot"},{"text":"❓ Help"}]],
-"is_persistent":true,"resize_keyboard":true}'
-# The keyboard of a tailscale image (R69c, D162): the same 9 buttons and `🔒 Tailscale`, in rows of 4,
-# 3 and 3, which keeps the height of the 3 x 3 keyboard (a fourth row covered too much of the chat).
-NT_KB_TS='{"keyboard":[[{"text":"🟢 Status"},{"text":"📶 Wi-Fi"},{"text":"📱 Devices"},
-{"text":"⚡ Speed"}],
-[{"text":"💶 Balance"},{"text":"✉️ SMS"},{"text":"🔔 Alerts"}],
-[{"text":"🔒 Tailscale"},{"text":"🔄 Reboot"},{"text":"❓ Help"}]],
-"is_persistent":true,"resize_keyboard":true}'
-# label|command; read with the variation selector U+FE0F removed from both sides (nt_fe_strip). The
-# Tailscale label is in the table of every image but nt_button_cmd drops it where there is no
-# Tailscale (R69c), so there it is text without a slash like any other.
-NT_BUTTONS='🟢 Status|/status
-📶 Wi-Fi|/wifi
-📱 Devices|/devices
-⚡ Speed|/speedtest
-💶 Balance|/balance
-✉️ SMS|/sms
-🔔 Alerts|/alerts
-🔒 Tailscale|/tailscale
-🔄 Reboot|/reboot
-❓ Help|/help'
+# nt_kb_btn KEY: one button of the reply keyboard, its label from the dictionary (kb.<key>, R91a).
+nt_kb_btn() { printf '{"text":"%s"}' "$(nt_json "$(nt_t "kb.$1")")"; }
+
+# nt_kb_json: the reply keyboard (R37e, D64, D239), always shown, sized to its buttons, in the chat's
+# language: rows of 4, 3 and 3 buttons, and in a tailscale image (R69c, D162) 4, 4 and 3, which keeps
+# the height of 3 rows (a fourth would cover too much of the chat). A press arrives as a normal
+# message with the button's text, so every label stands for one command (nt_buttons_load).
+nt_kb_json() {
+    _kr2="$(nt_kb_btn speed),$(nt_kb_btn balance),$(nt_kb_btn sms)"
+    ! nt_ts_image || _kr2="$_kr2,$(nt_kb_btn tailscale)"
+    printf '{"keyboard":[[%s,%s,%s,%s],[%s],[%s,%s,%s]],' "$(nt_kb_btn status)" \
+        "$(nt_kb_btn wifi)" "$(nt_kb_btn devices)" "$(nt_kb_btn presence)" "$_kr2" \
+        "$(nt_kb_btn settings)" "$(nt_kb_btn restart)" "$(nt_kb_btn help)"
+    printf '"is_persistent":true,"resize_keyboard":true}'
+}
+
+# nt_kb_sig_get: a short fingerprint of the keyboard of this image and language, in NT_KB_SIG (a
+# global, computed once per language: the flag on flash holds the fingerprint of the keyboard the chat
+# got last, R37h).
+nt_kb_sig_get() {
+    [ -n "$NT_KB_SIG" ] || NT_KB_SIG=$(nt_kb_json | md5sum | cut -c1-16)
+}
+
+# The labels of the earlier images that a chat may still show (0.7.0: the button of /alerts, which
+# the keyboard has no more). A tap on one still runs its command (R91e).
+NT_BUTTONS_OLD='🔔 Alerts|/alerts'
+# label|command of every button of every shipped language and of the old ones, read with the variation
+# selector U+FE0F removed from both sides (nt_fe_strip); filled by nt_buttons_load.
+NT_BUTTONS_BARE=
 # U+FE0F as the three bytes of its UTF-8 form: Telegram clients send an emoji such as the envelope
 # with or without it, and a label must match either way
 NT_FE=$(printf '\357\270\217')
@@ -208,7 +210,7 @@ nt_when() {
         [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9])
             printf '@@TL:%s@@' "$1"
             ;;
-        *) printf unknown ;;
+        *) nt_t w.unknown ;;
     esac
 }
 
@@ -254,8 +256,9 @@ nt_plain() {
         sed 's|</blockquote>\(.\)|\n\1|g; s/<[^>]*>//g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'
 }
 
-# nt_resolve TEXT: the time markers as words. Today and yesterday only when the clock is right
-# (ntpd synced it); otherwise the plain date, which is the modem's time and still true.
+# nt_resolve TEXT: the time markers as words, in the chat's language (R91: today, yesterday and the
+# months come from the dictionary). Today and yesterday only when the clock is right (ntpd synced
+# it); otherwise the plain date, which is the modem's time and still true.
 nt_resolve() {
     case $1 in
         *'@@T'*) ;;
@@ -267,16 +270,17 @@ nt_resolve() {
     _t=$(nt_wall)
     _rel=0
     ! nt_clock_ok || _rel=1
-    printf '%s\n' "$1" | awk -v today="$(date -d "@$_t" +%Y-%m-%d)" \
+    printf '%s\n' "$1" | RS_TODAY=$(nt_t time.today) RS_YDAY=$(nt_t time.yesterday) \
+        RS_MON=$(nt_t time.months) awk -v today="$(date -d "@$_t" +%Y-%m-%d)" \
         -v yday="$(date -d "@$((_t - 86400))" +%Y-%m-%d)" -v rel="$_rel" '
-        BEGIN { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", mon, " ") }
+        BEGIN { split(ENVIRON["RS_MON"], mon, " ") }
         {
             out = ""; rest = $0
             while (match(rest, /@@TL:[0-9-]+ [0-9:]+@@/)) {
                 d = substr(rest, RSTART + 5, 10)
                 hm = substr(rest, RSTART + 16, 5)
-                if (rel && d == today) w = "today " hm
-                else if (rel && d == yday) w = "yesterday " hm
+                if (rel && d == today) w = ENVIRON["RS_TODAY"] " " hm
+                else if (rel && d == yday) w = ENVIRON["RS_YDAY"] " " hm
                 else {
                     split(d, p, "-")
                     w = (p[3] + 0) " " mon[p[2] + 0] " "
@@ -290,13 +294,26 @@ nt_resolve() {
         }'
 }
 
-# nt_span SECONDS: "12 min", "2 h 05 min", "3 d 4 h".
-nt_span() {
+# nt_span_en SECONDS: "12 min", "2 h 05 min", "3 d 4 h", in English whatever the chat's language: the
+# SMS replies stay English ASCII (R91d).
+nt_span_en() {
     awk -v s="$1" 'BEGIN {
         m = int(s / 60 + 0.5); if (m < 1) m = 1
         if (m < 60) printf "%d min\n", m
         else if (m < 1440) printf "%d h %02d min\n", int(m / 60), m % 60
         else printf "%d d %d h\n", int(m / 1440), int(m % 1440 / 60) }'
+}
+
+# nt_span SECONDS: the same in the chat's language (R91): "12 min", "2 h 05 min", "3 d 4 h".
+nt_span() {
+    _sm=$(awk -v s="$1" 'BEGIN { m = int(s / 60 + 0.5); if (m < 1) m = 1; printf "%d", m }')
+    if [ "$_sm" -lt 60 ]; then
+        nt_t span.min "$_sm"
+    elif [ "$_sm" -lt 1440 ]; then
+        nt_t span.hmin "$((_sm / 60))" "$(printf '%02d' $((_sm % 60)))"
+    else
+        nt_t span.dh "$((_sm / 1440))" "$((_sm % 1440 / 60))"
+    fi
 }
 
 # nt_get FILE [DEFAULT]: the integer in the first line of FILE (every state file holds one), or
@@ -540,11 +557,12 @@ nt_edit() {
 # nt_markup JSON: the reply_markup field for nt_send and nt_edit.
 nt_markup() { printf '&reply_markup=%s' "$(nt_urlencode "$1")"; }
 
-# nt_kb_markup: the reply_markup field with the keyboard of R37e, the 10-button one in a tailscale
-# image (R69c, D162).
-nt_kb_markup() {
-    if nt_ts_image; then nt_markup "$NT_KB_TS"; else nt_markup "$NT_KB"; fi
-}
+# nt_btn LABEL DATA: one inline button as JSON; the label comes from the dictionary, the data is the
+# code's own (at most 64 bytes, Telegram's limit).
+nt_btn() { printf '{"text":"%s","callback_data":"%s"}' "$(nt_json "$1")" "$2"; }
+
+# nt_kb_markup: the reply_markup field with the keyboard of R37e in the chat's language.
+nt_kb_markup() { nt_markup "$(nt_kb_json)"; }
 
 # nt_fe_strip TEXT: TEXT without U+FE0F, in $NT_STRIP (a global, so the hot path forks nothing).
 nt_fe_strip() {
@@ -559,9 +577,23 @@ nt_fe_strip() {
     done
 }
 
-# The table once without U+FE0F, so a press is compared with one awk
-nt_fe_strip "$NT_BUTTONS"
-NT_BUTTONS_BARE=$NT_STRIP
+# nt_buttons_load: the table of label|command once per run, from the kb.* keys of every shipped
+# dictionary and the old labels (R91e): a chat keeps showing the keyboard it got last, so a tap on
+# a label of another language, or of an earlier image, must still run its command. Read with the
+# variation selector U+FE0F removed from both sides, so a press is compared with one awk.
+nt_buttons_load() {
+    [ -z "$NT_BUTTONS_BARE" ] || return 0
+    nt_fe_strip "$(awk -F'\t' '
+        BEGIN {
+            m["kb.status"] = "/status"; m["kb.wifi"] = "/wifi"; m["kb.devices"] = "/devices"
+            m["kb.presence"] = "/presence"; m["kb.speed"] = "/speedtest"; m["kb.balance"] = "/balance"
+            m["kb.sms"] = "/sms"; m["kb.tailscale"] = "/tailscale"; m["kb.settings"] = "/settings"
+            m["kb.restart"] = "/reboot"; m["kb.help"] = "/help"
+        }
+        ($1 in m) { print $2 "|" m[$1] }' "$NT_LANG_DIR"/*.txt 2>/dev/null
+        printf '%s\n' "$NT_BUTTONS_OLD")"
+    NT_BUTTONS_BARE=$NT_STRIP
+}
 
 # nt_button_cmd TEXT (R37e): the command of the button whose label is TEXT, empty for any other
 # text. The label must be the whole message, bar white space around it and U+FE0F. With privacy
@@ -572,6 +604,7 @@ nt_button_cmd() {
     _bt=${NT_STRIP#"${NT_STRIP%%[![:space:]]*}"}
     _bt=${_bt%"${_bt##*[![:space:]]}"}
     [ -n "$_bt" ] || return 0
+    nt_buttons_load
     _bc=$(printf '%s\n' "$NT_BUTTONS_BARE" |
         BTN_TEXT=$_bt awk -F'|' '$1 == ENVIRON["BTN_TEXT"] { print $2; exit }')
     # R69c: no Tailscale, no such button
@@ -598,10 +631,6 @@ nt_bot_name() {
 # there, and lives until the greeting went out, so a Telegram outage or a restart of the router in
 # between does not lose it.
 NT_KB_RESET=$NT_DIR/reset-note
-NT_RESET_TEXT='🔄 <b>Router was reset to its built-in settings.</b>
-Earlier logs and saved SMS are gone.'
-NT_GREETING='🤖 The router bot is ready. Tap a button below, or send /help'
-NT_GREETING="$NT_GREETING to see what each one does."
 
 # nt_reset_mark (R37f): at the first pass of a fresh state, the note that the greeting must carry the
 # reset lines. A flash that cannot be written leaves no note, so the lines are never claimed falsely.
@@ -629,25 +658,37 @@ nt_reset_note_due() {
 # written after the greeting; a RAM copy keeps a full flash from turning one send into one per
 # pass.
 nt_kb_tick() {
-    [ ! -e "$NT_KB_FLAG" ] && [ ! -e "$NT_RUN/keyboard" ] || return 0
+    nt_kb_sig_get
+    [ "$(head -n 1 "$NT_KB_FLAG" 2>/dev/null)" != "$NT_KB_SIG" ] &&
+        [ "$(head -n 1 "$NT_RUN/keyboard" 2>/dev/null)" != "$NT_KB_SIG" ] || return 0
     if nt_reset_note_due; then
         _kr=0
-        nt_send "$NT_RESET_TEXT" || _kr=$?
+        nt_send "$(nt_t reset.note)" || _kr=$?
         [ "$_kr" != 1 ] || return 1
         : >"$NT_RUN/reset_sent"
         [ "$_kr" = 0 ] ||
             lw_log "$NT_TAG" "Telegram rejected the reset note (HTTP 400), not sent again"
         echo sent | lw_write_atomic "$NT_KB_RESET" || :
     fi
+    nt_greet
+}
+
+# nt_greet: the greeting with the keyboard, and the mark that this keyboard was sent (R37e, R37h).
+# Returns 1 when Telegram could not be reached, so the caller tries again. The mark on flash holds
+# the fingerprint of the keyboard of this image and language, so a new keyboard or a new language
+# sends the greeting again, once; a RAM copy keeps a full flash from turning one send into one per
+# pass.
+nt_greet() {
+    nt_kb_sig_get
     _kr=0
-    nt_send "$NT_GREETING" "$(nt_kb_markup)" || _kr=$?
+    nt_send "$(nt_t kb.greeting)" "$(nt_kb_markup)" || _kr=$?
     [ "$_kr" != 1 ] || return 1
-    : >"$NT_RUN/keyboard"
+    printf '%s\n' "$NT_KB_SIG" >"$NT_RUN/keyboard"
     [ "$_kr" = 0 ] ||
         lw_log "$NT_TAG" "Telegram rejected the keyboard message (HTTP 400), not sent again"
     mkdir -p "$NT_DIR"
     # the note goes only after the flag is on flash: with no flag the greeting comes again
-    if : | lw_write_atomic "$NT_KB_FLAG"; then rm -f "$NT_KB_RESET"; fi
+    if printf '%s\n' "$NT_KB_SIG" | lw_write_atomic "$NT_KB_FLAG"; then rm -f "$NT_KB_RESET"; fi
 }
 
 # nt_answer CALLBACK_ID [EXTRA]: answers a button tap, which stops the spinner on the button; EXTRA
@@ -772,7 +813,7 @@ nt_fields() {
 # nt_sender SENDER (R39a): 9 or more digits get a "+", the short codes of the preset their operator
 # (R47); without a preset there are no labels (R47a). The result is HTML text (R37g).
 nt_sender() {
-    [ -n "$1" ] || { echo unknown; return 0; }
+    [ -n "$1" ] || { nt_t w.unknown; echo; return 0; }
     case " $NT_P_CODES " in
         *" $1 "*)
             nt_h "$NT_P_NAME $1"
@@ -818,32 +859,32 @@ nt_until() {
     [ -n "$NT_P_DREF" ] || return 0
     printf '%s\n' "$1" |
         sed -n "1s#^[[:space:]]*$NT_P_RE.*#\\$NT_P_DREF \\$NT_P_MREF#p" |
-        awk 'NR == 1 { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", m, " ")
+        MONTHS=$(nt_t time.months) awk 'NR == 1 { split(ENVIRON["MONTHS"], m, " ")
             if ($2 >= 1 && $2 <= 12 && $1 >= 1 && $1 <= 31) printf "%d %s", $1, m[$2 + 0] }'
 }
 
 # nt_translate TEXT AMOUNT (R39b): "= Balance 0.31 EUR, valid until 5 Jan" for the answer to the
 # balance query, in the currency of the preset; a pattern without a date gives no "until" part.
 nt_translate() {
-    printf '= Balance %s %s' "$(nt_h "$2")" "$(nt_h "$NT_P_CUR")"
+    printf '%s' "$(nt_t sms.trans "$(nt_h "$2")" "$(nt_h "$NT_P_CUR")")"
     [ -n "$NT_P_DREF" ] || return 0
     _until=$(nt_until "$1")
-    printf ', valid until %s' "${_until:-unknown}"
+    printf '%s' "$(nt_t sms.trans.until "${_until:-$(nt_t w.unknown)}")"
 }
 
 # nt_body TEXT: the text of an SMS as the inside of a quote (R34, R37g): escaped, no time marker in
 # it (R39f), and a word for a message with no text, because Telegram refuses an empty quote.
 nt_body() {
     _nbt=$(nt_hd "$1")
-    printf '%s' "${_nbt:-(no text)}"
+    printf '%s' "${_nbt:-$(nt_t sms.notext)}"
 }
 
 # nt_format: the message in NT_FROM, NT_TS, NT_TEXT as the chat shows it (R34, R39, R39a, R39b): the
 # sender in bold, the time, the text in a quote and, for a balance answer, the translation below it.
 nt_format() {
     _fa=$(nt_amount "$NT_FROM" "$NT_TEXT")
-    printf '✉️ <b>%s</b> · %s\n<blockquote>%s</blockquote>' "$(nt_sender "$NT_FROM")" \
-        "$(nt_when "$(nt_wallstr "$NT_TS")")" "$(nt_body "$NT_TEXT")"
+    printf '%s' "$(nt_t sms.fmt "$(nt_sender "$NT_FROM")" "$(nt_when "$(nt_wallstr "$NT_TS")")" \
+        "$(nt_body "$NT_TEXT")")"
     [ -z "$_fa" ] || printf '%s' "$(nt_translate "$NT_TEXT" "$_fa")"
 }
 
@@ -878,20 +919,19 @@ nt_pick_balance() {
 # nt_low_text: the warning of a balance below the threshold: the line of the balance message and of
 # the action line of /status (R36, R39d).
 nt_low_text() {
-    printf '⚠️ Top up at least %s %s, or the data package will not renew.' "$(nt_h "$NT_LOW")" \
-        "$(nt_h "$NT_P_CUR")"
+    printf '%s' "$(nt_t bal.low "$(nt_h "$NT_LOW")" "$(nt_h "$NT_P_CUR")")"
 }
 
 # nt_balance_text AMOUNT BELOW (R36): the message for a balance answer in NT_FROM, NT_TS and
 # NT_TEXT: the balance in bold with the date until which it is valid, the warning when BELOW is 1,
 # and the operator's own text in a quote that starts with who sent it and when.
 nt_balance_text() {
-    printf '💶 <b>Balance: %s %s</b>' "$(nt_h "$1")" "$(nt_h "$NT_P_CUR")"
+    printf '%s' "$(nt_t bal.msg "$(nt_h "$1")" "$(nt_h "$NT_P_CUR")")"
     _bu=$(nt_until "$NT_TEXT")
-    [ -z "$_bu" ] || printf ', valid until %s' "$_bu"
+    [ -z "$_bu" ] || printf '%s' "$(nt_t bal.until "$_bu")"
     [ "$2" != 1 ] || printf '\n%s' "$(nt_low_text)"
-    printf '\n<blockquote>%s, %s:\n%s</blockquote>' "$(nt_sender "$NT_FROM")" \
-        "$(nt_when "$(nt_wallstr "$NT_TS")")" "$(nt_body "$NT_TEXT")"
+    printf '\n%s' "$(nt_t bal.quote "$(nt_sender "$NT_FROM")" "$(nt_when "$(nt_wallstr "$NT_TS")")" \
+        "$(nt_body "$NT_TEXT")")"
 }
 
 # nt_balance KEY AMOUNT: the balance rule (R36). A reply goes to the chat when it answers a
@@ -1009,9 +1049,7 @@ nt_list_bad() {
     : >"$NT_RUN/list_warned"
     lw_log "$NT_TAG" "the SMS list of the modem cannot be read ($_nbad reads in a row), forwarding" \
         "and SMS control wait until the bad message is deleted"
-    [ "$NT_TG" != 1 ] || nt_enqueue unreadable "⚠️ One SMS in the modem cannot be read.
-New SMS are not posted here and SMS commands do not work until it is deleted.
-Delete it in LuCI: Modem, SMS."
+    [ "$NT_TG" != 1 ] || nt_enqueue unreadable "$(nt_t sms.unreadable)"
 }
 
 # nt_inbox: one inbox pass with at most one short AT command under the shared lock, never waiting
@@ -1117,8 +1155,7 @@ nt_balance_tick() {
         return 0
     fi
     [ "$_age" -ge "$NT_BALANCE_WAIT" ] && [ ! -f "$NT_RUN/balance_late" ] || return 0
-    nt_send "⏳ No answer from $(nt_h "$NT_P_NAME") yet (asked $_age s ago).
-A later answer still comes here." && : >"$NT_RUN/balance_late"
+    nt_send "$(nt_t bal.noans "$(nt_h "$NT_P_NAME")" "$_age")" && : >"$NT_RUN/balance_late"
 }
 
 # nt_recover_read: cycles, reboots, passive and class of the recovery script (read-only) into
@@ -1144,23 +1181,37 @@ nt_recover_read() {
 # its note on flash (R45a). Otherwise a restart with an unfinished failure that already used a
 # self-repair reboot, and passive mode not yet reached, was the self-repair (R16, R19: in passive
 # mode it no longer reboots); anything else is a power cut or a person (R39c). Kept in RAM, so it
-# costs no flash write.
+# costs no flash write. The file holds a code and not a sentence, so /status says it in the chat's
+# language at the moment it is asked (nt_since_line): "power", "selfrepair", "sms NUMBER" or
+# "tg NAME".
 nt_boot_reason() {
     [ ! -f "$NT_RUN/boot_reason" ] || return 0
     if nt_rb_pending; then
         if [ "$(nt_rb_get via)" = sms ]; then
-            printf 'restarted by SMS from %s\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
+            printf 'sms %s\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
         else
-            printf 'restarted from Telegram (%s)\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
+            printf 'tg %s\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
         fi
         return 0
     fi
     nt_recover_read || :
-    _why='power cut or manual restart'
+    _why=power
     if [ "$NT_RC_CYCLES" -gt 0 ] && [ "$NT_RC_REBOOTS" -gt 0 ] && [ "$NT_RC_PASSIVE" = 0 ]; then
-        _why='restarted by self-repair'
+        _why=selfrepair
     fi
     printf '%s\n' "$_why" >"$NT_RUN/boot_reason"
+}
+
+# nt_boot_reason_text: the sentence for the code in $NT_RUN/boot_reason (see nt_boot_reason), as HTML
+# text; the name or number after the code came from outside (R37g).
+nt_boot_reason_text() {
+    _bw=$(head -n 1 "$NT_RUN/boot_reason" 2>/dev/null)
+    case $_bw in
+        selfrepair) nt_t why.self ;;
+        "sms "*) nt_t why.sms "$(nt_hd "${_bw#sms }")" ;;
+        "tg "*) nt_t why.tg "$(nt_hd "${_bw#tg }")" ;;
+        *) nt_t why.power ;;
+    esac
 }
 
 # Outage record on flash, $NT_OUT, written at the start (when the failure reaches a second cycle,
@@ -1197,10 +1248,9 @@ nt_outage_run() {
 # nt_restarts_text N (R40): how the outage was fixed.
 nt_restarts_text() {
     case $1 in
-        0) echo 'fixed without a restart' ;;
-        1) echo 'fixed by 1 restart' ;;
-        '' | *[!0-9]*) echo 'restarts needed: unknown' ;;
-        *) echo "fixed by $1 restarts" ;;
+        0) nt_t fixed.0 ;;
+        '' | *[!0-9]*) nt_t fixed.unk ;;
+        *) nt_plural "$1" fixed.one fixed.few fixed.many ;;
     esac
 }
 
@@ -1235,8 +1285,8 @@ nt_outage_close() {
     [ "$_sa" = 0 ] || _tl='~'
     _tw=
     [ "$_da" = 0 ] || _tw='~'
-    nt_in_queue "$_ck" || nt_enqueue "$_ck" "🟢 Internet back after $_tw$(nt_span "$_cd")
-Down since $_tl$(nt_when "$(nt_local "$_cs")"), $(nt_restarts_text "$_cr")."
+    nt_in_queue "$_ck" || nt_enqueue "$_ck" "$(nt_t out.back "$_tw$(nt_span "$_cd")" \
+        "$_tl$(nt_when "$(nt_local "$_cs")")" "$(nt_restarts_text "$_cr")")"
     printf 'state=closed\nstart=%s\ndur=%s\nrestarts=%s\nstart_approx=%s\ndur_approx=%s\n' \
         "$_cs" "$_cd" "$_cr" "$_sa" "$_da" | lw_write_atomic "$NT_OUT"
 }
@@ -1263,33 +1313,48 @@ nt_edge_tick() {
         ! nt_clock_ok || _es=$(($(nt_wall) - NT_RC_CYCLES * NT_CYCLE))
     fi
     _ek=edge$(nt_rec_get start)
-    nt_in_queue "$_ek" || nt_enqueue "$_ek" "🟠 Internet slow: switched to 2G backup
-Messages and email OK, video and calls no.
-4G down since $_et$(nt_when "$(nt_local "$_es")"), the router keeps trying to bring it back.
-(/alerts 2g off turns this message off)"
+    nt_in_queue "$_ek" || nt_enqueue "$_ek" "$(nt_t edge.msg "$(nt_t edge.what)" \
+        "$_et$(nt_when "$(nt_local "$_es")")")"
     printf 'state=open\nstart=%s\nntp=%s\nedge=1\n' "$(nt_rec_get start)" "$_en" |
         lw_write_atomic "$NT_OUT"
 }
 
-# nt_alerts_text: the automatic messages and whether each is on (R37): a line per message with a
-# tick or a cross, and the note that only the 2G message has a switch.
+# nt_alert_line ON KEY: one line of the list: a tick when the message is on, the mark OFF otherwise.
+nt_alert_line() { printf '%s %s\n' "$1" "$(nt_t "alerts.l.$2")"; }
+
+# nt_alerts_text: the automatic messages and whether each is on (R37, R37d): a line per message with
+# a tick or a cross; the two presence messages are listed only while presence is on, and with a
+# square, since they start off (R85); the note says where the switches are.
 nt_alerts_text() {
     _ai=✅
     [ -n "$NT_LOW" ] && nt_preset_ok || _ai=❌
     _a2=✅
     nt_2g_on || _a2=❌
-    printf '🔔 <b>Automatic messages</b>\n✅ New SMS\n%s Low balance\n' "$_ai"
-    printf '✅ Internet back\n%s 2G backup\n\n' "$_a2"
-    printf '<i>Only the 2G message can be turned off.</i>'
+    printf '%s\n' "$(nt_t alerts.head)"
+    nt_alert_line ✅ sms
+    nt_alert_line "$_ai" low
+    nt_alert_line ✅ back
+    nt_alert_line "$_a2" 2g
+    if nt_presence_on; then
+        _aa=⬜
+        _ae=⬜
+        ! nt_pa_on arrived || _aa=✅
+        ! nt_pa_on empty || _ae=✅
+        nt_alert_line "$_aa" arr
+        nt_alert_line "$_ae" emp
+        printf '\n%s' "$(nt_t alerts.note)"
+    else
+        printf '\n%s' "$(nt_t alerts.note.2g)"
+    fi
 }
 
 # nt_alerts_markup: the button under the list, which turns the 2G message the other way (R37d).
 # The data names the state it asks for, so a tap on an old button cannot flip the switch back.
 nt_alerts_markup() {
     if nt_2g_on; then
-        nt_markup '{"inline_keyboard":[[{"text":"2G backup: turn off","callback_data":"al:2g:off"}]]}'
+        nt_markup "{\"inline_keyboard\":[[$(nt_btn "$(nt_t alerts.b.off)" al:2g:off)]]}"
     else
-        nt_markup '{"inline_keyboard":[[{"text":"2G backup: turn on","callback_data":"al:2g:on"}]]}'
+        nt_markup "{\"inline_keyboard\":[[$(nt_btn "$(nt_t alerts.b.on)" al:2g:on)]]}"
     fi
 }
 
@@ -1314,7 +1379,7 @@ nt_alerts() {
         case $2 in
             off | on)
                 nt_2g_set "$2"
-                _ahead="🔔 2G backup message is now $2.
+                _ahead="$(nt_t "alerts.2g.now.$2")
 "
                 ;;
         esac
@@ -1421,22 +1486,30 @@ nt_ts_prefix() {
     printf '%s' "$_tsm"
 }
 
-# nt_ts_date EPOCH: "21 May" in the router's zone; empty for anything but a number of seconds. The
-# date is absolute, so it needs no synced clock (the warning itself waits for one, R68).
-nt_ts_date() {
+# nt_ts_date_en EPOCH: "21 May" in the router's zone; empty for anything but a number of seconds. The
+# date is absolute, so it needs no synced clock (the warning itself waits for one, R68). English
+# whatever the chat's language, for the SMS replies (R91d).
+nt_ts_date_en() {
     case $1 in '' | *[!0-9]*) return 0 ;; esac
     nt_local "$1" | awk '{ split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", m, " ")
+        if (split($1, d, "-") == 3 && d[2] >= 1 && d[2] <= 12) printf "%d %s", d[3], m[d[2] + 0] }'
+}
+
+# nt_ts_date EPOCH: the same with the months of the chat's language.
+nt_ts_date() {
+    case $1 in '' | *[!0-9]*) return 0 ;; esac
+    nt_local "$1" | MONTHS=$(nt_t time.months) awk '{ split(ENVIRON["MONTHS"], m, " ")
         if (split($1, d, "-") == 3 && d[2] >= 1 && d[2] <= 12) printf "%d %s", d[3], m[d[2] + 0] }'
 }
 
 # nt_ts_expiry (R69b): the date the sign-in ends, "never" when key expiry is off for the router.
 nt_ts_expiry() {
     if [ "$(nt_ts_val expiry_off)" = 1 ]; then
-        echo never
+        nt_t ts.never
         return 0
     fi
     _tsd=$(nt_ts_date "$(nt_ts_val expiry)")
-    echo "${_tsd:-unknown}"
+    printf '%s' "${_tsd:-$(nt_t w.unknown)}"
 }
 
 # nt_ts_link_text KIND (R65, R65d, R66a, R68a, D148): the message that carries a link, with NT_TS_LINK
@@ -1444,34 +1517,25 @@ nt_ts_expiry() {
 # new link, because its button gives it (R65a).
 nt_ts_link_text() {
     case $1 in
-        link)
-            printf '%s\n' '🔗 <b>Add this router to Tailscale</b>' \
-                'Sign in with the link to reach the router from your own devices. No account yet? Signing in makes a free one.'
-            ;;
-        refused)
-            printf '%s\n' '⚠️ <b>The Tailscale key in the profile did not work</b> (expired or already used).' \
-                'Add the router with this link instead:'
-            ;;
-        *)
-            printf '%s\n' '🔴 <b>This router is no longer in Tailscale</b> (the sign-in ended, or it was removed)' \
-                'Sign in again to get access back:'
-            ;;
+        link) printf '%s\n%s\n' "$(nt_t ts.link.head)" "$(nt_t ts.link.body)" ;;
+        refused) printf '%s\n%s\n' "$(nt_t ts.refused.head)" "$(nt_t ts.refused.body)" ;;
+        *) printf '%s\n%s\n' "$(nt_t ts.expired.head)" "$(nt_t ts.expired.body)" ;;
     esac
     if [ -n "$NT_TS_LINK" ]; then
         nt_h "$NT_TS_LINK"
         echo
     else
-        echo 'Send /tailscale for a link.'
+        printf '%s\n' "$(nt_t ts.send)"
     fi
-    echo 'Only for the person who manages this router: whoever signs in first gets access.'
-    [ "$1" != link ] || [ -z "$NT_TS_LINK" ] || echo 'Not working? Send /tailscale for a new link.'
+    printf '%s\n' "$(nt_t ts.warn)"
+    [ "$1" != link ] || [ -z "$NT_TS_LINK" ] || printf '%s\n' "$(nt_t ts.retry)"
 }
 
 # nt_ts_post KIND: the message KIND (link, refused, expired) with nt_send's return codes. The link
 # message has the button for a new link, with or without a link in it.
 nt_ts_post() {
     _tsx=$NT_TS_NOPREV
-    [ "$1" != link ] || _tsx="$_tsx$(nt_markup "$NT_TS_BTN")"
+    [ "$1" != link ] || _tsx="$_tsx$(nt_markup "$(nt_ts_btn)")"
     nt_send "$(nt_ts_link_text "$1")" "$_tsx"
 }
 
@@ -1481,50 +1545,45 @@ nt_ts_post() {
 nt_ts_added_text() {
     _tsn=$(nt_hd "$(nt_ts_name)")
     _tsa=$(nt_ts_val account)
-    printf '✅ <b>Added to Tailscale as %s</b>\n' "$_tsn"
-    [ -z "$_tsa" ] || printf 'Account: %s\n' "$(nt_hd "$_tsa")"
-    printf 'On a laptop or phone, install the Tailscale app, sign in with the same account and open https://%s.\n' \
-        "$_tsn"
-    _tsw='on login.tailscale.com/admin/machines'
+    printf '%s\n' "$(nt_t ts.added "$_tsn")"
+    [ -z "$_tsa" ] || printf '%s\n' "$(nt_t ts.account "$(nt_hd "$_tsa")")"
+    printf '%s\n' "$(nt_t ts.use "$_tsn")"
+    _tsw=$(nt_t ts.where.admin)
     if [ "$(nt_ts_val expiry_off)" != 1 ]; then
         _tsd=$(nt_ts_date "$(nt_ts_val expiry)")
-        printf '❗ One more step: on login.tailscale.com/admin/machines, in the ⋯ menu of %s, choose Disable key expiry.' \
-            "$_tsn"
-        [ -z "$_tsd" ] || printf ' Otherwise you must sign in again on %s.' "$_tsd"
-        echo
-        _tsw=there
+        _tss=$(nt_t ts.step "$_tsn")
+        [ -z "$_tsd" ] || _tss="$_tss $(nt_t ts.step.date "$_tsd")"
+        printf '%s\n' "$_tss"
+        _tsw=$(nt_t ts.where.there)
     fi
     if nt_ts_old_name; then
-        printf 'The name %s was taken, probably by this router before a reset. Remove the old one %s (⋯ &gt; Remove), then rename this one (⋯ &gt; Edit machine name).\n' \
-            "$(nt_hd "$(nt_ts_host)")" "$_tsw"
+        printf '%s\n' "$(nt_t ts.oldname "$(nt_hd "$(nt_ts_host)")" "$_tsw")"
     fi
     if nt_ts_lan && [ "$(nt_ts_val route)" != approved ]; then
-        printf "To reach devices on the router's network (%s), approve it %s: ⋯ &gt; Edit route settings.\n" \
-            "$(nt_hd "$(nt_ts_prefix)")" "$_tsw"
+        printf '%s\n' "$(nt_t ts.route.ask "$(nt_hd "$(nt_ts_prefix)")" "$_tsw")"
     fi
 }
 
 # nt_ts_expiry_text (R68, D143): the warning, with the date on its own in the first line.
 nt_ts_expiry_text() {
     _tsd=$(nt_ts_date "$(nt_ts_val expiry)")
-    printf '⚠️ <b>Tailscale sign-in of this router ends %s</b>\n' "${_tsd:-soon}"
-    printf 'To keep access, on login.tailscale.com/admin/machines choose Disable key expiry in the ⋯ menu of %s.' \
-        "$(nt_hd "$(nt_ts_name)")"
+    printf '%s\n' "$(nt_t ts.expiry.head "${_tsd:-$(nt_t ts.soon)}")"
+    printf '%s' "$(nt_t ts.expiry.body "$(nt_hd "$(nt_ts_name)")")"
 }
 
 # nt_ts_state_text (R69b): the router is added; the address and the account only when the state has
 # them, the route only with TS_ADVERTISE_LAN.
 nt_ts_state_text() {
-    printf '🔒 <b>Tailscale: on as %s</b>\n' "$(nt_hd "$(nt_ts_name)")"
+    printf '%s\n' "$(nt_t ts.state.head "$(nt_hd "$(nt_ts_name)")")"
     _tsm=$(nt_ts_val ip)
-    [ -z "$_tsm" ] || printf 'Address: %s\n' "$(nt_hd "$_tsm")"
+    [ -z "$_tsm" ] || printf '%s\n' "$(nt_t ts.state.addr "$(nt_hd "$_tsm")")"
     _tsm=$(nt_ts_val account)
-    [ -z "$_tsm" ] || printf 'Account: %s\n' "$(nt_hd "$_tsm")"
-    printf 'Sign-in ends: %s' "$(nt_ts_expiry)"
+    [ -z "$_tsm" ] || printf '%s\n' "$(nt_t ts.account "$(nt_hd "$_tsm")")"
+    printf '%s' "$(nt_t ts.state.ends "$(nt_ts_expiry)")"
     if nt_ts_lan; then
-        _tsm='waiting for approval'
-        [ "$(nt_ts_val route)" != approved ] || _tsm=reachable
-        printf "\nRouter's network %s: %s" "$(nt_hd "$(nt_ts_prefix)")" "$_tsm"
+        _tsm=$(nt_t ts.route.wait)
+        [ "$(nt_ts_val route)" != approved ] || _tsm=$(nt_t ts.route.ok)
+        printf '\n%s' "$(nt_t ts.state.route "$(nt_hd "$(nt_ts_prefix)")" "$_tsm")"
     fi
 }
 
@@ -1532,8 +1591,8 @@ nt_ts_state_text() {
 # everything else the service reports while it has no link to give.
 nt_ts_down_text() {
     case $1 in
-        not_running | '') echo '⚠️ Tailscale is not running on the router.' ;;
-        *) echo '⏳ Tailscale is starting, try again in a minute.' ;;
+        not_running | '') nt_t ts.down.off ;;
+        *) nt_t ts.down.start ;;
     esac
 }
 
@@ -1542,7 +1601,7 @@ nt_ts_down_text() {
 # guarantees with its code 2. A command answer is not queued (R51).
 nt_ts_cmd() {
     if ! nt_ts_image; then
-        nt_send '🔒 Tailscale is not in this image. Set TS_ENABLED to 1 in the profile and build again.'
+        nt_send "$(nt_t ts.none)"
         return 0
     fi
     nt_ts_link || :
@@ -1565,11 +1624,11 @@ nt_ts_status_line() {
     nt_ts_image || return 0
     nt_ts_load
     case $(nt_ts_val state) in
-        added) printf '\n🔒 Tailscale: on as %s' "$(nt_hd "$(nt_ts_name)")" ;;
-        not_added) printf '\n🔒 Tailscale: not added yet (/tailscale)' ;;
-        ended) printf '\n🔒 Tailscale: sign-in ended (/tailscale)' ;;
-        starting) printf '\n🔒 Tailscale: starting' ;;
-        *) printf '\n🔒 Tailscale: not running' ;;
+        added) printf '\n%s' "$(nt_t ts.st.on "$(nt_hd "$(nt_ts_name)")")" ;;
+        not_added) printf '\n%s' "$(nt_t ts.st.not)" ;;
+        ended) printf '\n%s' "$(nt_t ts.st.ended)" ;;
+        starting) printf '\n%s' "$(nt_t ts.st.starting)" ;;
+        *) printf '\n%s' "$(nt_t ts.st.off)" ;;
     esac
 }
 
@@ -1586,7 +1645,7 @@ nt_ts_queue() {
             ;;
         route)
             nt_ts_load
-            _tsb=$(printf '✅ Tailscale: devices on %s are reachable now.' "$(nt_hd "$(nt_ts_prefix)")")
+            _tsb=$(nt_t ts.route.now "$(nt_hd "$(nt_ts_prefix)")")
             ;;
         expiry_warning)
             nt_ts_load

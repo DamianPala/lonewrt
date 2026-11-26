@@ -29,13 +29,14 @@ lw_expect_eq "$(last_text)" '❓ <b>What the buttons do</b>
 🟢 <b>Status</b> – is the internet OK
 📶 <b>Wi-Fi</b> – name, password and a QR code for guests
 📱 <b>Devices</b> – who is connected, data this month, names
+🏠 <b>Presence</b> – when someone was in the flat
 ⚡ <b>Speed</b> – measure the speed (~60 s)
 💶 <b>Balance</b> – ask Telekom (~1 min)
 ✉️ <b>SMS</b> – newest SMS (/sms 10 for more)
-🔔 <b>Alerts</b> – automatic messages, on or off
+⚙️ <b>Settings</b> – language, automatic messages, home devices
 🔄 <b>Reboot</b> – restart the router (asks first)
 
-The bot also posts by itself: new SMS, internet back, 2G backup.' "help text (no threshold: no low-balance message)"
+The bot also posts by itself: new SMS, internet back, 2G backup. /alerts lists them.' "help text (no threshold: no low-balance message)"
 tg_push "$TG_CHAT" /start
 tg_push "$TG_CHAT" /restart
 tg_push "$TG_CHAT" '/HELP@TestBot'

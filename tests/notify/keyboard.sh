@@ -1,4 +1,4 @@
-# R37e, D64: the persistent reply keyboard. It is a 3 x 3 Bot API keyboard (is_persistent,
+# R37e, D64, D239: the persistent reply keyboard. It is a Bot API keyboard of 4, 3 and 3 buttons (is_persistent,
 # resize_keyboard) sent with the answer to /help and /start and once after the first start of the
 # image (a flag on flash: not again after a restart of the service or of the router, again after a
 # reset, retried while Telegram does not answer). A press arrives as a plain message with the label;
@@ -24,7 +24,7 @@ ENVELOPE=$(printf '\342\234\211')
 HELLO='🤖 The router bot is ready. Tap a button below, or send /help to see what each one does.'
 RESET='🔄 <b>Router was reset to its built-in settings.</b>
 Earlier logs and saved SMS are gone.'
-LABELS='🟢 Status|📶 Wi-Fi|📱 Devices|⚡ Speed|💶 Balance|✉'"$FE"' SMS|🔔 Alerts|🔄 Reboot|❓ Help|'
+LABELS='🟢 Status|📶 Wi-Fi|📱 Devices|🏠 Presence|⚡ Speed|💶 Balance|✉'"$FE"' SMS|⚙'"$FE"' Settings|🔄 Reboot|❓ Help|'
 
 # ---- first start: nothing sent before the first pass, then the reset note and, as the second
 # message, the greeting with the keyboard (the note has none)
@@ -37,9 +37,9 @@ KB=$(markup_of 2)
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.keyboard[*][*].text' | tr '\n' '|')" "$LABELS" \
     "button labels in order"
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.keyboard[*]' | wc -l | tr -d ' ')" 3 "rows"
-for r in 0 1 2; do
-    lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e "@.keyboard[$r][*].text" | wc -l | tr -d ' ')" 3 \
-        "buttons in row $r"
+for r in 0:4 1:3 2:3; do
+    lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e "@.keyboard[${r%:*}][*].text" | wc -l | tr -d ' ')" \
+        "${r#*:}" "buttons in row ${r%:*}"
 done
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.is_persistent')" true "is_persistent"
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.resize_keyboard')" true "resize_keyboard"
@@ -178,9 +178,11 @@ cat >"$T/buttons" <<'BTNEOF'
 🟢 Status|Tech:
 📶 Wi-Fi|📶
 📱 Devices|Devices</b>
+🏠 Presence|Presence is off on this router
 ⚡ Speed|Speed test
 💶 Balance|Telekom
 ✉️ SMS|📥
+⚙️ Settings|Settings</b>
 🔔 Alerts|Automatic messages
 🔄 Reboot|Restart the router?
 ❓ Help|🟢 <b>Status</b> – is the internet OK
@@ -225,7 +227,7 @@ while IFS='|' read -r text want how; do
     esac
     presses=$((presses + 1))
 done <"$T/variants"
-lw_expect_eq "$presses" 36 "button presses"
+lw_expect_eq "$presses" 44 "button presses"
 
 # ---- other text is ignored: no answer, no log line, no API call but the poll
 n=$(sent)

@@ -44,6 +44,8 @@ P_SMS_REBOOT_MAX_AGE_MIN='@SMS_REBOOT_MAX_AGE_MIN@'
 P_SMS_REBOOT_MAX_PER_DAY='@SMS_REBOOT_MAX_PER_DAY@'
 P_ROUTER_NAME='@ROUTER_NAME@'
 P_LOG_LEVEL='@LOG_LEVEL@'
+P_PRESENCE='@PRESENCE@'
+P_BOT_LANG='@BOT_LANG@'
 
 # set_or_delete OPTION VALUE: empty profile values remove the option instead of storing ''.
 set_or_delete() {
@@ -394,6 +396,25 @@ if uci -q get watchcat.wwan_soft >/dev/null && ! uci -q get watchcat.wwan_soft.l
     uci set watchcat.wwan_soft.lw_family_check='1'
     uci commit watchcat
 fi
+
+# The settings the router stores (SPEC R84d, R91c, D261, D262): the presence switch, the two presence
+# alerts and the chat's language, in their own file because /etc/config/lonewrt is written again
+# from the profile at every first start. Each option is set only while it is absent: a flash that
+# keeps settings keeps the router's values, and -n, a button reset and a kept flash from before this
+# file give the profile's (presence, language) and both alerts off (R85). The file is private to
+# root like the other one with the bot's data; uci keeps its mode.
+[ -e /etc/config/lw_state ] || (umask 077 && : >/etc/config/lw_state)
+chmod 0600 /etc/config/lw_state
+uci -q get lw_state.settings >/dev/null || uci set lw_state.settings=settings
+# state_default OPTION VALUE: VALUE unless the option is already there
+state_default() {
+    uci -q get "lw_state.settings.$1" >/dev/null || uci set "lw_state.settings.$1=$2"
+}
+if [ "$P_PRESENCE" = on ]; then state_default presence 1; else state_default presence 0; fi
+state_default lang "$P_BOT_LANG"
+state_default alert_arrived 0
+state_default alert_empty 0
+uci commit lw_state
 
 # lw-firstboot logs /etc/lw-build once syslog and the persistent log run (SPEC R7b)
 touch /etc/lw-firstboot.pending

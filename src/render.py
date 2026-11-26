@@ -141,6 +141,8 @@ FORMATS = {
     "TG_CHAT_ID": r"-?[0-9]{1,20}",
     # in the currency of the operator preset (SPEC R47b)
     "LOW_BALANCE": r"[0-9]{1,4}(?:\.[0-9]{1,2})?",
+    # the code of a dictionary of the image (SPEC R91c); render() checks it against the files
+    "BOT_LANG": r"[a-z][a-z0-9_-]{0,15}",
     # starts every SMS reply (SPEC R48); it begins with a letter or digit because the reply is the
     # text argument of sms_tool, which would take a leading "-" for an option
     "ROUTER_NAME": r"[A-Za-z0-9][A-Za-z0-9 -]{0,19}",
@@ -166,7 +168,9 @@ FORMATS = {
 # for a failure already there at boot.
 RANGES = {"LINK_RESTART_AFTER_S": (120, 900)}
 # Keys that take one of a few words (SPEC R3, R29c); an exact match, so DEBUG is refused.
-CHOICES = {"LOG_LEVEL": ("info", "debug")}
+CHOICES = {"LOG_LEVEL": ("info", "debug"), "PRESENCE": ("on", "off")}
+# The dictionaries of the bot, one <code>.txt each (SPEC R91a)
+LANG_DIR = "files/usr/share/lw/lang"
 LINE = re.compile(r"([A-Z][A-Z0-9_]*)='([^']*)'")
 PLACEHOLDER = re.compile(r"@([A-Z][A-Z0-9_]*)@")
 # SPEC R3b: the release version, MAJOR.MINOR.PATCH with an optional -prerelease (no leading zeros in
@@ -321,6 +325,16 @@ def tailscale_warnings(values: dict[str, str]) -> list[str]:
             "LAN; set LAN_IP to another network"
         )
     ]
+
+
+def check_bot_lang(values: dict[str, str], lang_dir: Path, name: str) -> None:
+    """BOT_LANG is the code of a dictionary the image ships (SPEC R3, R91c); the error names the
+    key and the codes, never the value."""
+    codes = sorted(path.stem for path in lang_dir.glob("*.txt"))
+    if values["BOT_LANG"] not in codes:
+        raise RenderError(
+            f"profile {name}: key BOT_LANG has an invalid value; use one of: {', '.join(codes)}"
+        )
 
 
 def validate(values: dict[str, str], required: list[str], name: str) -> None:
@@ -748,6 +762,7 @@ def render(args: argparse.Namespace) -> None:
     template = parse_profile(args.profiles / "generic.conf")
     values = parse_profile(args.profiles / f"{args.name}.conf")
     validate(values, list(template), args.name)
+    check_bot_lang(values, args.src / LANG_DIR, args.name)
     values["TS_LAN_PREFIX"] = lan_prefix(values["LAN_IP"])
     zone_filled = fill_timezone(values, args.zones, args.name)
     version = read_version(args.version_file)

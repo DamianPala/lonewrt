@@ -1,0 +1,272 @@
+# English dictionary of the Telegram bot (SPEC R91a). One line per text: <key><TAB><text>.
+# {1}, {2}... are the values the code fills in, \n is a line break, a line that starts with # is a
+# comment. Tags: b, i, code, blockquote only (R37g); a value that comes from outside is escaped by
+# the code before it is put into a text. A text has no line break at either end.
+# A new language is one new file of this name pattern with the same keys and the same placeholders.
+lang.name	English
+# words and units
+w.unknown	unknown
+w.someone	someone
+b.cancel	Cancel
+time.today	today
+time.yesterday	yesterday
+time.months	Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+span.min	{1} min
+span.hmin	{1} h {2} min
+span.dh	{1} d {2} h
+span.s	{1} s
+span.minsec	{1} min {2} s
+age.s	{1} s ago
+age.min	{1} min ago
+age.h	{1} h ago
+unit.dbm	{1} dBm
+unit.db	{1} dB
+unit.ms	{1} ms
+unit.mbit	{1} Mbit/s
+unit.gb	{1} GB
+unit.gb.lt	&lt;0.1 GB
+n.restart.one	{1} restart
+n.restart.few	{1} restarts
+n.restart.many	{1} restarts
+fixed.0	fixed without a restart
+fixed.unk	restarts needed: unknown
+fixed.one	fixed by {1} restart
+fixed.few	fixed by {1} restarts
+fixed.many	fixed by {1} restarts
+ago.one	, {1} day ago
+ago.few	, {1} days ago
+ago.many	, {1} days ago
+# keyboard under the message field (R37e): the label of each button; a tap runs the command of the key
+kb.status	🟢 Status
+kb.wifi	📶 Wi-Fi
+kb.devices	📱 Devices
+kb.presence	🏠 Presence
+kb.speed	⚡ Speed
+kb.balance	💶 Balance
+kb.sms	✉️ SMS
+kb.tailscale	🔒 Tailscale
+kb.settings	⚙️ Settings
+kb.restart	🔄 Reboot
+kb.help	❓ Help
+kb.greeting	🤖 The router bot is ready. Tap a button below, or send /help to see what each one does.
+reset.note	🔄 <b>Router was reset to its built-in settings.</b>\nEarlier logs and saved SMS are gone.
+# /help
+help.head	❓ <b>What the buttons do</b>
+help.status	🟢 <b>Status</b> – is the internet OK
+help.wifi	📶 <b>Wi-Fi</b> – name, password and a QR code for guests
+help.devices	📱 <b>Devices</b> – who is connected, data this month, names
+help.presence	🏠 <b>Presence</b> – when someone was in the flat
+help.speed	⚡ <b>Speed</b> – measure the speed (~60 s)
+help.balance	💶 <b>Balance</b> – ask {1} (~1 min)
+help.balance.na	💶 <b>Balance</b> – not available for this SIM
+help.sms	✉️ <b>SMS</b> – newest SMS (/sms 10 for more)
+help.settings	⚙️ <b>Settings</b> – language, automatic messages, home devices
+help.tailscale	🔒 <b>Tailscale</b> – remote access from your own devices
+help.restart	🔄 <b>Reboot</b> – restart the router (asks first)
+help.foot	The bot also posts by itself: {1}. /alerts lists them.
+help.f.sms	new SMS
+help.f.low	low balance
+help.f.back	internet back
+help.f.2g	2G backup
+help.f.arr	someone arrived
+help.f.emp	flat empty again
+# /status
+st.signal	📶 Signal: {1}
+st.signal.net	📶 Signal: {1} ({2})
+sig.good	good
+sig.fair	fair
+sig.poor	poor
+sig.unknown	unknown
+st.wifi.unknown	📱 Wi-Fi: unknown
+st.wifi.one	📱 Wi-Fi: {1} device connected
+st.wifi.few	📱 Wi-Fi: {1} devices connected
+st.wifi.many	📱 Wi-Fi: {1} devices connected
+st.bal.unknown	💶 Balance: unknown
+st.bal	💶 Balance: {1} {2} (checked {3}{4})
+st.bal.na	💶 Balance: not available for this operator ({1})
+st.up	⏱ Up {1}, since {2} ({3})
+st.up.noclock	⏱ Up {1} ({2})
+why.power	power cut or manual restart
+why.self	restarted by self-repair
+why.tg	restarted from Telegram ({1})
+why.sms	restarted by SMS from {1}
+st.out.none	🔧 Last outage: none recorded
+st.out.open	🔧 Last outage: since {1}, still going, {2} so far
+st.out.closed	🔧 Last outage: {1}, {2}, {3}
+st.act.person	❗ Needs a person: unplug the router for 10 s
+st.act.none	✅ Nothing to do
+st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · VPN handshake {5}
+st.v.ok	🟢 <b>Internet works</b>
+st.v.slow	🟠 <b>Internet works, but slow (2G backup)</b>
+st.v.down	🔴 <b>Internet does not work</b>
+st.v.down.passive	The router has used up its self-repair restarts.
+st.v.down.repair	The router is trying to repair it by itself.
+st.v.down.check	The router checks the connection every 5 minutes.
+st.data	📊 Data this month: {1}
+data.sum	{1} (since {2})
+data.noclock	unknown (the router clock is not set yet)
+edge.what	Messages and email OK, video and calls no.
+# balance
+bal.low	⚠️ Top up at least {1} {2}, or the data package will not renew.
+bal.msg	💶 <b>Balance: {1} {2}</b>
+bal.until	, valid until {1}
+bal.quote	<blockquote>{1}, {2}:\n{3}</blockquote>
+bal.wait	⏳ Still waiting for {1}'s answer (asked {2} s ago).
+bal.asked	💶 Asked {1} for the balance (SMS to {2}). The answer comes here, usually within a minute.
+bal.fail	⚠️ Could not ask {1} for the balance (the modem is busy or not answering).\nTry again in a minute.
+bal.noans	⏳ No answer from {1} yet (asked {2} s ago).\nA later answer still comes here.
+# SMS
+sms.fmt	✉️ <b>{1}</b> · {2}\n<blockquote>{3}</blockquote>
+sms.trans	= Balance {1} {2}
+sms.trans.until	, valid until {1}
+sms.notext	(no text)
+sms.part.missing	(part {1} of {2} missing)
+sms.head	📥 <b>Newest {1} of {2} SMS</b>
+sms.none	📥 No SMS in the modem.
+sms.readfail	⚠️ Could not read the SMS from the modem (busy or not answering).\nTry again in a minute.
+sms.unreadable	⚠️ One SMS in the modem cannot be read.\nNew SMS are not posted here and SMS commands do not work until it is deleted.\nDelete it in LuCI: Modem, SMS.
+# internet back and the 2G message
+out.back	🟢 Internet back after {1}\nDown since {2}, {3}.
+edge.msg	🟠 Internet slow: switched to 2G backup\n{1}\n4G down since {2}, the router keeps trying to bring it back.\n(/alerts 2g off turns this message off)
+# /alerts
+alerts.head	🔔 <b>Automatic messages</b>
+alerts.l.sms	New SMS
+alerts.l.low	Low balance
+alerts.l.back	Internet back
+alerts.l.2g	2G backup
+alerts.l.arr	Someone arrived
+alerts.l.emp	Flat empty again
+alerts.note	<i>The 2G and presence messages can be changed in ⚙️ Settings.</i>
+alerts.note.2g	<i>The 2G message can be changed in ⚙️ Settings.</i>
+alerts.2g.now.on	🔔 2G backup message is now on.
+alerts.2g.now.off	🔔 2G backup message is now off.
+alerts.b.off	2G backup: turn off
+alerts.b.on	2G backup: turn on
+# Settings (R90)
+set.head	⚙️ <b>Settings</b>
+set.lang	🌐 Language: {1}
+set.2g.on	🔔 2G backup alert: on
+set.2g.off	🔔 2G backup alert: off
+set.arr.on	🏠 Someone arrived: on
+set.arr.off	🏠 Someone arrived: off
+set.emp.on	🏠 Flat empty again: on
+set.emp.off	🏠 Flat empty again: off
+set.pres.off	🏠 Presence is off. Turn it on in LuCI: Status › Presence.
+set.b.2g.on	2G backup alert: turn on
+set.b.2g.off	2G backup alert: turn off
+set.b.arr.on	Someone arrived: turn on
+set.b.arr.off	Someone arrived: turn off
+set.b.emp.on	Flat empty again: turn on
+set.b.emp.off	Flat empty again: turn off
+# presence (the views come with R86)
+pres.off	🏠 Presence is off on this router. Turn it on in LuCI: Status › Presence.
+pres.placeholder	🏠 Presence is on and recording. The views of days and months are not here yet.
+pres.alerts.on	🏠 Presence alerts on: {1}, {2}.
+pres.alerts.off	🏠 Presence alerts off.
+# speed test
+st.started	⏱ Speed test started, result in about 60 s.
+st.running	⏳ A speed test is already running, the result comes in a moment.
+st.skipped	🟠 Speed test skipped: the router is on the slow 2G backup.\n/status shows the details.
+st.res	🚀 <b>Speed test: {1}</b>\n\n⬇️ Download: {2}\n⬆️ Upload: {3}\n📶 Ping: {4}\n{5}
+st.jitter	{1} (jitter {2} ms)
+st.v.fast	fast
+st.v.okay	OK
+st.v.slowd	slow
+st.v.vslow	very slow
+st.e.fast	✅ Enough for 4K video on several devices and video calls
+st.e.okay	✅ Enough for HD video and video calls
+st.e.slow	⚠️ Enough for browsing and low-quality video
+st.e.vslow	❌ Enough for messages only
+st.prev	Previous today: {1} ⬇️ / {2} ⬆️ ({3})
+st.server	Server: {1}
+st.server.mb	Server: {1} · ~{2} MB used
+st.dist	{1} ({2} km)
+st.fail.time	❌ Speed test failed: it did not finish in time.
+st.fail.srv	❌ Speed test failed: no speedtest.net server answered.
+st.fail.later	Try again later.
+st.fail.down	The internet itself does not work either (no answer to ping), try again later.
+st.fail.up	The internet itself works, try again later.
+st.fail.ping	The internet itself works (ping {1} ms), try again later.
+st.line	🚀 Speed test: {1} ⬇️ / {2} ⬆️ Mbit/s · ping {3} ({4})
+# /wifi
+wifi.none	📶 No Wi-Fi network is switched on.
+wifi.head	📶 <b>Wi-Fi</b>
+wifi.name	Name: <code>{1}</code>
+wifi.pass	Password: <code>{1}</code>
+wifi.same	Password: same password
+wifi.nopass	No password
+wifi.nopass.cap	Password: none
+wifi.scan	Scan the code with the phone camera to join.
+wifi.scan.first	Scan the code with the phone camera to join the first network.
+# /devices
+dev.head	📱 <b>Devices</b> · {1} this month (since {2})
+dev.head.nodata	📱 <b>Devices</b> · data this month: {1}
+dev.conn	<b>Connected now ({1})</b>
+dev.earlier	<b>Earlier this month ({1})</b>
+dev.more	…and {1} more
+dev.self	• Router itself · {1}
+dev.unknown	Unknown device (…{1})
+# naming a device (R50)
+nm.b.name	✏️ Name a device
+nm.pick	✏️ <b>Which device do you want to name?</b>
+nm.none	📱 No device to name yet: none was seen this month.
+nm.prompt	✏️ Send the new name for <b>{1}</b> as a reply to this message.\nUp to {2} characters. Send <code>-</code> to remove a name.
+nm.ph	New name, up to {1} characters
+nm.naming	✏️ Naming <b>{1}</b>
+nm.cancelled	✏️ Naming cancelled.
+nm.btn.expired	This button expired, tap ✏️ Name a device again.
+nm.gone	This request expired, tap ✏️ Name a device again.
+nm.empty	⚠️ That name is empty. Reply to the message above with a name of up to {1} characters.
+nm.noname	ℹ️ <b>{1}</b> has no name of its own, nothing to remove.
+nm.fail	⚠️ Could not save the name (the router's flash is full or read-only).
+nm.removed	✅ Name removed: <b>{1}</b>.
+nm.set	✅ <b>{1}</b> is now called <b>{2}</b>.
+# /reboot
+rb.ask	⚠️ Restart the router?\nInternet and Wi-Fi go down for about 2 min.
+rb.b.go	🔄 Restart
+rb.notconf	Restart not confirmed, nothing done.
+rb.cancelled	Restart cancelled.
+rb.expired	This button expired, send /reboot again
+rb.now	🔄 Restarting now ({1} tapped Restart).
+rb.back	🟢 Router back after restart ({1}), down {2}.
+rb.by.tg	asked by {1}
+rb.by.sms	asked by SMS from {1}
+# Tailscale
+ts.none	🔒 Tailscale is not in this image. Set TS_ENABLED to 1 in the profile and build again.
+ts.b.link	🔗 New link
+ts.link.head	🔗 <b>Add this router to Tailscale</b>
+ts.link.body	Sign in with the link to reach the router from your own devices. No account yet? Signing in makes a free one.
+ts.refused.head	⚠️ <b>The Tailscale key in the profile did not work</b> (expired or already used).
+ts.refused.body	Add the router with this link instead:
+ts.expired.head	🔴 <b>This router is no longer in Tailscale</b> (the sign-in ended, or it was removed)
+ts.expired.body	Sign in again to get access back:
+ts.send	Send /tailscale for a link.
+ts.warn	Only for the person who manages this router: whoever signs in first gets access.
+ts.retry	Not working? Send /tailscale for a new link.
+ts.added	✅ <b>Added to Tailscale as {1}</b>
+ts.account	Account: {1}
+ts.use	On a laptop or phone, install the Tailscale app, sign in with the same account and open https://{1}.
+ts.where.admin	on login.tailscale.com/admin/machines
+ts.where.there	there
+ts.step	❗ One more step: on login.tailscale.com/admin/machines, in the ⋯ menu of {1}, choose Disable key expiry.
+ts.step.date	Otherwise you must sign in again on {1}.
+ts.oldname	The name {1} was taken, probably by this router before a reset. Remove the old one {2} (⋯ &gt; Remove), then rename this one (⋯ &gt; Edit machine name).
+ts.route.ask	To reach devices on the router's network ({1}), approve it {2}: ⋯ &gt; Edit route settings.
+ts.expiry.head	⚠️ <b>Tailscale sign-in of this router ends {1}</b>
+ts.expiry.body	To keep access, on login.tailscale.com/admin/machines choose Disable key expiry in the ⋯ menu of {1}.
+ts.soon	soon
+ts.state.head	🔒 <b>Tailscale: on as {1}</b>
+ts.state.addr	Address: {1}
+ts.state.ends	Sign-in ends: {1}
+ts.state.route	Router's network {1}: {2}
+ts.never	never
+ts.route.wait	waiting for approval
+ts.route.ok	reachable
+ts.route.now	✅ Tailscale: devices on {1} are reachable now.
+ts.down.off	⚠️ Tailscale is not running on the router.
+ts.down.start	⏳ Tailscale is starting, try again in a minute.
+ts.st.on	🔒 Tailscale: on as {1}
+ts.st.not	🔒 Tailscale: not added yet (/tailscale)
+ts.st.ended	🔒 Tailscale: sign-in ended (/tailscale)
+ts.st.starting	🔒 Tailscale: starting
+ts.st.off	🔒 Tailscale: not running

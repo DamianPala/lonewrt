@@ -339,6 +339,72 @@ done
 build --render-only generic "$SCRATCH/generic-log" 2>/dev/null || fail "the generic profile was rejected"
 grep -qxF "P_$key='info'" "$SCRATCH/generic-log/etc/uci-defaults/zz-lw-config" || fail "the generic image is not at the info level"
 
+# R3, R84, R91c: PRESENCE is exactly `on` or `off`, BOT_LANG the code of a dictionary of the image
+# (a file of src/files/usr/share/lw/lang/); both are keys every profile must have, and the error names
+# the key and what is allowed, never the value. The first start gets both as they are (R84d).
+key=PRESENCE
+allowed="use on or off"
+variant "no-$key" "/^$key=/d"
+expect_fail_with "key $key is missing; copy it from generic.conf" build "no-$key"
+variant "empty-$key" "s/^$key=.*/$key=''/"
+expect_fail_with "key $key is empty; $allowed" build "empty-$key"
+i=0
+for bad in ON On OFF true false yes 1 0 'on ' ' off' 'on,off' 'оn'; do
+    i=$((i + 1))
+    variant "bad-$key-$i" "s|^$key=.*|$key='$bad'|"
+    expect_fail_with "key $key has an invalid value; $allowed" build "bad-$key-$i"
+    err=$(build "bad-$key-$i" 2>&1 || true)
+    ! grep -qF -- "'$bad'" <<<"$err" || fail "error message echoes the $key value '$bad'"
+done
+for good in on off; do
+    variant "good-$key-$good" "s|^$key=.*|$key='$good'|"
+    build --render-only "good-$key-$good" "$SCRATCH/good-$key-$good" 2>/dev/null || fail "$key '$good' was rejected"
+    grep -qxF "P_$key='$good'" "$SCRATCH/good-$key-$good/etc/uci-defaults/zz-lw-config" ||
+        fail "$key '$good' not written verbatim"
+done
+build --render-only generic "$SCRATCH/generic-presence" 2>/dev/null || fail "the generic profile was rejected"
+grep -qxF "P_$key='off'" "$SCRATCH/generic-presence/etc/uci-defaults/zz-lw-config" ||
+    fail "the generic image has presence on"
+key=BOT_LANG
+allowed="use one of: en, pl"
+variant "no-$key" "/^$key=/d"
+expect_fail_with "key $key is missing; copy it from generic.conf" build "no-$key"
+variant "empty-$key" "s/^$key=.*/$key=''/"
+expect_fail_with "key $key is empty" build "empty-$key"
+i=0
+for bad in de EN En 'en ' ' pl' pl.txt ../en 'e n' en,pl 1en en/pl abcdefghijklmnopq 'ｐｌ'; do
+    i=$((i + 1))
+    variant "bad-$key-$i" "s|^$key=.*|$key='$bad'|"
+    expect_fail_with "key $key has an invalid value" build "bad-$key-$i"
+    err=$(build "bad-$key-$i" 2>&1 || true)
+    ! grep -qF -- "'$bad'" <<<"$err" || fail "error message echoes the $key value '$bad'"
+done
+# a code that has a shipped file but is not the profile's choice is fine, and the list says which
+variant "bad-$key-de" "s|^$key=.*|$key='de'|"
+expect_fail_with "$allowed" build "bad-$key-de"
+for good in en pl; do
+    variant "good-$key-$good" "s|^$key=.*|$key='$good'|"
+    build --render-only "good-$key-$good" "$SCRATCH/good-$key-$good" 2>/dev/null || fail "$key '$good' was rejected"
+    grep -qxF "P_$key='$good'" "$SCRATCH/good-$key-$good/etc/uci-defaults/zz-lw-config" ||
+        fail "$key '$good' not written verbatim"
+done
+build --render-only generic "$SCRATCH/generic-lang" 2>/dev/null || fail "the generic profile was rejected"
+grep -qxF "P_$key='en'" "$SCRATCH/generic-lang/etc/uci-defaults/zz-lw-config" ||
+    fail "the generic image does not start in English"
+# a new language is a new file and nothing else: with src/ holding one more dictionary the code of it
+# passes, and the list in the error of another code names it
+S=$SCRATCH/src-lang
+cp -a "$FW/src" "$S"
+cp "$S/files/usr/share/lw/lang/en.txt" "$S/files/usr/share/lw/lang/de.txt"
+variant "good-$key-de" "s|^$key=.*|$key='de'|"
+LW_SRC=$S LW_PROFILES=$P LW_IMAGE=$I "$FW/build.sh" --render-only "good-$key-de" "$SCRATCH/good-$key-de" \
+    2>/dev/null || fail "$key 'de' was rejected though src/ has de.txt"
+grep -qxF "P_$key='de'" "$SCRATCH/good-$key-de/etc/uci-defaults/zz-lw-config" ||
+    fail "$key 'de' not written verbatim"
+variant "bad-$key-fr" "s|^$key=.*|$key='fr'|"
+expect_fail_with "use one of: de, en, pl" env LW_SRC="$S" LW_PROFILES="$P" LW_IMAGE="$I" "$FW/build.sh" \
+    "bad-$key-fr"
+
 # R33b: ROOT_PASSWORD is a key every profile must have; 8 to 63 printable ASCII characters like
 # WIFI_KEY; with ROOT_PASSWORD_HASH also set the build stops naming both keys; the clear text reaches
 # neither the build output nor the overlay, only its $6$ hash does
