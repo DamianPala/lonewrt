@@ -17,10 +17,20 @@ For a router you cannot walk up to: a rental flat, a holiday home, a cabin, a sm
 - **A guest presses reset.** The settings live in the image, so the router comes back as you configured it, not as bare OpenWrt. Changes made later in LuCI go with the reset, and so do the logs and the SMS archive on the router.
 - **The modem hangs.** The router restarts the connection, then the whole router, waiting longer each time. It stops when a restart cannot help: a used-up data package or a SIM asking for its PIN. When LTE stays dead it switches to 2G, enough for the tunnel and the bot.
 - **The data package expires and you learn it a week later.** Every SMS on the SIM is posted to your Telegram chat. An SMS that arrives during an outage is posted once the internet is back. With a preset for your operator the router also checks the balance once a week and warns you when it is low.
-- **Someone asks for the Wi-Fi password at 23:00.** You tap a button in Telegram and the bot posts the Wi-Fi name and password with a QR code that a phone camera scans to join. Other buttons give the link state, the connected devices, the newest SMS, a speed test (about 330 MB of your data) and a restart.
+- **Someone asks for the Wi-Fi password at 23:00.** You tap a button in Telegram and the bot posts the Wi-Fi name and password with a QR code that a phone camera scans to join. Other buttons give the link state, the connected devices, the newest SMS, the balance, a speed test (about 330 MB of your data), Presence (who was in the flat), Settings and a restart.
 - **The internet is down and so is the bot.** A healthchecks.io heartbeat tells you from the outside, and the router posts when it is back and how long it was gone.
 - **Telegram is not an option.** Phone numbers you list can text `status` or `reboot` to the SIM. The router checks only the sender's number, and numbers can be faked, so SMS can only ask for the state and a restart, 5 restarts a day by default.
 - **You want to reach the router yourself.** Through a WireGuard tunnel to your own server, or through Tailscale with no server at all, you open its settings page and SSH from your laptop or phone. Optional, see [Remote access](#remote-access).
+
+## Presence
+
+With presence on, the router notes every 5 minutes which phones and home devices (the TV and the like) are in the flat and whether they are in use. It keeps a year of it.
+You see a month calendar of the days someone was there, the stays with their nights, the hours of the last 30 days and one day with a row per device. Telegram shows it with the `🏠 Presence` button; the LuCI page Status > Presence shows it too and downloads the stays and hours as CSV.
+Two alerts, "Someone arrived" and "Flat empty again", can be turned on in Settings.
+
+- **Off by default.** The generic image has presence off. Your profile sets it for the first start (`PRESENCE`), and LuCI's Status > Presence switch changes it afterwards. The bot cannot switch it.
+- **Languages.** The bot speaks English and Polish. Pick one in `⚙️ Settings`, which also switches the 2G backup alert and the two presence alerts.
+- **Backups hold the history.** Every backup of the settings (`sysupgrade -b`, LuCI's backup) holds the presence history, so it tells when guests' devices were in the flat. A flash without keeping the settings, or a button reset, starts without it. Apart from such backups, the data leave the router only to your Telegram chat and to the LuCI page behind its login.
 
 ## What you need
 

@@ -137,11 +137,11 @@ End every build with a short report in the chat:
 - the sha256 of `<name>-sysupgrade.bin`, and where the image is;
 - when `image/<name>-passwords.txt` exists (a local build with a drawn password), say that the card is there, name the file and tell the person to keep it, because the drawn passwords are stored nowhere else; never its content. A GitHub run writes no card, because both passwords are in the profile.
 
-Then ask whether they want it flashed. A flash is a separate question; do not bundle it with "build".
+Then say that you can flash it next, if they want. The flash is a separate question, not part of "build": it is asked at the end of step 7.0b, once the router has been read.
 
 ## Step 7: flash (R59b, D101)
 
-Everything here waits for the person's explicit yes to **this** flash ("flash it", "yes, flash"). A yes to the build or to an earlier flash does not count.
+Steps 7.0 and 7.0b only read the router. Everything from 7.1 on waits for the person's explicit yes to **this** flash ("flash it", "yes, flash"), which the one question at the end of 7.0b asks. A yes to the build or to an earlier flash does not count. A "flash it" said before that question counts only when 7.0b adds no presence line; otherwise the question is asked again with the line.
 A bad image means opening the case and a serial console (`docs/development.md`, "Recovery"), so every gate below is a stop, not a warning.
 
 **7.0 Access.** Ask for the router's address. Ask whether it is the router's LAN address or an address reached through the WireGuard tunnel; if the person is unsure, `ip route get <router address>` names the interface the packets leave by, and a WireGuard or other tunnel interface means the tunnel.
@@ -156,6 +156,17 @@ Two things change with the flash, so settle them before it:
 - **The key login.** For a login with a key the flashed image knows only the SSH keys of the profile. `grep -q "^SSH_KEYS='..*'" <profile file>` exits 0 when the profile has any (a local build can also carry them in `profiles/<name>/authorized_keys`). When there is none, tell the person before the flash that afterwards only the root password logs in, so you will not be able to check the result and they will check it in LuCI.
 
 The flash cuts the connection; do not run it over the router's own Wi-Fi from the same laptop unless the person accepts losing the link.
+
+**7.0b Presence and the one question (R59i, D278).** A `sysupgrade -n` erases the presence history and the home or guest settings of the devices. The Tailscale flash keeps them (R59h), so the presence line is for the `-n` flash only.
+First decide which flash it is, read only: it is the Tailscale flash when the image has Tailscale (`grep -q '^tailscale ' image/<name>.manifest`, or the artifact's manifest) and the router is in an account (`ssh root@<router> test -s /etc/tailscale/tailscaled.state` exits 0); otherwise it is `sysupgrade -n`.
+Then read the presence switch, also read only:
+
+```sh
+ssh -n -o BatchMode=yes root@<router> 'if uci -q get lw_state.settings.presence; then :; elif test -d /etc/lw-presence; then echo 1; fi'
+```
+
+It prints `0` when presence is off and `1` when it is on. Nothing printed means no stored settings: the router counts as on only when `/etc/lw-presence` exists, because only then is there a history to lose. Any other output counts as on too.
+Now ask the one question for the yes. With `sysupgrade -n` and presence on, it says that this flash erases the presence history and the home or guest settings of the devices, and that the backup of step 7.2 still holds them. Wait for the explicit yes to this flash.
 
 **7.1 Tunnel limit (R59e, D121).** Over the tunnel, a wrong `WG_*`, `WWAN_*` or `LTE_BANDS` value cuts the router off until someone is on site.
 So when the address is a tunnel address, compare the profile with the router's current settings first. This prints key names only:
@@ -220,19 +231,20 @@ A failed copy, a different sha256 or a failed `sysupgrade -T` stops here: report
 ssh root@<router> 'sysupgrade -n /tmp/fw.bin </dev/null >/tmp/lw-flash.log 2>&1 &'
 ```
 
-`-n` drops the old settings: the image sets everything from the profile at its first start.
+`-n` drops the old settings: the image sets everything from the profile at its first start. With presence on, that also erases the presence history and the device settings, as step 7.0b says.
 
-**Tailscale kept (R59b, D164).** When the new image has Tailscale (`grep -q '^tailscale ' image/<name>.manifest`, or the artifact's manifest) and the router is in an account (`ssh root@<router> test -s /etc/tailscale/tailscaled.state` exits 0), keep only the Tailscale state and the root shell history (R32a, when the file exists), so the router stays in the account with its name, tag and key expiry; everything else still comes from the profile:
+**Tailscale kept (R59b, D164).** When the new image has Tailscale (`grep -q '^tailscale ' image/<name>.manifest`, or the artifact's manifest) and the router is in an account (`ssh root@<router> test -s /etc/tailscale/tailscaled.state` exits 0), keep the Tailscale state, the root shell history (R32a, when the file exists), the presence history and the stored settings (R59h, when they exist), so the router stays in the account with its name, tag and key expiry and keeps its presence history; everything else still comes from the profile:
 
 ```sh
 ssh root@<router> 'archive=$(mktemp /tmp/lw-ts-keep.XXXXXX) &&
-    tar -czf "$archive" -C / etc/tailscale $(test -f /root/.ash_history && echo root/.ash_history) &&
+    tar -czf "$archive" -C / etc/tailscale $(test -f /root/.ash_history && echo root/.ash_history) $(test -d /etc/lw-presence && echo etc/lw-presence) $(test -f /etc/config/lw_state && echo etc/config/lw_state) &&
     mv -f "$archive" /tmp/lw-ts-keep.tar.gz &&
     tar -tzf /tmp/lw-ts-keep.tar.gz | grep -qx etc/tailscale/tailscaled.state && echo kept'
 ssh root@<router> 'sysupgrade -f /tmp/lw-ts-keep.tar.gz /tmp/fw.bin </dev/null >/tmp/lw-flash.log 2>&1 &'
 ```
 
 No `kept` line means no flash: report it. When the person wants the router out of the account (another account, a router given away), use `-n` as above.
+The archive holds the presence files as they are on the flash at this moment, which is the state the backup of 7.2 saved. Presence samples taken after that backup are lost, and the skill takes no step for them (R59h).
 After the start, `ssh root@<router> lw-tailscale status` shows `state=added` with the same `name=` within about 5 minutes, and the chat gets no new link.
 
 The router is back after about 2 minutes; LTE and the tunnel are up then or within another minute. Tell the person; do not poll in a loop for longer than a few minutes.

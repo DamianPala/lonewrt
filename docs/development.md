@@ -32,7 +32,7 @@ A build and the VM image also need the network: they fetch the `uqmi` package fr
 | `fetch-deps.sh`, `deps.lst` | downloads with pinned sha256 | yes |
 | `configurator/index.html` | the configurator: one file with inline style and script that writes a profile (SPEC R56 to R58a); it holds the release version it belongs to in the constant `LW_VERSION`, which moves with `VERSION` at a release (the test compares them). `.github/workflows/pages.yml` publishes it to GitHub Pages when a release is published (D123) | yes |
 | `ci/github-run.sh` | the steps of a build run on GitHub: checks, dependencies, build, tests, files for the artifact, summary (SPEC R53 to R54). The workflow of the template repository only calls it, so a change here ships with the next release (D118) | yes |
-| `skills/lonewrt/SKILL.md` | the agent skill: how a coding agent builds and flashes a person's image without showing a secret of the profile (SPEC R59 to R59g) | yes |
+| `skills/lonewrt/SKILL.md` | the agent skill: how a coding agent builds and flashes a person's image without showing a secret of the profile (SPEC R59 to R59i) | yes |
 | `tests/` | tests; reports and scratch in `tests/.out/` | yes |
 | `SPEC.md` | what the image does and why, with requirement ids (`R14`) and decision ids (`D3`) that the code comments cite | yes |
 | `packages.md` | the packages in the image and the ones left out | yes |
@@ -60,6 +60,34 @@ A change in one area needs that area during the work and the full run once befor
 The run on GitHub itself is only partly testable here: its user-namespace setting, the `apt` install, the template's workflow and the artifact upload need a runner. To try the script end to end on this machine, run it with a profile in `LW_PROFILE` (the fixture of `tests/build/lib.bash` will do), `LW_REPO_PRIVATE=true` and `LW_WORK` set; the files go to `out/` (`LW_OUT_DIR`).
 
 Not testable without the router: the real modem and operator network (bands, APN, 2G fallback), WiFi, the ipq40xx kernel.
+
+## Presence bench on a router
+
+`tests/presence/bench.sh` times the presence views on a made-up year, in RAM only.
+It empties `/tmp/lw-presence-bench` before and after its run, and it touches neither `/etc`, the flash nor the router's stored settings.
+In the test sandbox `tests/run-all.sh presence` runs it with a 45-day year.
+
+On the router, copy `bench.sh` and `genyear.awk` to `/tmp`, the image's `lw-presence` to `/tmp/lwp/` and its awk files (`usr/share/lw/presence/*.awk`) to `/tmp/lwp/awk`, then:
+
+```sh
+LW_PRESENCE_BIN=/tmp/lwp/lw-presence LW_PRESENCE_LIB=/tmp/lwp/awk BENCH_DAYS=365 sh /tmp/bench.sh
+```
+
+It prints one `<name> <seconds>` line per timed step and the size of the history; the targets are in the header of `bench.sh`.
+The router needs the image's `/usr/lib/lw/common.sh`, which it has in every image.
+Remove the copies in `/tmp` afterwards.
+
+## Adding a language
+
+The bot's texts come from one dictionary per language, `src/files/usr/share/lw/lang/<code>.txt`.
+`en.txt` is the reference, and `pl.txt` ships too.
+
+1. Copy `en.txt` to `<code>.txt`. The code is lowercase letters, digits, `-` and `_`, starting with a letter, up to 16 characters.
+   Translate the texts and keep the keys as they are. Each line is `<key><TAB><text>`; keep the placeholders `{1}`, `{2}`... and the HTML tags of the English line; `#` lines are comments; `lang.name` is the name of the language on its Settings button.
+2. Run `tests/rootfs/run.sh tests/notify/lang-files.sh` (or the whole `notify` area). It checks that the file has every key of `en.txt` and no other, with the same placeholders, only the allowed HTML tags, each closed, a `lang.name`, and a file name of the code's shape.
+3. Build with `BOT_LANG='<code>'` in the profile. A code with no file stops the build. Every language the image ships is a button in the bot's Settings, in the order of the file names.
+
+SMS replies and the syslog stay English, with their text in the scripts.
 
 ## Screenshots of the Telegram bot
 

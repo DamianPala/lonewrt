@@ -30,6 +30,9 @@ check_tree() {
         'Recovery'; do
         grep -qF -- "$phrase" "$f" || { echo "R59: $SKILL lacks '$phrase'"; return 1; }
     done
+    # R59h: the Tailscale archive carries the presence history; R59i: the flash question warns about it
+    grep -qF 'echo etc/lw-presence)' "$f" || { echo "R59h: $SKILL lacks the presence history in the Tailscale archive"; return 1; }
+    grep -qF 'erases the presence history and the home or guest settings' "$f" || { echo "R59i: $SKILL lacks the presence warning of the flash question"; return 1; }
     # a secret is never given in an argument of the secret command
     ! grep -qE 'gh secret set LW_PROFILE.*(--body|-b )' "$f" || { echo "R59g: the skill sends the secret in an argument"; return 1; }
     return 0
@@ -62,4 +65,6 @@ damaged "AGENTS.md does not link" AGENTS.md 's|](skills/lonewrt/SKILL.md)|](docs
 damaged "lacks 'sysupgrade -T'" "$SKILL" 's/sysupgrade -T/sysupgrade -X/g'
 damaged "lacks 'someone is at the router'" "$SKILL" 's/someone is at the router/anyone/g'
 damaged "sends the secret in an argument" "$SKILL" 's|gh secret set LW_PROFILE --repo <owner>/<repo> <|gh secret set LW_PROFILE --body x <|'
+damaged "R59h:" "$SKILL" 's|echo etc/lw-presence)|echo etc/lw-presence-x)|'
+damaged "R59i:" "$SKILL" 's/erases the presence history and the home or guest settings/erases a history/'
 echo "skill file, links and rules ok; $refused damaged copies refused"
