@@ -224,6 +224,8 @@ key1=$(cat /tmp/lw-presence/cache/key)
 export LW_PRESENCE_CACHE_FG=
 echo 4 >"$T/pr/nice-delay"
 lw-presence class "$TV" guest
+# `ready` (the bot and LuCI ask it before answering): yes at once, the previous cache answers (R83j)
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 0 "ready right after a class change"
 t0=$(cut -d. -f1 /proc/uptime)
 now_out=$(pr_q now)
 classes_out=$(pr_q classes 0)
@@ -243,6 +245,34 @@ export LW_PRESENCE_CACHE_FG=1
 pr_expect_no "$(pr_q now)" "^A	" "after the build the TV is a guest, so no home device is active"
 same classes 0
 same now
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 0 "ready with the new cache"
+# a history that changed (not only a setting) is not ready, whatever cache there is
+pr_load_ram <<EOF2
+up 8 00:10 8 00:15
+on $TV 8 00:10 8 00:15
+EOF2
+lw-presence flush
+export LW_PRESENCE_CACHE_FG=
+echo 4 >"$T/pr/nice-delay"
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 1 "not ready after a write of the history"
+sleep 8
+rm "$T/pr/nice-delay"
+export LW_PRESENCE_CACHE_FG=1
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 0 "ready when its build ended"
+# a class change whose build fails: ready at once (the previous cache), then 2 (R83i)
+cp -R /usr/share/lw/presence "$T/badlib0"
+echo 'BEGIN { exit 1 }' >"$T/badlib0/pass1.awk"
+export LW_PRESENCE_LIB=$T/badlib0
+export LW_PRESENCE_CACHE_FG=
+lw-presence class "$TV" home
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 0 "ready while the build after a change runs"
+sleep 4
+[ -f /tmp/lw-presence/cache.failed ] || lw_fail "setup: the build after the change did not fail"
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 2 "ready after the build failed"
+unset LW_PRESENCE_LIB
+export LW_PRESENCE_CACHE_FG=1
+lw-presence class "$TV" guest
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 0 "ready again after a change whose build works"
 # R83i: when the build after a class change fails, a read says the data cannot be read instead of
 # answering from the previous cache (a pass 1 that fails stands in for the failure)
 cp -R /usr/share/lw/presence "$T/badlib"

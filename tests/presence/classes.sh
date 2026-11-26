@@ -301,3 +301,16 @@ lw-presence class "$TV" home || lw_fail "a class call that waited for the lock f
 lw_expect_eq "$(grep -c "^$TV home" /etc/lw-presence/classes)" 1 "a class call that waits for the lock writes its setting"
 wait
 unset LW_PRESENCE_CLASS_WAIT
+
+# R84c: `off` takes the class lock, so a change that waits for it cannot bring the settings back after
+# the delete: the lock is held, `off` and a `class` wait for it, and nothing of presence is left
+pr_setup
+lw-presence on
+lw-presence class "$HUB" home
+( flock -x 5; sleep 3 ) 5>/tmp/lw-presence/class.lock &
+sleep 1
+lw-presence off &
+lw-presence class "$TV" home 2>/dev/null &
+wait
+lw_expect_eq "$(uci -q get lw_state.settings.presence)" 0 "presence is off"
+[ ! -e /etc/lw-presence ] || lw_fail "the data stand after off: $(ls /etc/lw-presence)"

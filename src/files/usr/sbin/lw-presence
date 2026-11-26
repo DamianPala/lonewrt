@@ -19,7 +19,7 @@
 #   class MAC auto|home|guest   the class setting of a device (R79b); written to flash only on a change;
 #                          it makes the class table again (detached, see the cache below); a lock
 #                          serialises the writers, and one that waits more than 10 s (LW_PRESENCE_CLASS_WAIT)
-#                          writes nothing, prints one line and exits 1
+#                          writes nothing, prints one line and exits 1, as it does with presence off
 #   events                 the alert events that wait to be sent, as the file holds them: one line per
 #                          event, tab separated, the key first (`<first slot>-a-<slot>` or `-e-<slot>`,
 #                          stable for one event), then
@@ -36,9 +36,11 @@
 #   status                 presence=on|off and T <first sample> <newest sample> <valid samples> <devices>
 #   ready                  whether a read can answer now, without making the cache first (R83h; the
 #                          bot and LuCI answer "being prepared" instead of waiting about 30 s): exit 0
-#                          yes; 1 not yet (presence off, or no cache for the flash as it is: this
-#                          starts the detached build, pr_cache_kick); 2 the last build for this
-#                          history failed (R83i, "cannot be read"). Prints nothing, reads no history
+#                          yes, also while the previous cache answers after a class change (R83j: the
+#                          new one is then started in the background); 1 not yet (presence off, or no
+#                          cache for this history: this starts the detached build, pr_cache_kick); 2 the
+#                          last build for this history failed (R83i, "cannot be read"). Prints
+#                          nothing, reads no history
 #   query VIEW [ARG...]    a view of the history, below
 #
 # `query` prints tab separated lines, the first field is the type of the line. Times are epochs in the
@@ -421,9 +423,9 @@ pr_key() {
     done
     [ $# -eq 0 ] || md5sum "$@" | awk '{ n = split($2, p, "/"); print p[n], $1 }'
 }
-# pr_dkey KEYFILE: the key without the `classes` line. A cache whose data key is the flash's, and
-# only its class settings differ, still answers while the new one is made (R83j)
-pr_dkey() { grep -v '^classes ' "$1"; }
+# pr_dkey [KEYFILE]: the key (stdin without a file) without the `classes` line. A cache whose data key
+# is the flash's, and only its class settings differ, still answers while the new one is made (R83j)
+pr_dkey() { grep -v '^classes ' "${1:--}"; }
 
 # pr_snap_copy DIR MONTHS: copies of the inputs, with the data lock held by the caller. DIR/f gets the
 # flash files (the month files all, none or the one YYYYMM), DIR/r the RAM files; DIR/key the key of
@@ -568,13 +570,20 @@ pr_cache_kick() {
     fi
 }
 
-# pr_cache_take DIR: copies the cache into DIR/c when it was made from the history of DIR/key, whatever
-# the class settings it was made with (R83j), unless the build for DIR/key failed (R83i)
+# pr_cache_servable KEY: the cache in RAM can answer for the history whose pr_key is KEY: it was made
+# from that history, whatever class settings it was made with (R83j), and the build for KEY did not
+# fail (R83i)
+pr_cache_servable() {
+    [ "$(printf '%s\n' "$1" | pr_dkey)" = "$(cat "$PR_RUN/cache/dkey" 2>/dev/null)" ] || return 1
+    [ "$1" != "$(cat "$PR_RUN/cache.failed" 2>/dev/null)" ]
+}
+
+# pr_cache_take DIR: copies the cache into DIR/c when it can answer for the history of DIR/key (the key
+# taken under the data lock, R83f)
 pr_cache_take() {
     (
         flock -s 6 || exit 1
-        cmp -s "$1/dkey" "$PR_RUN/cache/dkey" || exit 1
-        ! cmp -s "$1/key" "$PR_RUN/cache.failed" || exit 1
+        pr_cache_servable "$(cat "$1/key")" || exit 1
         cp -R "$PR_RUN/cache" "$1/c"
     ) 6>"$PR_RUN/cswap.lock" 2>/dev/null
 }
@@ -903,11 +912,17 @@ pr_on() {
     pr_cron_sync
 }
 
+# R84c: under the class lock, so a change of a class setting is either finished before the delete or
+# sees presence off after it; a writer that cannot get the lock in time does not stop a confirmed off
 pr_off() {
-    : >"$PR_OFFMARK"
-    pr_set_presence 0
-    pr_cron_sync
-    pr_wipe && rm -f "$PR_OFFMARK"
+    pr_mkdir "$PR_RUN" || return 1
+    (
+        timeout "$PR_CLASS_WAIT" flock -x 5 || :
+        : >"$PR_OFFMARK"
+        pr_set_presence 0
+        pr_cron_sync
+        pr_wipe && rm -f "$PR_OFFMARK"
+    ) 5>"$PR_RUN/class.lock"
 }
 
 pr_start() {
@@ -917,8 +932,10 @@ pr_start() {
 }
 
 # pr_class_write MAC SETTING, with the class lock held: the read, change and rename of `classes`
-# (R79b). Returns 10 when the file already has that setting and nothing was written
+# (R79b). Returns 10 when the file already has that setting and nothing was written, 11 when presence is off
 pr_class_write() {
+    # R84c: a change that waited for a confirmed off must not bring the settings back after the delete
+    pr_enabled || return 11
     _cf=$PR_FLASH/classes
     # R79b: the setting it already has writes nothing (a rewrite would also reorder the lines)
     [ "$(awk -v m="$1" '$1 == m { print $2 }' "$_cf" 2>/dev/null)" != "${2#auto}" ] || return 10
@@ -953,18 +970,26 @@ pr_class() {
         0) ;;
         10) return 0 ;;
         3) echo "lw-presence: another change of a class setting is running, try again" >&2; return 1 ;;
+        11) echo "lw-presence: presence is off, the setting was not stored" >&2; return 1 ;;
         *) return 1 ;;
     esac
     pr_cache_kick
 }
 
-# pr_ready: the cache is of the flash as it is now (S3). Not ready: the build is started, as a pass
-# would, and the answer is 1; presence off is not ready either.
+# pr_ready: a read can answer now (S3). 0 when the cache is of the flash as it is, or the previous one
+# can answer while a new one is made after a class change (R83j; the build is started in the
+# background); 2 when the build for this history failed; else the build is started, as a pass would,
+# and the answer is 1. Presence off is 1.
 pr_ready() {
     pr_enabled || return 1
     pr_cache_fresh && return 0
+    _rk=$(pr_key "$PR_FLASH")
     # 2: the build for this history failed and a pass does not try again, so waiting does not help
-    [ "$(pr_key "$PR_FLASH")" != "$(cat "$PR_RUN/cache.failed" 2>/dev/null)" ] || return 2
+    [ "$_rk" != "$(cat "$PR_RUN/cache.failed" 2>/dev/null)" ] || return 2
+    if pr_cache_servable "$_rk"; then
+        pr_cache_kick bg
+        return 0
+    fi
     pr_cache_kick
     return 1
 }

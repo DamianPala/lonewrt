@@ -225,6 +225,22 @@ pb_ask /presence
 photo_ok "$PB_M" "$CAL_EN"
 export LW_PRESENCE_CACHE_FG=1
 
+# --- a class change (a tap on Home devices, R90a): the previous cache answers at once with the old
+# classes, not "being prepared" (R83h, R83j); the answer after the new cache is made has the new ones
+pb_setup
+pb_fixture
+pb_ready
+export LW_PRESENCE_CACHE_FG=
+echo 4 >"$T/pr/nice-delay"
+lw-presence class "$TV" guest
+pb_ask /presence
+photo_ok "$PB_M" "$CAL_EN"
+sleep 8
+rm "$T/pr/nice-delay"
+export LW_PRESENCE_CACHE_FG=1
+pb_ask /presence
+[ "$(last_text)" != "$CAL_EN" ] || lw_fail "the calendar did not change after the new cache was made"
+
 # --- the cache cannot be built (a failed build is not retried by a pass): its own answer and one syslog
 # line, not "being prepared" (D-session 3)
 pb_setup
