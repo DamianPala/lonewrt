@@ -171,3 +171,86 @@ sleep 5   # the detached child ends before the next scenario
 # off removes the cache with the rest
 lw-presence off
 [ ! -e /tmp/lw-presence/cache ] || lw_fail "the cache stays after off"
+
+# R83b, Acceptance 14: the 365-day expiry deletes a month, and the cache made before it gives, after it,
+# the same answers as a direct read: the TV that was home by the first days turns guest in both
+pr_setup
+pr_load <<EOF2
+up 0 00:00 8 00:00
+on $TV 0 00:00 8 00:00
+on $GL 5 10:00 6 10:00
+EOF2
+pr_at 8 0 0
+pr_expect_has "$(pr_q classes 0)" "^V	$(colon "$TV")	.*	auto	home	" "before: the TV is home"
+same stays
+same calendar 2026-03
+key1=$(cat /tmp/lw-presence/cache/key)
+pr_at 404 0 0
+pr_load <<EOF2
+up 400 00:00 404 00:00
+on $TV 400 00:00 404 00:00
+on $GB:a 401 10:00 402 10:00
+EOF2
+[ ! -e /etc/lw-presence/202603.gz ] || lw_fail "setup: the first month is still there"
+pr_expect_has "$(pr_q classes 0)" "^V	$(colon "$TV")	.*	auto	guest	" "after the expiry: the TV is a guest (the cache is made again)"
+[ "$(cat /tmp/lw-presence/cache/key)" != "$key1" ] || lw_fail "the key did not change with the deleted month"
+same classes 0
+same stays
+same calendar 2026-03
+same calendar 2027-04
+same hours 30
+same hours 366
+same now
+same status
+same day 2026-03-06
+same day 2027-04-09
+
+# R83j: after a change of a class setting, until the new cache is made, a read answers from the
+# previous cache (the old classes, nothing said about it) at once, and the device list shows the stored
+# setting at once; the views catch up when the new cache is there. The build is detached and delayed
+pr_setup
+pr_load <<EOF2
+up 0 00:00 8 00:00
+on $TV 0 00:00 8 00:00
+EOF2
+pr_load_ram <<EOF2
+up 8 00:00 8 00:10
+on $TV:a 8 00:00 8 00:10
+EOF2
+pr_at 8 0 5
+pr_expect_has "$(pr_q now)" "^A	$(colon "$TV")	" "setup: the home TV is active now"
+pr_expect_has "$(pr_q classes 0)" "^V	$(colon "$TV")	.*	auto	home	" "setup: the TV is Auto, home"
+key1=$(cat /tmp/lw-presence/cache/key)
+export LW_PRESENCE_CACHE_FG=
+echo 4 >"$T/pr/nice-delay"
+lw-presence class "$TV" guest
+t0=$(cut -d. -f1 /proc/uptime)
+now_out=$(pr_q now)
+classes_out=$(pr_q classes 0)
+multi_out=$(lw-presence query multi now classes:0)
+t1=$(cut -d. -f1 /proc/uptime)
+[ $((t1 - t0)) -le 2 ] || lw_fail "the reads waited $((t1 - t0)) s for the new cache"
+pr_expect_has "$now_out" "^A	$(colon "$TV")	" "the view still has the old class"
+lw_expect_eq "$(printf '%s\n' "$now_out" | wc -l | tr -d ' ')" 2 "and says nothing about it"
+pr_expect_has "$classes_out" "^V	$(colon "$TV")	.*	guest	guest	" "the device list has the stored setting at once"
+pr_expect_has "$multi_out" "^V	$(colon "$TV")	.*	guest	guest	" "so has a multi read"
+pr_expect_has "$multi_out" "^A	$(colon "$TV")	" "whose other views are the old ones"
+[ "$(cat /tmp/lw-presence/cache/key)" = "$key1" ] || lw_fail "the old cache was replaced at once"
+sleep 8   # the delayed build ends
+rm "$T/pr/nice-delay"
+export LW_PRESENCE_CACHE_FG=1
+[ "$(cat /tmp/lw-presence/cache/key)" != "$key1" ] || lw_fail "no new cache after the change"
+pr_expect_no "$(pr_q now)" "^A	" "after the build the TV is a guest, so no home device is active"
+same classes 0
+same now
+# R83i: when the build after a class change fails, a read says the data cannot be read instead of
+# answering from the previous cache (a pass 1 that fails stands in for the failure)
+cp -R /usr/share/lw/presence "$T/badlib"
+echo 'BEGIN { exit 1 }' >"$T/badlib/pass1.awk"
+export LW_PRESENCE_LIB=$T/badlib
+lw-presence class "$TV" home
+[ -f /tmp/lw-presence/cache.failed ] || lw_fail "setup: the build after the change did not fail"
+rc=0
+pr_q now >/dev/null 2>&1 || rc=$?
+unset LW_PRESENCE_LIB
+lw_expect_eq "$rc" 1 "a read after a failed build for a class change fails"

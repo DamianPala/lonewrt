@@ -294,3 +294,129 @@ on $TV 4 08:00 4 09:00
 on $GL 4 08:05 4 09:00
 PLAN
 [ ! -s /etc/lw-presence/events ] || lw_fail "an event for a device set to Home after the table: $(events)"
+
+# R85k: a sample that was not taken neither ends nor resets the 15 min of an arrival or the 30 min of
+# a leaving; the wait counts clock time over the samples there are, and the event comes at the first
+# sample after the wait with the condition still true. day4 reads the `up` lines of day 4 on stdin:
+# the TV is home and active all day, a guest's phone and laptop are there from 10:00 to 14:00 (the
+# last guest sample is 13:55, slot 5909339)
+day4() {
+    pr_setup
+    sw 1 1
+    lw-presence class "$TV" home
+    {
+        cat <<PLAN
+up 0 00:00 0 02:00
+on $TV 0 00:00 0 02:00
+on $TV:a 4 08:00 4 18:00
+on $GA:a 4 10:00 4 14:00
+on $GL 4 10:00 4 14:00
+PLAN
+        cat
+    } | pr_load
+}
+BOTH="$FIRST-a-5909292	arrived	pending	1772787600	2	00:11:22:00:00:01
+$FIRST-e-5909339	empty	pending	1772801700	0"
+created() { grep "^$FIRST-$1-" /etc/lw-presence/events | cut -f3; }
+
+# one sample missing inside the 15 min of the arrival (10:10), and one inside the 30 min of the leaving
+# (14:10)
+day4 <<PLAN
+up 4 08:00 4 10:10
+up 4 10:15 4 14:10
+up 4 14:15 4 18:00
+PLAN
+lw_expect_eq "$(events)" "$BOTH" "one missing sample in each wait"
+lw_expect_eq "$(created a)" 1772788560 "the arrival at the sample of 10:15 as before"
+lw_expect_eq "$(created e)" 1772803560 "the leaving at the sample of 14:25 as before"
+# the sample that ends the wait is the missing one: the event comes at the next sample (10:20, 14:30)
+day4 <<PLAN
+up 4 08:00 4 10:15
+up 4 10:20 4 14:25
+up 4 14:30 4 18:00
+PLAN
+lw_expect_eq "$(events)" "$BOTH" "the sample that ends each wait missing"
+lw_expect_eq "$(created a)" 1772788860 "the arrival at the first sample after the wait"
+lw_expect_eq "$(created e)" 1772803860 "the leaving at the first sample after the wait"
+# several in a row, the second guest sample among them
+day4 <<PLAN
+up 4 08:00 4 10:05
+up 4 10:20 4 14:05
+up 4 14:30 4 18:00
+PLAN
+lw_expect_eq "$(events)" "$BOTH" "several missing samples in each wait"
+# the sample right before the first guest sample missing (09:55): the flat is known to be empty from
+# the sample before it, so the arrival still comes; a sample without a guest more than 12 h before
+# (K_NEW) does not show that the phones are new, so after such a break there is no arrival
+day4 <<PLAN
+up 4 08:00 4 09:55
+up 4 10:00 4 18:00
+PLAN
+lw_expect_eq "$(events)" "$BOTH" "the sample right before the arrival missing"
+day4 <<PLAN
+up 4 10:00 4 18:00
+PLAN
+lw_expect_eq "$(events | cut -f2 | tr '\n' ' ')" "empty " "no arrival after a break of more than 12 h"
+# the sample that ends the arrival's wait missing and a third new phone at the next one (10:20): the
+# facts are those of the sample at which the arrival comes (R85f), so three phones
+day4 <<PLAN
+up 4 08:00 4 10:15
+up 4 10:20 4 18:00
+on $GB 4 10:20 4 14:00
+PLAN
+lw_expect_eq "$(events | head -n 1 | cut -f5)" 3 "the phones of the sample that ends the wait"
+
+# a break of more than an hour after the wait ended gives no event for it (R85i): the router was off
+# from 10:10 to 11:30 and from 14:05 to 15:45
+day4 <<PLAN
+up 4 08:00 4 10:10
+up 4 11:30 4 14:05
+up 4 15:45 4 18:00
+PLAN
+lw_expect_eq "$(events | cut -f2 | tr '\n' ' ')" "" "no event for a wait that ended in a break of more than an hour"
+# the same with the break after the wait began only: the arrival is late, the leaving is not
+day4 <<PLAN
+up 4 08:00 4 10:10
+up 4 11:30 4 18:00
+PLAN
+lw_expect_eq "$(events | cut -f2 | tr '\n' ' ')" "empty " "no late arrival, the leaving after a stay across the break"
+
+# a phone that passes after the leaving, within the 30 min, cancels it (it is a guest sample), and a
+# short guest run gives no leaving of its own (R85b)
+day4 <<PLAN
+up 4 08:00 4 18:00
+on $GB 4 14:10 4 14:15
+PLAN
+lw_expect_eq "$(events | cut -f2 | tr '\n' ' ')" "arrived " "a passer-by after the leaving"
+
+# a restart in the middle of a wait, one sample lost to it: the history is written at the clean stop,
+# the sample of the minute of the restart is not taken, and the wait goes on after it; each event
+# comes once with the facts of the first sample (day 4 up to the stop is the first part)
+body() {
+    cat <<PLAN
+on $TV:a 4 08:00 4 18:00
+on $GA:a 4 10:00 4 14:00
+on $GL 4 10:00 4 14:00
+PLAN
+}
+restart_at() {
+    pr_setup
+    sw 1 1
+    lw-presence class "$TV" home
+    {
+        printf 'up 0 00:00 0 02:00\non %s 0 00:00 0 02:00\n' "$TV"
+        body
+        echo "up 4 08:00 4 $1"
+    } | pr_load
+    rm -r /tmp/lw-presence
+    { body; echo "up 4 $2 4 18:00"; } | pr_load_ram
+}
+restart_at 10:10 10:15
+lw_expect_eq "$(events)" "$BOTH" "a restart 5 min into the arrival's wait, the sample of 10:10 lost"
+lw_expect_eq "$(grep -c . /etc/lw-presence/events)" 2 "each event once after that restart"
+restart_at 14:10 14:15
+lw_expect_eq "$(events)" "$BOTH" "a restart 15 min into the leaving's wait, the sample of 14:10 lost"
+lw_expect_eq "$(grep -c . /etc/lw-presence/events)" 2 "each event once after that restart too"
+# the restart takes more than an hour: the wait ended in it, so no event for it (R85i)
+restart_at 10:10 11:30
+lw_expect_eq "$(events | cut -f2 | tr '\n' ' ')" "empty " "no arrival when the restart lasted past the hour after its wait"

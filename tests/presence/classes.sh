@@ -263,3 +263,41 @@ EOF2
 pr_at 8 1 55
 lw-presence class "$GL" home
 pr_expect_has "$(pr_q classes 0)" "^V	$(colon "$GL")	.*	wifi	home	home	" "a setting on a device after the table"
+
+# R79b: two calls of `class` at the same time never lose a setting: the read, change and rename of the
+# file is under a lock. Twelve at once, each for another device
+pr_setup
+lw-presence class "$HUB" home
+n=1
+while [ $n -le 12 ]; do
+    lw-presence class "$(printf '00aa00%06d' $n)" home &
+    n=$((n + 1))
+done
+wait
+lw_expect_eq "$(grep -c ' home$' /etc/lw-presence/classes)" 13 "twelve settings made at once and the earlier one are all stored"
+# the same device set by two calls at once ends with one line
+lw-presence class "$TV" home &
+lw-presence class "$TV" guest &
+wait
+lw_expect_eq "$(grep -c "^$TV " /etc/lw-presence/classes)" 1 "one line for a device set twice at once"
+
+# a writer waits for the lock a bounded time (LW_PRESENCE_CLASS_WAIT, 10 s by default), then exits
+# non-zero with one line and writes nothing; once the lock is free it writes
+pr_setup
+lw-presence class "$HUB" home
+export LW_PRESENCE_CLASS_WAIT=1
+( flock -x 5; sleep 4 ) 5>/tmp/lw-presence/class.lock &
+sleep 1
+rc=0
+out=$(lw-presence class "$TV" home 2>&1) || rc=$?
+lw_expect_eq "$rc" 1 "a class call that cannot get the lock exits 1"
+lw_expect_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 1 "with one line"
+lw_expect_eq "$(grep -c "^$TV " /etc/lw-presence/classes)" 0 "and writes nothing"
+wait
+export LW_PRESENCE_CLASS_WAIT=6
+( flock -x 5; sleep 2 ) 5>/tmp/lw-presence/class.lock &
+sleep 1
+lw-presence class "$TV" home || lw_fail "a class call that waited for the lock failed"
+lw_expect_eq "$(grep -c "^$TV home" /etc/lw-presence/classes)" 1 "a class call that waits for the lock writes its setting"
+wait
+unset LW_PRESENCE_CLASS_WAIT

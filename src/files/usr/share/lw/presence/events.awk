@@ -13,12 +13,14 @@
 # first (slot of the history's first sample), now (epoch), the limits K_ARRIVE, K_DEPART, K_NEW,
 # K_BOOT, K_BLOCK, K_FRESH (slots), K_NIGHT_FROM, K_NIGHT_TO, K_HOLD_TO (hours) and tz.
 #
-# An arrival is a run of samples with a guest device, after a sample without, that has lasted
+# An arrival is a run of samples with a guest device, after a sample without (within K_NEW), that has lasted
 # K_ARRIVE slots and whose guest devices, all of them, were not in the K_NEW slots before it (so the
 # flat was empty of guests and these phones are new). A departure is the end of such a run
-# followed by K_DEPART slots without a guest device; when the last phone left at night (from
-# K_NIGHT_FROM to K_NIGHT_TO o'clock) it waits for K_HOLD_TO o'clock and is dropped if a guest
-# device came back before. Neither is reported when its first sample lies in the first K_BOOT
+# followed by K_DEPART slots without a guest device. R85k: a slot with no sample (a pass that failed
+# or did not run) neither ends nor resets either wait; the waits are clock time over the samples
+# there are, and an event qualifies at the first sample after its wait with the condition still
+# true. When the last phone left at night (from K_NIGHT_FROM to K_NIGHT_TO o'clock) it waits for
+# K_HOLD_TO o'clock and is dropped if a guest device came back before. Neither is reported when its first sample lies in the first K_BOOT
 # blocks of the history, nor when it came to hold more than K_FRESH slots ago (an old condition
 # that nobody asked about: an alert switched on later, a restart).
 function guest(m) { return !(m in home) }
@@ -43,18 +45,24 @@ $1 == "L" { next }
     }
 }
 function present(i, m) { return index(sm[i], " " m " ") > 0 }
-# the guest run that begins at sample index rs ends at the index returned
+# the guest run that begins at sample index rs ends at the index returned; a missing slot between
+# two samples with a guest device does not end it (R85k)
 function runend(rs,   j) {
-    for (j = rs; j < n && sl[j + 1] == sl[j] + 1 && sg[j + 1] > 0; j++) ;
+    for (j = rs; j < n && sg[j + 1] > 0; j++) ;
     return j
 }
-function arrival(rs, re,   r0, i, j, k, d, nd, ok, list, cnt, best, bn, m, q) {
+function arrival(rs, re,   r0, i, j, k, d, nd, ok, list, cnt, best, bn, m, q, qe) {
     r0 = sl[rs]; q = r0 + K_ARRIVE
-    if (re - rs < K_ARRIVE || rs < 2 || sl[rs - 1] != r0 - 1 || r0 < first + K_BOOT * K_BLOCK) return
+    # R85k: a missing slot right before the run does not hide it; the sample without a guest before it
+    # must lie within the K_NEW slots that show the phones are new
+    if (sl[re] < q || rs < 2 || sl[rs - 1] < r0 - K_NEW || r0 < first + K_BOOT * K_BLOCK) return
     if (sl[n] - q > K_FRESH) return
     if (((first "-a-" r0) in have)) return
+    # R85f: the facts are those of the samples up to the one at which the arrival comes (after a gap it
+    # is later than the 15 min)
+    for (qe = rs; qe < re && sl[qe] < q; qe++) ;
     list = " "; nd = 0
-    for (i = rs; i <= rs + K_ARRIVE; i++) {
+    for (i = rs; i <= qe; i++) {
         k = split(sgl[i], d, " ")
         for (j = 1; j <= k; j++) if (index(list, " " d[j] " ") == 0) { list = list d[j] " "; nd++ }
     }
@@ -62,7 +70,7 @@ function arrival(rs, re,   r0, i, j, k, d, nd, ok, list, cnt, best, bn, m, q) {
     for (j = 1; j <= k; j++) {
         for (i = rs - 1; i >= 1 && sl[i] >= r0 - K_NEW; i--) if (present(i, d[j])) return
     }
-    for (i = rs; i <= rs + K_ARRIVE; i++) {
+    for (i = rs; i <= qe; i++) {
         k = split(sha[i], d, " ")
         for (j = 1; j <= k; j++) cnt[d[j]]++
     }
@@ -73,7 +81,7 @@ function arrival(rs, re,   r0, i, j, k, d, nd, ok, list, cnt, best, bn, m, q) {
 function night(t,   x) { x = lt(t); x -= fdiv(x, 86400) * 86400; return x >= K_NIGHT_FROM * 3600 || x < K_NIGHT_TO * 3600 }
 function departure(rs, re,   l, q, dn, x, held, i) {
     l = sl[re]
-    if (re - rs < K_ARRIVE || l < first + K_BOOT * K_BLOCK) return
+    if (sl[re] - sl[rs] < K_ARRIVE || l < first + K_BOOT * K_BLOCK) return
     if (((first "-e-" l) in have)) return
     held = night(l * 300)
     if (held) {
@@ -84,15 +92,15 @@ function departure(rs, re,   l, q, dn, x, held, i) {
         for (i = re + 1; i <= n && sl[i] <= q; i++) if (sg[i] > 0) return
     } else {
         q = l + K_DEPART
-        if (re + K_DEPART > n) return
-        for (i = re + 1; i <= re + K_DEPART; i++) if (sl[i] != l + i - re || sg[i] > 0) return
+        for (i = re + 1; i <= n && sl[i] < q; i++) if (sg[i] > 0) return
+        if (i > n || sg[i] > 0) return
     }
     if (sl[n] < q || sl[n] - q > K_FRESH) return
     printf "%s-e-%d\tempty\t%d\tpending\t%d\t%d\n", first, l, now, l * 300, held ? 1 : 0
 }
 END {
     for (i = 1; i <= n; i++) {
-        if (sg[i] == 0 || (i > 1 && sl[i - 1] == sl[i] - 1 && sg[i - 1] > 0)) continue
+        if (sg[i] == 0 || (i > 1 && sg[i - 1] > 0)) continue
         j = runend(i)
         if (alert_arrived == 1) arrival(i, j)
         if (alert_empty == 1) departure(i, j)

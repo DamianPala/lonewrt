@@ -14,9 +14,15 @@
 # the newer lines (RAM) ends in the state of one run over both streams, so it prints the same views.
 # -v part=head|rows splits the day view: the day's state and flat row (from the whole history), and the
 # rows of the devices (from the stream of that month alone, which starts with a snapshot).
-# R79b: an explicit setting (C line of the snapshot) wins at once, also for a device not in the table
+# R79b: an explicit setting (C line, the settings the cache was made with) wins, also for a device not
+# in the table. R83j: the device list (view classes) shows the settings stored now (D lines) and
+# what the table decided for a device on Auto
 function cl(m) {
     if (m in cset) return cset[m] == "home" ? "h" : "g"
+    return (m in cls) ? cls[m] : "g"
+}
+function dcl(m) {
+    if (m in dset) return dset[m] == "home" ? "h" : "g"
     return (m in cls) ? cls[m] : "g"
 }
 function nm(m) {
@@ -169,6 +175,7 @@ $1 == "K" { cls[$2] = $3; set[$2] = $4; kf[$2] = $5 + 0; kl[$2] = $6 + 0; kal[$2
 $1 == "N" { split($0, f, "\t"); dlink[f[2]] = f[3]; dfs[f[2]] = f[4] + 0; dls[f[2]] = f[5] + 0; dname[f[2]] = f[6]; ndev++; next }
 $1 == "O" { split($0, f, "\t"); oname[f[2]] = f[3]; next }
 $1 == "C" { cset[$2] = $3; next }
+$1 == "D" { dset[$2] = $3; next }
 $1 == "L" { kend = $2 + 0; next }
 $1 == "Z" { zload(); next }
 $1 == "P" || $1 == "A" {
@@ -376,7 +383,7 @@ function view_classes(   m, n, i, j, t, days, nowp) {
     for (m in pres) lp[m] = last
     for (m in dfs) {
         if ((m in cls) || (dls[m] <= kend && !(m in pres))) continue
-        kf[m] = dfs[m]; kl[m] = dls[m]; set[m] = (m in cset) ? substr(cset[m], 1, 1) : "a"; kal[m] = 0; kd[m] = 1; known[m] = 1
+        kf[m] = dfs[m]; kl[m] = dls[m]; kal[m] = 0; kd[m] = 1; known[m] = 1
     }
     for (m in cls) known[m] = 1
     delete order
@@ -394,7 +401,7 @@ function view_classes(   m, n, i, j, t, days, nowp) {
         m = order[i]
         nowp = ((m in pres) && last >= 0 && now - last * 300 <= K_STALE) ? 1 : 0
         printf "V\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", macfmt(m), nm(m), (m in dlink) ? dlink[m] : "wifi",
-            set[m] == "h" ? "home" : (set[m] == "g" ? "guest" : "auto"), cl(m) == "h" ? "home" : "guest",
+            (m in dset) ? dset[m] : "auto", dcl(m) == "h" ? "home" : "guest",
             kf[m] * 300, kl[m] * 300, nowp, kal[m], kd[m]
     }
 }
