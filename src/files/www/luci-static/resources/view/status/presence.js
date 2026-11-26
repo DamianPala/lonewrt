@@ -157,8 +157,8 @@ function nowCard(n) {
 	}
 	return E('div', { 'class': 'lwp-card', 'data-lw': 'card-now' }, [
 		E('span', { 'class': 'lwp-k' }, 'Now'),
-		E('span', { 'class': cls }, value),
-		E('span', { 'class': 'lwp-s' }, sub)
+		E('span', { 'class': cls }, [value]),
+		E('span', { 'class': 'lwp-s' }, [sub])
 	]);
 }
 
@@ -166,14 +166,14 @@ function nightCards(d) {
 	var cur = d.nights.current, name = monthName(cur.month);
 	return [
 		E('div', { 'class': 'lwp-card', 'data-lw': 'card-month' }, [
-			E('span', { 'class': 'lwp-k' }, name + ' so far'),
-			E('span', { 'class': 'lwp-v' }, plural(cur.nights, 'night')),
-			E('span', { 'class': 'lwp-s' }, (cur.nights === 1 ? 'night' : 'nights') + ' in ' + name + ', across ' + plural(cur.stays, 'stay'))
+			E('span', { 'class': 'lwp-k' }, [name + ' so far']),
+			E('span', { 'class': 'lwp-v' }, [plural(cur.nights, 'night')]),
+			E('span', { 'class': 'lwp-s' }, [(cur.nights === 1 ? 'night' : 'nights') + ' in ' + name + ', across ' + plural(cur.stays, 'stay')])
 		]),
 		E('div', { 'class': 'lwp-card', 'data-lw': 'card-year' }, [
 			E('span', { 'class': 'lwp-k' }, 'Last 12 months'),
-			E('span', { 'class': 'lwp-v' }, plural(d.nights.total, 'night')),
-			E('span', { 'class': 'lwp-s' }, d.nights.busiest ? 'busiest month: ' + monthName(d.nights.busiest) : 'no nights yet')
+			E('span', { 'class': 'lwp-v' }, [plural(d.nights.total, 'night')]),
+			E('span', { 'class': 'lwp-s' }, [d.nights.busiest ? 'busiest month: ' + monthName(d.nights.busiest) : 'no nights yet'])
 		])
 	];
 }
@@ -182,10 +182,10 @@ function nightCards(d) {
 function staysSection(d) {
 	var rows = d.stays.map(function(s) {
 		return E('tr', {}, [
-			E('td', { 'data-label': 'From' }, dmHm(s.start)),
-			E('td', { 'data-label': 'To' }, s.ongoing ? 'now' : dmHm(s.end)),
-			E('td', { 'data-label': 'Nights' }, s.ongoing ? s.nights + ' so far' : String(s.nights)),
-			E('td', { 'data-label': 'Phones most at once' }, String(s.phones))
+			E('td', { 'data-label': 'From' }, [dmHm(s.start)]),
+			E('td', { 'data-label': 'To' }, [s.ongoing ? 'now' : dmHm(s.end)]),
+			E('td', { 'data-label': 'Nights' }, [s.ongoing ? s.nights + ' so far' : String(s.nights)]),
+			E('td', { 'data-label': 'Phones most at once' }, [String(s.phones)])
 		]);
 	});
 	if (!rows.length)
@@ -221,8 +221,8 @@ function monthNode(m, today) {
 	var sum = !m.data ? 'No data' : m.nights > 0 ? plural(m.nights, 'night') : m.stays > 0 ? '0 nights' : 'No stays';
 	return E('div', { 'class': 'lwp-month' }, [
 		E('div', { 'class': 'lwp-head' }, [
-			E('span', { 'class': 'lwp-mname' }, MONTHS[mi] + ' ' + y),
-			E('span', { 'class': 'lwp-msum' }, sum)
+			E('span', { 'class': 'lwp-mname' }, [MONTHS[mi] + ' ' + y]),
+			E('span', { 'class': 'lwp-msum' }, [sum])
 		]),
 		E('div', { 'class': 'lwp-wd' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(function(c) { return E('span', {}, c); })),
 		E('div', { 'class': 'lwp-days' }, cells)
@@ -258,16 +258,16 @@ function levelCell(date, h, c) {
 function hoursSection(d) {
 	var h = d.hours, labels = [], cols, text, i;
 	for (i = 0; i < 24; i++)
-		labels.push(E('span', {}, i % 3 === 0 ? pad(i) : ''));
+		labels.push(E('span', {}, [i % 3 === 0 ? pad(i) : '']));
 	cols = h.days.map(function(day) {
-		var cells = [E('span', { 'class': 'lwp-dlab' }, String(num(day.date.slice(8))))];
+		var cells = [E('span', { 'class': 'lwp-dlab' }, [String(num(day.date.slice(8)))])];
 		for (i = 0; i < 24; i++)
 			cells.push(levelCell(day.date, i, day.levels.charAt(i)));
 		return E('div', { 'class': 'lwp-col' }, cells);
 	});
 	var parts = [
 		E('div', { 'class': 'lwp-head' }, [
-			E('h3', {}, h.days.length ? dm(h.first) + ' – ' + dm(h.last) + ', hour by hour' : 'Hour by hour'),
+			E('h3', {}, [h.days.length ? dm(h.first) + ' – ' + dm(h.last) + ', hour by hour' : 'Hour by hour']),
 			E('div', { 'class': 'lwp-legend' }, [
 				legendItem(LEVEL.e[0], 'empty', 'lwp-hr'),
 				E('span', {}, [E('span', {}, 'someone here: quiet')].concat(
@@ -280,7 +280,7 @@ function hoursSection(d) {
 	];
 	text = d.gaps.map(gapText);
 	if (text.length)
-		parts.push(E('p', { 'class': 'lwp-note', 'data-lw': 'nodata' }, 'No data: ' + text.join(', ') + '.'));
+		parts.push(E('p', { 'class': 'lwp-note', 'data-lw': 'nodata' }, ['No data: ' + text.join(', ') + '.']));
 	return E('section', { 'class': 'lwp-sec' }, parts);
 }
 
@@ -307,14 +307,14 @@ function deviceRow(ctx, dev) {
 		['home', 'Home'],
 		['guest', 'Guest']
 	].map(function(o) {
-		return E('option', { 'value': o[0], 'selected': dev.setting === o[0] ? '' : null }, o[1]);
+		return E('option', { 'value': o[0], 'selected': dev.setting === o[0] ? '' : null }, [o[1]]);
 	});
 	return E('div', { 'class': 'lwp-dev', 'data-mac': dev.mac }, [
 		E('div', {}, [
-			E('div', { 'class': 'lwp-name' }, dev.name),
-			E('div', { 'class': 'lwp-mac' }, dev.mac + ' · ' + (dev.link === 'cable' ? 'cable' : 'Wi-Fi'))
+			E('div', { 'class': 'lwp-name' }, [dev.name]),
+			E('div', { 'class': 'lwp-mac' }, [dev.mac + ' · ' + (dev.link === 'cable' ? 'cable' : 'Wi-Fi')])
 		]),
-		E('div', {}, seenText(dev)),
+		E('div', {}, [seenText(dev)]),
 		E('select', { 'data-lw': 'class', 'aria-label': 'Class of ' + dev.name, 'change': function(ev) { onClass(ctx, dev, ev.target); } }, opts)
 	]);
 }

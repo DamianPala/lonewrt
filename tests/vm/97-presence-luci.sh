@@ -96,11 +96,12 @@ check "the page shows the sections once the data are there" wait_for 'document.q
 check "an empty history: no stays, a month without data (R87b, R87c)" is 'document.querySelector("[data-lw=stays]").innerText.includes("No stays in the last 30 days.")'
 
 # --- a made-up history in the guest ----------------------------------------------------------------------
+# the TV carries a hostile name, as a guest's DHCP request could (R89): the page must show it as text
 # no real pass between the feed and the checks; 40 days of 5-minute samples ending now: a TV, a stay of
 # two phones that ended 20 days ago, a visit, a stay of two phones that goes on, no samples on one whole
 # day and for some hours of another
 must "cron stopped, the clock marker set" vm_sh '/etc/init.d/cron stop; mkdir -p /var/state; : >/var/state/dnsmasqsec'
-vm_sh 'mkdir -p /etc/lw-notify; { printf "00:11:22:00:00:01\tTV living room\n"; printf "a2:aa:aa:00:00:01\tiPhone 15\n"
+vm_sh 'mkdir -p /etc/lw-notify; { printf "00:11:22:00:00:01\t<img src=x onerror=window.lwpXss=1>TV living room\n"; printf "a2:aa:aa:00:00:01\tiPhone 15\n"
     printf "a6:bb:bb:00:00:02\tPixel 8\n"; printf "aa:cc:cc:00:00:03\tRedmi Note\n"; printf "a2:dd:dd:00:00:04\tiPhone 14\n"
     printf "a6:ee:ee:00:00:05\tXiaomi 13\n"; } >/etc/lw-notify/devnames'
 must "40 days of samples fed and written to flash" vm_sh '
@@ -171,6 +172,11 @@ check "the device list: name, MAC, link, seen, one select (R87f)" is '
 check "the TV is Auto (home), a phone Auto (guest)" is '
   (() => { const o = (n) => [...document.querySelectorAll(".lwp-dev[data-mac]")].find((x) => x.innerText.includes(n)).querySelector("select").selectedOptions[0].innerText;
     return o("TV living room") === "Auto (home)" && o("iPhone 15") === "Auto (guest)"; })()'
+check "R89: a device name with HTML is text, in the device list and in the Now card, and nothing ran" is '
+  (() => { const evil = "<img src=x onerror=window.lwpXss=1>TV living room";
+    const name = document.querySelector(".lwp-dev[data-mac=\"00:11:22:00:00:01\"] .lwp-name");
+    return window.lwpXss === undefined && document.querySelectorAll(".lwp img").length === 0 && !!name && name.textContent === evil &&
+      document.querySelector("[data-lw=card-now] .lwp-s").textContent.includes(evil); })()'
 check "no traffic column in the page (D236)" is '!/\b(GB|MB|KB)\b|bytes/i.test(document.querySelector(".lwp").innerText)'
 check "no horizontal scroll of the page at desktop width" is 'document.documentElement.scrollWidth <= window.innerWidth'
 
