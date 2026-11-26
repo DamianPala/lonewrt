@@ -1,0 +1,9 @@
+#!/bin/sh
+# Test stand-in for `brctl showmacs BRIDGE`: prints the table in $LW_TEST/pr/macs (the lines after the
+# header, "port mac local ageing"); @FAIL in that file makes it fail, a missing file is an empty table.
+T=${LW_TEST:-/lwtest}
+[ "$1" = showmacs ] || exit 1
+f=$T/pr/macs
+[ "$(head -n 1 "$f" 2>/dev/null)" != @FAIL ] || { echo "brctl: failed" >&2; exit 1; }
+echo "port no	mac addr		is local?	ageing timer"
+[ ! -f "$f" ] || cat "$f"

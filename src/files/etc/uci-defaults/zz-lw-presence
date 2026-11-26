@@ -1,0 +1,14 @@
+# First start of the presence recorder (SPEC R7, R83, R84): after zz-lw-config, which stores the
+# switch in lw_state.settings.presence. With presence on: the data directories with their modes, the
+# cron line of the sample, the init script enabled for the clean stop. With presence off or unset
+# nothing is created and no cron line is added; the init script is enabled either way, so a switch
+# turned on later from the bot or LuCI has its stop action.
+[ -x /etc/init.d/lw-presence ] && /etc/init.d/lw-presence enable
+
+if [ "$(uci -q get lw_state.settings.presence)" = 1 ]; then
+    mkdir -p /etc/lw-presence /tmp/lw-presence
+    chmod 700 /etc/lw-presence /tmp/lw-presence
+    /usr/sbin/lw-presence cron-sync
+fi
+
+exit 0

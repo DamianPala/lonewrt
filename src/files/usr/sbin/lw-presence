@@ -1,0 +1,947 @@
+#!/bin/sh
+# The presence recorder and its read interface (SPEC R78 to R86e, R87, R89; D222 to D273).
+# Every 5 min (cron, minute 1) `sample` notes which devices of the LAN are there and which of them
+# moved data, keeps the history in RAM and writes it to flash rarely; every other part (the Telegram
+# bot, the LuCI page) calls `query` and reads what it prints. busybox ash and awk, the awk programs
+# are in /usr/share/lw/presence/.
+#
+# Commands (environment variables LW_PRESENCE_* move every path and the clock for the tests):
+#   sample                 the cron pass: read the sources, record one sample, the alert events, the
+#                          6-hour write of the history (R78 to R78d, R83a); silent, exit 0
+#   flush [--hook]         RAM to flash now (R83a); with --hook the write the sysupgrade hook makes: it
+#                          ends before sysupgrade lists the kept files and deletes nothing
+#   start | stop           the init script's actions: start finishes an interrupted delete and makes
+#                          the directories (R83, R84c), stop is flush
+#   on | off               the presence switch (R84, R84c): sets lw_state.settings.presence, adds or
+#                          removes the cron line; off deletes the history, the RAM samples, the class
+#                          settings and the events
+#   cron-sync              the cron line follows the stored switch (the first start runs it)
+#   class MAC auto|home|guest   the class setting of a device (R79b); written to flash only on a change;
+#                          it makes the class table again (detached, see the cache below)
+#   events                 the alert events that wait to be sent, as the file holds them: one line per
+#                          event, tab separated, the key first (`<first slot>-a-<slot>` or `-e-<slot>`,
+#                          stable for one event), then
+#                            arrived  created_epoch pending|sent since_epoch phones active_home_device
+#                            empty    created_epoch pending|sent left_epoch held
+#                          phones the number of new phones; active_home_device `aa:bb:...` as in `query`
+#                          or `-`; held 1 when it waited for 09:00 after a night leaving. Events are
+#                          detected only while an alert switch is on and the image has Telegram keys
+#                          (R85); a pending one stays until it is sent (at most 50, the oldest go with
+#                          a syslog line), a sent one is dropped after 3 days
+#   event-sent KEY         marks an event as sent
+#   cable                  the devices the bridge sees on the cable port now, "<mac>" per line (R78a,
+#                          R44e); lower-case, with colons
+#   status                 presence=on|off and T <first sample> <newest sample> <valid samples> <devices>
+#   query VIEW [ARG...]    a view of the history, below
+#
+# `query` prints tab separated lines, the first field is the type of the line. Times are epochs in the
+# fields called epoch, else the router's local time (R39) as `YYYY-MM-DD HH:MM`. A MAC is lower-case with
+# colons. A class is `home` or `guest`; a setting `auto`, `home` or `guest`.
+#   classes [DAYS]         one V line per device seen in the last DAYS days (default 30, 0 = all), the
+#                          one seen last first:
+#                          V mac name link setting class first_epoch last_epoch now always seen_days
+#                          link wifi|cable, now 1 while in the newest sample, always 1 when present in
+#                          every valid sample of its counted days (R87f). name: R83d
+#   calendar [YYYY-MM [COUNT]]   the month (default: this one), or COUNT months from it (1 to 24, oldest
+#                          first), each: M month nights stays has_data prev next, then
+#                          D date state for each day; state stay|visit|nodata|empty|future (R82);
+#                          nights are the 03:00 instants of stays in the month, stays the stays that
+#                          overlap it, prev and next the nearest months with samples or -
+#   stays [DAYS|YYYY-MM]   the stays and short visits, newest first (all, or ended within DAYS days,
+#                          or overlapping that month): S kind start end nights phones start_epoch
+#                          end_epoch; kind stay|visit; end and end_epoch empty/0 while it goes on (R81)
+#   hours [DAYS]           W first_date last_date, then H date c0..c23 for each day (default 30 days),
+#                          the 24 characters being the hour levels of R80: n no data, e empty, q quiet,
+#                          1 2 3 4 for a quarter to the whole, - not yet
+#   day YYYY-MM-DD         Y date state stay_start stay_end kind phones_overnight, then R flat - levels 0
+#                          and R mac class levels active_samples name for each device present that day,
+#                          guests first, then the most active (R86d, R80a)
+#   now                    N state since_epoch since phones newest_epoch, then A mac name for each home
+#                          device active in the newest sample; state someone|empty|nodata (R87a)
+#   gaps [FROM [TO]]       G first_hour last_hour hours, YYYY-MM-DD HH, the hours without a sample between
+#                          the first and the newest sample, adjacent ones merged (R82a); FROM and TO
+#                          (dates) limit them
+#   nights                 M month nights stays has_data for the last 12 months, oldest first, then
+#                          B month nights for the busiest one (R87a)
+#   csv stays PATH | csv hours PATH   writes presence-stays.csv or presence-hours.csv (R86e) to PATH,
+#                          the newest lines that fit in 524 288 bytes, and prints
+#                          F stays|hours bytes first_date truncated (first_date of the first line kept)
+#   status                 T first_epoch newest_epoch valid_samples devices (as the command)
+#   multi VIEW[:ARG[:ARG2]]...   several views from one read: calendar, stays, hours, gaps, nights, now,
+#                          classes, status (not day, not csv). Each view is a block behind a line
+#                          `## VIEW ARG ARG2` (the words it was asked with, empty ones left out) and
+#                          prints what `query VIEW ARG ARG2` prints. The bot's /presence is one call,
+#                          for example `query multi calendar:2026-11 stays:2026-11 gaps:2026-11-01:2026-11-30`,
+#                          and so is the LuCI page: `query multi now calendar:2026-01:12 nights stays:30
+#                          hours:30 gaps classes:30`
+# A bad view or argument gives the usage line on stderr and exit 2; a read that cannot get the data
+# lock within 10 s says so and exits 1.
+#
+# The read is quick because of the cache in RAM ($PR_RUN/cache, root only, gone with `off`): the class
+# table (pass 1 over the flushed history) and the checkpoint of pass 2 at the end of it, made at the
+# 6-hour write, at a class-setting change and at the first pass after a start, from what is on flash
+# then, keyed by the month files' names and MD5, `first`, `classes`, the zone and the rule version. A
+# view joins them with the RAM lines that came after the write (at most 6 h), so a device that is not
+# in the table is a guest until the next table, unless it has an explicit setting, which wins at once
+# (R79b); the alert events use the same table and settings as their Home set.
+# A pass starts the build as a detached child at nice 19 with its own lock (cbuild.lock), so it never
+# delays the next sample; a read that finds no cache or another key makes it first. Internal commands:
+# `_cache` (make it now), `_direct VIEW [ARG [ARG2]]` (a view over the whole stream with the same
+# table and no checkpoint: the tests compare it with `query`), `_feed`, `_collect`.
+#
+# The history on flash is /etc/lw-presence/YYYYMM.gz, one gzip text file per local month. Its lines
+# are described at the top of /usr/share/lw/presence/record.awk: the changes of the present and of
+# the active devices, so a flat that does not change costs no line. Other files: devices (mac, link,
+# first and last slot, DHCP name), first (the slot of the first sample), classes (the settings of
+# R79b), events (the alert events and whether they were sent).
+# shellcheck disable=SC2034  # the constants are read through the awk -v lists below
+
+umask 077
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+
+# --- the limits: every guess in one place, each with its spec id (D273) --------------------------
+PR_FLOOR=65536          # R78b: bytes in one sample above which a device is active
+PR_HOME_PCT=90          # R79: percent of the valid samples of its counted days a home device is there
+PR_HOME_DAYS=30         # R79: seen days counted for that
+PR_BOOT_DAYS=3          # R79a, R85d: days of 24 h from the first sample that bootstrap and silence the alerts
+PR_BLOCK=288            # R79a: slots in 24 h
+PR_JOIN=144             # R81: slots, two guest periods under 12 h apart are one
+PR_SPLIT=36             # R81a: slots, a gap of 3 h without a 03:00 can be a change of guests
+PR_STALE=900            # R86c, R87a: seconds, a newest sample older than that is "no data since"
+PR_CSV_CAP=${LW_PRESENCE_CSV_CAP:-524288}   # R86e: bytes of one csv file (the variable is for the tests)
+PR_ARRIVE=3             # R85a: slots after the first one (15 min) that new phones must stay
+PR_DEPART=6             # R85b: slots (30 min) without a guest device
+PR_NEW=144              # R85a: slots (12 h) in which a phone must not have been there
+PR_FRESH=12             # R85c (assumption): slots after which an event that came to hold is not new any more
+PR_NIGHT_FROM=22        # R85b: o'clock, from when a departure waits
+PR_NIGHT_TO=6           # R85b: o'clock, until when
+PR_HOLD_TO=9            # R85b: o'clock the held departure is reported
+PR_KEEP_DAYS=365        # R83b
+PR_HIST_CAP=${LW_PRESENCE_HIST_CAP:-1048576}   # R83b: bytes on flash (the variable is for the tests)
+PR_FLUSH_EVERY=21600    # R83a: seconds between the writes to flash
+PR_EVENT_KEEP=259200    # seconds a sent event stays in the file (assumption: 3 days)
+PR_PENDING_MAX=50       # R85c, session decision: events that wait to be sent; over it the oldest are dropped
+PR_RAW_MAX=160          # samples kept in RAM for the alert rules (13 h)
+PR_RULES=2              # version of the class and view rules, part of the cache key
+PR_READ_WAIT=${LW_PRESENCE_READ_WAIT:-10}      # seconds a read waits for a history write (the data lock)
+PR_CACHE_WAIT=${LW_PRESENCE_CACHE_WAIT:-150}   # seconds a read waits for a cache that is being made
+PR_CACHE_FG=${LW_PRESENCE_CACHE_FG:-}          # not empty: a pass makes the cache itself (the tests)
+PR_STATE_DIR=${LW_PRESENCE_STATE_DIR:-}        # a uci directory that holds lw_state (the bench)
+PR_SRC_LIMIT=${LW_PRESENCE_SRC_LIMIT:-8}   # R78c: seconds one source may take
+PR_PASS_LIMIT=${LW_PRESENCE_PASS_LIMIT:-50}   # R78c: seconds the sources of a pass may take together (a pass ends within 60)
+
+PR_FLASH=${LW_PRESENCE_FLASH:-/etc/lw-presence}
+PR_RUN=${LW_PRESENCE_RUN:-/tmp/lw-presence}
+PR_LIB=${LW_PRESENCE_LIB:-/usr/share/lw/presence}
+PR_CRON=${LW_PRESENCE_CRON:-/etc/crontabs/root}
+PR_CRON_LINE='1-59/5 * * * * /usr/sbin/lw-presence sample'
+PR_OFFMARK=${LW_PRESENCE_OFFMARK:-/etc/lw-presence.deleting}
+PR_NTP=${LW_PRESENCE_NTP:-/var/state/dnsmasqsec}
+PR_LEASES=${LW_PRESENCE_LEASES:-/tmp/dhcp.leases}
+PR_NAMES=${LW_PRESENCE_NAMES:-/etc/lw-notify/devnames}
+PR_SYS=${LW_PRESENCE_SYS:-/sys/class/net}
+PR_NOW_FILE=${LW_PRESENCE_NOW_FILE:-}
+
+pr_now() {
+    if [ -n "$PR_NOW_FILE" ]; then head -n 1 "$PR_NOW_FILE"; else date +%s; fi
+}
+
+# the router's zone as the POSIX string of /etc/TZ (R39)
+pr_tz() {
+    if [ -n "${LW_PRESENCE_TZ:-}" ]; then
+        printf '%s\n' "$LW_PRESENCE_TZ"
+    else
+        { cat /etc/TZ 2>/dev/null || uci -q get system.@system[0].timezone; } | head -n 1
+    fi
+}
+
+# the slot of a sample taken at the epoch $1: cron runs at minute 1, 6, ..., so the slot is the 5-min
+# period that began one minute before
+pr_slot() { echo $((($1 - 60) / 300)); }
+
+pr_get() {
+    if [ -n "$PR_STATE_DIR" ]; then
+        uci -c "$PR_STATE_DIR" -q get "lw_state.settings.$1"
+    else
+        uci -q get "lw_state.settings.$1"
+    fi
+}
+pr_enabled() { [ "$(pr_get presence)" = 1 ]; }
+# R85: the alerts are sent only with Telegram keys, so no event is detected without them
+pr_tg_keys() { [ -n "$(uci -q get lonewrt.notify.token)" ] && [ -n "$(uci -q get lonewrt.notify.chat)" ]; }
+pr_clock_ok() { [ -f "$PR_NTP" ]; }
+
+# pr_awk PROGRAM [awk arguments]: lib.awk and PROGRAM.awk with the limits and the zone
+pr_awk() {
+    _pa=$1
+    shift
+    awk -f "$PR_LIB/lib.awk" -f "$PR_LIB/$_pa.awk" -v tz="$(pr_tz)" \
+        -v K_FREQ="$PR_HOME_PCT" -v K_DAYS="$PR_HOME_DAYS" -v K_BOOT="$PR_BOOT_DAYS" -v K_BLOCK="$PR_BLOCK" \
+        -v K_JOIN="$PR_JOIN" -v K_SPLIT="$PR_SPLIT" -v K_STALE="$PR_STALE" -v K_CSV="$PR_CSV_CAP" \
+        -v K_ARRIVE="$PR_ARRIVE" -v K_DEPART="$PR_DEPART" -v K_NEW="$PR_NEW" -v K_FRESH="$PR_FRESH" \
+        -v K_NIGHT_FROM="$PR_NIGHT_FROM" -v K_NIGHT_TO="$PR_NIGHT_TO" -v K_HOLD_TO="$PR_HOLD_TO" "$@"
+}
+
+# the local month (YYYYMM) of a slot or of an epoch
+pr_month_of_slot() { pr_month_of_epoch $(($1 * 300)); }
+pr_month_of_epoch() { awk -f "$PR_LIB/lib.awk" -e 'BEGIN { tz_init(tz); print ymk(ldn(t)) }' -v tz="$(pr_tz)" -v t="$1"; }
+
+# pr_mkdir DIR...: the directories with mode 0700 (R83), whatever mkdir -p did to the parents
+pr_mkdir() {
+    for _md in "$@"; do
+        mkdir -p "$_md" && chmod 700 "$_md" || return 1
+    done
+}
+
+pr_dirs() {
+    pr_mkdir "$PR_RUN" 2>/dev/null || :
+    if [ -d "$PR_FLASH" ]; then
+        chmod 700 "$PR_FLASH"
+        chmod 600 "$PR_FLASH"/* 2>/dev/null || :
+        rm -f "$PR_FLASH"/.tmp.* "$PR_FLASH"/*.tmp.* 2>/dev/null || :
+    fi
+}
+
+# --- the sources (R78a) ---------------------------------------------------------------------------
+# pr_stations: the stations of one `iwinfo assoclist` answer (stdin) as "W mac bytes connected_time";
+# fails when the answer cannot be read
+pr_stations() {
+    _ps=$(jsonfilter -e '@.results' 2>/dev/null) || return 1
+    printf '%s\n' "$_ps" | awk '{
+        n = split($0, part, "\"mac\"")
+        for (k = 2; k <= n; k++) {
+            c = part[k]
+            if (!match(c, /"[0-9A-Fa-f:]+"/)) continue
+            m = tolower(substr(c, RSTART + 1, RLENGTH - 2)); gsub(/:/, "", m)
+            ct = 0; b = 0
+            if (match(c, /"connected_time": *[0-9]+/)) { t = substr(c, RSTART, RLENGTH); sub(/.*: */, "", t); ct = t }
+            if (match(c, /"rx": *\{[^}]*"bytes": *[0-9]+/)) { t = substr(c, RSTART, RLENGTH); sub(/.*: */, "", t); b += t }
+            if (match(c, /"tx": *\{[^}]*"bytes": *[0-9]+/)) { t = substr(c, RSTART, RLENGTH); sub(/.*: */, "", t); b += t }
+            printf "W %s %.0f %.0f\n", m, b, ct
+        }}'
+}
+
+# pr_wifi: "W mac bytes ct" for every station of every access point; a missing or down interface
+# (ubus status 4) has none, anything else that is not an answer fails
+pr_wifi() {
+    _wl=$(timeout "$PR_SRC_LIMIT" ubus list 'hostapd.*' 2>/dev/null) || {
+        [ $? = 4 ] || return 1
+        _wl=
+    }
+    for _wo in $_wl; do
+        _wj=$(timeout "$PR_SRC_LIMIT" ubus call iwinfo assoclist "{\"device\":\"${_wo#hostapd.}\"}" 2>/dev/null) || {
+            [ $? = 4 ] && continue
+            return 1
+        }
+        printf '%s\n' "$_wj" | pr_stations || return 1
+    done
+}
+
+# pr_cable_macs: the MACs the LAN bridge learned on the port of `lan` in the last 300 s, that are not
+# its own, lower case with colons, one per line (R78a, R44e). The bot can run `lw-presence cable`.
+pr_cable_macs() {
+    _cb=$(uci -q get network.lan.device) || _cb=br-lan
+    _cb=${_cb:-br-lan}
+    _cp=$(cat "$PR_SYS/$_cb/brif/lan/port_no" 2>/dev/null) || return 0
+    _cp=$((_cp))
+    _cm=$(timeout "$PR_SRC_LIMIT" brctl showmacs "$_cb" 2>/dev/null) || return 1
+    printf '%s\n' "$_cm" | awk -v port="$_cp" '$2 ~ /^([0-9a-fA-F][0-9a-fA-F]:){5}[0-9a-fA-F][0-9a-fA-F]$/ &&
+        $1 + 0 == port && $3 == "no" && $4 + 0 < 300 { print tolower($2) }'
+}
+
+# pr_nlbw: "B mac bytes" of nlbwmon for the cable devices
+pr_nlbw() {
+    _nj=$(timeout "$PR_SRC_LIMIT" nlbw -c json -g mac 2>/dev/null) || return 1
+    _nc=$(printf '%s\n' "$_nj" | jsonfilter -e '@.columns[*]' 2>/dev/null | tr '\n' ' ')
+    [ -n "$_nc" ] || return 1
+    printf '%s\n' "$_nj" | jsonfilter -e '@.data[*]' 2>/dev/null | awk -v cols="$_nc" '
+        BEGIN {
+            n = split(cols, c, " ")
+            for (i = 1; i <= n; i++) { if (c[i] == "mac") m = i; if (c[i] == "rx_bytes") r = i; if (c[i] == "tx_bytes") t = i }
+        }
+        m && r && t { gsub(/[][" ]/, ""); split($0, f, ","); a = tolower(f[m]); gsub(/:/, "", a); printf "B %s %.0f\n", a, f[r] + f[t] }'
+}
+
+# pr_collect: all sources as W, C and B lines; fails when one does not answer
+pr_collect() {
+    pr_wifi || return 1
+    _cl=$(pr_cable_macs) || return 1
+    [ -z "$_cl" ] && return 0
+    for _cm in $_cl; do echo "C $(echo "$_cm" | tr -d :)"; done
+    pr_nlbw || return 1
+}
+
+# the syslog entry on a change between working and failing (R78c): ASCII, no MAC
+pr_note() {
+    _pv=$(cat "$PR_RUN/srcstate" 2>/dev/null)
+    [ "$_pv" != "$1" ] || return 0
+    echo "$1" >"$PR_RUN/srcstate"
+    case $1 in
+        ok) [ "$_pv" != fail ] || lw_log lw-presence "the sources answer again" ;;
+        *) lw_log lw-presence "a source does not answer, no sample is recorded" ;;
+    esac
+}
+
+# --- RAM to flash (R83, R83a, R83b, R83e) ---------------------------------------------------------
+# pr_flush_month MK CURRENT_MK LAST_SLOT: the month's file = its old lines without the trailer, the RAM
+# lines, a new trailer; the old file stays whole until the rename (R83e)
+pr_flush_month() {
+    _ff=$PR_FLASH/$1.gz
+    _rl=$PR_RUN/log.$1
+    if [ ! -s "$_rl" ]; then
+        [ "$1" = "$2" ] && [ -f "$_ff" ] || return 0
+        [ "$(zcat "$_ff" 2>/dev/null | tail -n 1)" != "T $3" ] || return 0
+    fi
+    _tmp=$PR_FLASH/.tmp.$$
+    {
+        if [ -f "$_ff" ]; then
+            # the old trailer goes only when the RAM lines go on with its run; before a snapshot
+            # (the first sample after a restart or a power cut) it is the end of the valid slots
+            zcat "$_ff" | awk -v nx="$(head -n 1 "$_rl" 2>/dev/null)" \
+                'NR > 1 { print p } { p = $0 } END { if (p !~ /^T / || nx ~ /^P [0-9]+ s/) print p }'
+        else
+            echo 'V 1'
+        fi
+        [ ! -s "$_rl" ] || cat "$_rl"
+        [ "$1" != "$2" ] || echo "T $3"
+    } | gzip -c >"$_tmp" || { rm -f "$_tmp"; return 1; }
+    mv -f "$_tmp" "$_ff" || return 1
+    rm -f "$_rl"
+}
+
+# pr_put SRC DEST: DEST becomes a copy of SRC when it differs
+pr_put() {
+    [ -f "$1" ] || return 0
+    cmp -s "$1" "$2" 2>/dev/null && return 0
+    cp "$1" "$2.tmp.$$" && mv -f "$2.tmp.$$" "$2"
+}
+
+# pr_replace NEW DEST: NEW takes the place of DEST (a rename) when it differs, else it is dropped
+pr_replace() {
+    if cmp -s "$1" "$2" 2>/dev/null; then rm -f "$1"; else mv -f "$1" "$2"; fi
+}
+
+# pr_prune: the 365 days and the 1 MB (R83b), the sent events older than 3 days (a pending one is kept
+# until it is sent, R85c), the devices that left the history
+pr_prune() {
+    _pn=$(pr_now)
+    _pc=$(pr_month_of_epoch $((_pn - PR_KEEP_DAYS * 86400)))
+    for _pf in "$PR_FLASH"/[0-9][0-9][0-9][0-9][0-9][0-9].gz; do
+        [ -f "$_pf" ] || continue
+        _pk=${_pf##*/}
+        _pk=${_pk%.gz}
+        [ "$_pk" -ge "$_pc" ] || rm -f "$_pf"
+    done
+    _pcur=$(pr_month_of_epoch "$_pn")
+    while :; do
+        _pt=0
+        for _pg in "$PR_FLASH"/*; do
+            [ -f "$_pg" ] || continue
+            _ps=$(wc -c <"$_pg")
+            _pt=$((_pt + _ps))
+        done
+        [ "$_pt" -gt "$PR_HIST_CAP" ] || break
+        _pf=
+        for _pg in "$PR_FLASH"/[0-9][0-9][0-9][0-9][0-9][0-9].gz; do
+            [ -f "$_pg" ] || continue
+            [ "${_pg##*/}" != "$_pcur.gz" ] || continue
+            _pf=$_pg
+            break
+        done
+        [ -n "$_pf" ] || break
+        rm -f "$_pf"
+    done
+    if [ -f "$PR_RUN/dev" ]; then
+        awk -F'\t' -v lim=$(((_pn - PR_KEEP_DAYS * 86400) / 300)) '$4 >= lim' "$PR_RUN/dev" >"$PR_RUN/dev.new" &&
+            mv -f "$PR_RUN/dev.new" "$PR_RUN/dev"
+    fi
+    if [ -f "$PR_FLASH/events" ]; then
+        awk -F'\t' -v lim=$((_pn - PR_EVENT_KEEP)) '$4 != "sent" || $3 >= lim' "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" &&
+            pr_replace "$PR_FLASH/events.tmp.$$" "$PR_FLASH/events"
+        rm -f "$PR_FLASH/events.tmp.$$"
+    fi
+}
+
+# pr_flush_locked [hook]: with the data lock held
+pr_flush_locked() {
+    _fl=$(sed -n 's/^slot //p' "$PR_RUN/st" 2>/dev/null)
+    [ -n "$_fl" ] || return 0
+    pr_mkdir "$PR_FLASH"
+    _fc=$(pr_month_of_slot "$_fl")
+    for _fg in "$PR_RUN"/log.*; do
+        [ -f "$_fg" ] || continue
+        pr_flush_month "${_fg##*/log.}" "$_fc" "$_fl" || return 1
+    done
+    pr_flush_month "$_fc" "$_fc" "$_fl" || return 1
+    [ "${1:-}" = hook ] || pr_prune
+    pr_put "$PR_RUN/dev" "$PR_FLASH/devices"
+    pr_put "$PR_RUN/first" "$PR_FLASH/first"
+    pr_now >"$PR_RUN/flushed.at"
+}
+
+pr_flush() {
+    [ -d "$PR_RUN" ] || return 0
+    pr_clock_ok || return 0
+    _fw=20
+    [ "${1:-}" != hook ] || _fw=15
+    (
+        timeout "$_fw" flock -x 8 || exit 0
+        pr_flush_locked "$1"
+    ) 8>"$PR_RUN/data.lock"
+}
+
+pr_flush_due() {
+    [ $(($(pr_now) - $(cat "$PR_RUN/flushed.at" 2>/dev/null || echo 0))) -ge "$PR_FLUSH_EVERY" ] || return 0
+    pr_flush
+}
+
+# --- the cache key and the snapshot a read works on (R83 read consistency) ------------------------
+# pr_key DIR: what the class table and the checkpoint are made from: the rule version, the zone, the
+# class limits, and the name, size and MD5 of every month file and of `first` and `classes` in DIR
+# (the flash directory or a copy of it). Content, not the mtime, because a listing shows only
+# minutes and a rewrite of the same size within one must still change the key.
+pr_key() {
+    echo "rules $PR_RULES tz $(pr_tz) $PR_HOME_PCT $PR_HOME_DAYS $PR_BOOT_DAYS $PR_BLOCK $PR_JOIN $PR_SPLIT"
+    _kd=$1
+    set --
+    for _kf in "$_kd"/[0-9][0-9][0-9][0-9][0-9][0-9].gz "$_kd"/first "$_kd"/classes; do
+        [ -f "$_kf" ] && set -- "$@" "$_kf"
+    done
+    [ $# -eq 0 ] || md5sum "$@" | awk '{ n = split($2, p, "/"); print p[n], $1 }'
+}
+
+# pr_snap_copy DIR MONTHS: copies of the inputs, with the data lock held by the caller. DIR/f gets the
+# flash files (the month files all, none or the one YYYYMM), DIR/r the RAM files; DIR/key the key of
+# the flash directory as it is under this lock
+pr_snap_copy() {
+    mkdir -p "$1/f" "$1/r"
+    case $2 in
+        all) cp "$PR_FLASH"/[0-9][0-9][0-9][0-9][0-9][0-9].gz "$1/f"/ 2>/dev/null || : ;;
+        none) ;;
+        *) cp "$PR_FLASH/$2.gz" "$1/f"/ 2>/dev/null || : ;;
+    esac
+    for _sf in devices first classes; do [ -f "$PR_FLASH/$_sf" ] && cp "$PR_FLASH/$_sf" "$1/f"/; done
+    for _sf in "$PR_RUN"/log.*; do [ -f "$_sf" ] && cp "$_sf" "$1/r"/; done
+    for _sf in st dev first; do [ -f "$PR_RUN/$_sf" ] && cp "$PR_RUN/$_sf" "$1/r"/; done
+    pr_key "$PR_FLASH" >"$1/key"
+    return 0
+}
+
+# pr_snap_meta DIR: the X, C, N and O lines
+pr_snap_meta() {
+    _sn=$(pr_now)
+    _sd=$1
+    echo "X now $_sn"
+    echo "X nowslot $(pr_slot "$_sn")"
+    _sfi=$(cat "$_sd/r/first" 2>/dev/null || cat "$_sd/f/first" 2>/dev/null || echo -1)
+    echo "X first $_sfi"
+    awk 'NF == 2 { print "C", $1, $2 }' "$_sd/f/classes" 2>/dev/null
+    if [ -f "$_sd/r/dev" ]; then _sdv=$_sd/r/dev; else _sdv=$_sd/f/devices; fi
+    awk '{ print "N\t" $0 }' "$_sdv" 2>/dev/null
+    awk -F'\t' 'length($1) == 17 && $2 != "" { m = tolower($1); gsub(/:/, "", m); print "O\t" m "\t" $2 }' "$PR_NAMES" 2>/dev/null
+    return 0
+}
+
+# pr_months DIR: the months (YYYYMM) that have a month file or a RAM log in DIR, once each, ascending
+pr_months() {
+    for _mf in "$1"/[0-9][0-9][0-9][0-9][0-9][0-9].gz "$1"/log.[0-9][0-9][0-9][0-9][0-9][0-9]; do
+        [ -f "$_mf" ] || continue
+        _mb=${_mf##*/}
+        _mb=${_mb#log.}
+        echo "${_mb%.gz}"
+    done | sort -u
+}
+
+# The history stream in time order is the month files (flash) and then the RAM logs, which hold what
+# came after the last write; the trailer of the newest sample ends it.
+# pr_stream_flash DIR: the month files of DIR/f
+pr_stream_flash() {
+    for _sk in "$1"/f/[0-9][0-9][0-9][0-9][0-9][0-9].gz; do
+        [ -f "$_sk" ] && zcat "$_sk"
+    done
+    return 0
+}
+
+# pr_stream_ram DIR: the RAM logs of DIR/r, then the trailer of the newest sample
+pr_stream_ram() {
+    for _sk in "$1"/r/log.[0-9][0-9][0-9][0-9][0-9][0-9]; do
+        [ -f "$_sk" ] && cat "$_sk"
+    done
+    sed -n 's/^slot /T /p' "$1/r/st" 2>/dev/null
+    return 0
+}
+
+# pr_stream_month DIR MK: one month alone, which starts with a snapshot: its file, its RAM log, and the
+# trailer when the newest sample is in it (the device rows of the day view)
+pr_stream_month() {
+    [ ! -f "$1/f/$2.gz" ] || zcat "$1/f/$2.gz"
+    [ ! -f "$1/r/log.$2" ] || cat "$1/r/log.$2"
+    _sl=$(sed -n 's/^slot //p' "$1/r/st" 2>/dev/null)
+    [ -z "$_sl" ] || [ "$(pr_month_of_slot "$_sl")" != "$2" ] || echo "T $_sl"
+    return 0
+}
+
+# --- the cache (R83 read speed, session decision) -------------------------------------------------
+# $PR_RUN/cache/ is made from the flushed history, as it is at that moment: key (pr_key), k (the class
+# table, pass 1), cp and cph (the checkpoint of pass 2 at the end of that history, see pass2.awk). A
+# read joins it with the RAM lines that came after the write, at most 6 h, so it costs a load of the
+# checkpoint and a short stream, not a pass over the year. The table is also the Home set of the alert
+# events: samples newer than it use it, a device that is not in it is a guest.
+# It is made at the write to flash (the pass starts it detached), at a class-setting change, at the
+# first pass after a start, and by a read that finds the key of the flash is not its own.
+pr_cache_fresh() {
+    [ -f "$PR_RUN/cache/key" ] && [ "$(pr_key "$PR_FLASH")" = "$(cat "$PR_RUN/cache/key")" ]
+}
+
+# pr_cache_make: with cbuild.lock held; the new directory replaces the old one under cswap.lock
+pr_cache_make() {
+    rm -rf "$PR_RUN"/cache.new.*
+    _cn=$PR_RUN/cache.new.$$
+    mkdir -m 700 "$_cn" "$_cn/in" || return 1
+    ( timeout "$PR_READ_WAIT" flock -s 8 || exit 1; pr_snap_copy "$_cn/in" all ) 8>"$PR_RUN/data.lock" || { rm -rf "$_cn"; return 1; }
+    pr_key "$_cn/in/f" >"$_cn/key"   # the key of what was copied: `classes` changes without the data lock
+    pr_snap_meta "$_cn/in" >"$_cn/in/meta"
+    pr_stream_flash "$_cn/in" >"$_cn/in/stream"
+    if ! { cat "$_cn/in/meta"; grep -v '^A ' "$_cn/in/stream"; } | pr_awk pass1 >"$_cn/k" ||
+        ! pr_awk pass2 -v view=checkpoint -v cpf="$_cn/cp" -v cphf="$_cn/cph" "$_cn/k" "$_cn/in/meta" "$_cn/in/stream"; then
+        lw_log lw-presence "the presence cache could not be made"
+        pr_key "$PR_FLASH" >"$PR_RUN/cache.failed"   # a pass does not try again for this history
+        rm -rf "$_cn"
+        return 1
+    fi
+    rm -f "$PR_RUN/cache.failed"
+    rm -rf "$_cn/in"
+    (
+        flock -x 6 || exit 1
+        rm -rf "$PR_RUN/cache.old"
+        [ ! -d "$PR_RUN/cache" ] || mv "$PR_RUN/cache" "$PR_RUN/cache.old"
+        mv "$_cn" "$PR_RUN/cache"
+    ) 6>"$PR_RUN/cswap.lock" || { rm -rf "$_cn"; return 1; }
+    rm -rf "$PR_RUN/cache.old"
+}
+
+# pr_cache_build [--nowait]: the cache for the flash as it is now, unless it is there; one builder at
+# a time (the others wait for it, or with --nowait leave)
+pr_cache_build() {
+    pr_cache_fresh && return 0
+    pr_mkdir "$PR_RUN" || return 1
+    (
+        if [ "${1:-}" = --nowait ]; then flock -n 7 || exit 0; else timeout "$PR_CACHE_WAIT" flock -x 7 || exit 1; fi
+        pr_cache_fresh && exit 0
+        pr_cache_make
+    ) 7>"$PR_RUN/cbuild.lock"
+}
+
+# pr_cache_kick: a pass or a class change makes the cache when its key is not the flash's (and a
+# build of this very history has not failed before). Never inside the pass's own time: a detached
+# child at the lowest priority, with no lock of the pass (fd 9) and no output; PR_CACHE_FG (the
+# tests) does it in the foreground
+pr_cache_kick() {
+    pr_enabled || return 0
+    _kk=$(pr_key "$PR_FLASH")
+    [ "$_kk" != "$(cat "$PR_RUN/cache/key" 2>/dev/null)" ] || return 0
+    [ "$_kk" != "$(cat "$PR_RUN/cache.failed" 2>/dev/null)" ] || return 0
+    if [ -n "$PR_CACHE_FG" ]; then
+        nice -n 19 "$0" _cache || :
+    else
+        nice -n 19 "$0" _cache --nowait </dev/null >/dev/null 2>&1 9>&- &
+    fi
+}
+
+# pr_cache_take DIR: copies the cache into DIR/c when it is the one of DIR/key
+pr_cache_take() {
+    (
+        flock -s 6 || exit 1
+        cmp -s "$1/key" "$PR_RUN/cache/key" || exit 1
+        cp -R "$PR_RUN/cache" "$1/c"
+    ) 6>"$PR_RUN/cswap.lock" 2>/dev/null
+}
+
+# --- the read interface ---------------------------------------------------------------------------
+# pr_needs_hours VIEW: the view reads the per-hour numbers of the checkpoint (cph)
+pr_needs_hours() {
+    case $1 in
+        classes | now | status | stays | csvstays) return 1 ;;
+    esac
+    return 0
+}
+
+# pr_read: one read. The caller sets _rview _rarg _rarg2 (one view) or _rlist (`view:arg:arg2 ...`, each
+# view behind a `## view arg arg2` line), and _rdirect (not empty: the whole stream in one run, with
+# no checkpoint; the tests compare it with the cache). The steps: a snapshot of the RAM files under
+# the data lock with the key of the flash, the cache of that key (made first when it is not there),
+# then pass 2 over the checkpoint and the RAM stream.
+pr_read() {
+    pr_mkdir "$PR_RUN" || return 1
+    _vd=$PR_RUN/snap.$$
+    rm -rf "$_vd"
+    mkdir -m 700 "$_vd" || return 1
+    trap 'rm -rf "$_vd"' EXIT
+    _rm=none
+    [ "$_rview" != day ] || _rm=$(echo "$_rarg" | cut -c1-4,6-7)
+    [ -z "$_rdirect" ] || _rm=all
+    _rt=0
+    while :; do
+        rm -rf "$_vd/f" "$_vd/r" "$_vd/c"
+        ( timeout "$PR_READ_WAIT" flock -s 8 || exit 1; pr_snap_copy "$_vd" "$_rm" ) 8>"$PR_RUN/data.lock" ||
+            { echo "lw-presence: the data are busy" >&2; return 1; }
+        pr_cache_take "$_vd" && break
+        _rt=$((_rt + 1))
+        [ "$_rt" -le 3 ] || { echo "lw-presence: the history changes faster than its cache is made" >&2; return 1; }
+        nice -n 19 "$0" _cache || { echo "lw-presence: the cache could not be made" >&2; return 1; }
+    done
+    pr_snap_meta "$_vd" >"$_vd/meta"
+    if [ -n "$_rlist" ]; then set -- -v views="$_rlist"; else set -- -v view="$_rview" -v arg="$_rarg" -v arg2="$_rarg2"; fi
+    _rcph=/dev/null
+    if [ -n "$_rlist" ]; then
+        for _rs in $_rlist; do ! pr_needs_hours "${_rs%%:*}" || _rcph=$_vd/c/cph; done
+    else
+        ! pr_needs_hours "$_rview" || _rcph=$_vd/c/cph
+    fi
+    if [ -n "$_rdirect" ]; then
+        { pr_stream_flash "$_vd"; pr_stream_ram "$_vd"; } >"$_vd/stream"
+        pr_awk pass2 "$@" "$_vd/c/k" "$_vd/meta" "$_vd/stream"
+        return
+    fi
+    pr_stream_ram "$_vd" >"$_vd/stream"
+    if [ "$_rview" = day ]; then
+        pr_awk pass2 "$@" -v part=head "$_vd/c/k" "$_vd/meta" "$_vd/c/cp" "$_rcph" "$_vd/stream" || return 1
+        pr_stream_month "$_vd" "$_rm" >"$_vd/month"
+        pr_awk pass2 "$@" -v part=rows "$_vd/c/k" "$_vd/meta" "$_vd/month"
+    else
+        pr_awk pass2 "$@" "$_vd/c/k" "$_vd/meta" "$_vd/c/cp" "$_rcph" "$_vd/stream"
+    fi
+}
+
+# pr_view VIEW ARG ARG2: one read of one view
+pr_view() {
+    _rlist=
+    _rview=$1
+    _rarg=$2
+    _rarg2=$3
+    pr_read
+}
+
+# the arguments of the views: a number, a month, a day
+pr_num() {
+    case $1 in '' | *[!0-9]*) return 1 ;; esac
+}
+pr_ym() {
+    case $1 in [0-9][0-9][0-9][0-9]-0[1-9] | [0-9][0-9][0-9][0-9]-1[0-2]) return 0 ;; esac
+    return 1
+}
+pr_ymd() {
+    case $1 in ????-??-??) ;; *) return 1 ;; esac
+    pr_ym "${1%-??}" || return 1
+    case ${1##*-} in 0[1-9] | [12][0-9] | 3[01]) return 0 ;; esac
+    return 1
+}
+
+# pr_check VIEW [ARG [ARG2 [MORE]]]: 0 when the arguments fit the view, else the usage line and 2
+pr_check() {
+    _cv=$1
+    _ca=${2:-}
+    _cb=${3:-}
+    [ -z "${4:-}" ] || _cb="$_cb $4"    # a third argument is never right
+    case $_cv in
+        classes)
+            _cu='classes [DAYS]'
+            { [ -z "$_ca" ] || pr_num "$_ca"; } && [ -z "$_cb" ] && return 0
+            ;;
+        calendar)
+            _cu='calendar [YYYY-MM [COUNT]]  (COUNT 1 to 24)'
+            { [ -z "$_ca" ] || pr_ym "$_ca"; } &&
+                { [ -z "$_cb" ] || { [ -n "$_ca" ] && pr_num "$_cb" && [ "$_cb" -ge 1 ] && [ "$_cb" -le 24 ]; }; } && return 0
+            ;;
+        stays)
+            _cu='stays [DAYS|YYYY-MM]'
+            [ -z "$_cb" ] && { [ -z "$_ca" ] || pr_num "$_ca" || pr_ym "$_ca"; } && return 0
+            ;;
+        hours)
+            _cu='hours [DAYS]  (DAYS 1 to 366)'
+            [ -z "$_cb" ] && { [ -z "$_ca" ] || { pr_num "$_ca" && [ "$_ca" -ge 1 ] && [ "$_ca" -le 366 ]; }; } && return 0
+            ;;
+        gaps)
+            _cu='gaps [YYYY-MM-DD [YYYY-MM-DD]]'
+            { [ -z "$_ca" ] || pr_ymd "$_ca"; } && { [ -z "$_cb" ] || { [ -n "$_ca" ] && pr_ymd "$_cb"; }; } && return 0
+            ;;
+        day)
+            _cu='day YYYY-MM-DD'
+            [ -z "$_cb" ] && pr_ymd "$_ca" && return 0
+            ;;
+        now | nights | status)
+            _cu=$_cv
+            [ -z "$_ca$_cb" ] && return 0
+            ;;
+        *)
+            echo "lw-presence: unknown view '$_cv'" >&2
+            return 2
+            ;;
+    esac
+    echo "usage: lw-presence query $_cu" >&2
+    return 2
+}
+
+# pr_multi SPEC...: `query multi`, several views from one read
+pr_multi() {
+    _ml=
+    for _ms in "$@"; do
+        IFS=: read -r _mv _ma _mb <<EOF
+$_ms
+EOF
+        case $_mv in
+            day | csv*) echo "usage: lw-presence query multi VIEW[:ARG[:ARG2]]...  (views classes calendar stays hours gaps now nights status)" >&2; return 2 ;;
+        esac
+        pr_check "$_mv" "$_ma" "$_mb" || return 2
+        _ml="$_ml $_mv:$_ma:$_mb"
+    done
+    [ -n "$_ml" ] || { echo "usage: lw-presence query multi VIEW[:ARG[:ARG2]]..." >&2; return 2; }
+    _rlist=${_ml# }
+    _rview=multi
+    _rarg=
+    _rarg2=
+    pr_read
+}
+
+pr_query() {
+    _qv=${1:-}
+    [ $# -eq 0 ] || shift
+    case $_qv in
+        multi) pr_multi "$@" ;;
+        csv)
+            case ${1:-}:${2:-} in
+                stays:?*) pr_view csvstays "$2" "" ;;
+                hours:?*) pr_view csvhours "$2" "" ;;
+                *) echo "usage: lw-presence query csv stays|hours PATH" >&2; return 2 ;;
+            esac
+            ;;
+        *)
+            pr_check "$_qv" "$@" || return 2
+            pr_view "$_qv" "${1:-}" "${2:-}"
+            ;;
+    esac
+}
+
+pr_status() {
+    if pr_enabled; then echo presence=on; else echo presence=off; fi
+    pr_view status "" ""
+}
+
+# --- first sample after a boot, the sample, the feed ----------------------------------------------
+# with the data lock held, once per boot: the devices and the first slot from flash, the raw samples
+# of the last hours rebuilt from the history (the alert rules look 12 h back)
+pr_boot_once() {
+    [ ! -e "$PR_RUN/booted" ] || return 0
+    [ -f "$PR_RUN/dev" ] || { [ ! -f "$PR_FLASH/devices" ] || cp "$PR_FLASH/devices" "$PR_RUN/dev"; }
+    [ -f "$PR_RUN/first" ] || { [ ! -f "$PR_FLASH/first" ] || cp "$PR_FLASH/first" "$PR_RUN/first"; }
+    _bm=$(pr_months "$PR_FLASH" | tail -n 2)
+    if [ ! -f "$PR_RUN/raw" ] && [ -n "$_bm" ]; then
+        _bd=$PR_RUN/boot.$$
+        mkdir -m 700 "$_bd" "$_bd/f"
+        for _bk in $_bm; do cp "$PR_FLASH/$_bk.gz" "$_bd/f"/; done
+        { pr_snap_meta "$_bd"; pr_stream_flash "$_bd"; } >"$_bd/all"
+        pr_awk pass2 -v view=rawtail -v arg=$(($(pr_slot "$(pr_now)") - PR_RAW_MAX)) "$_bd/all" >"$PR_RUN/raw" || :
+        rm -rf "$_bd"
+    fi
+    pr_now >"$PR_RUN/flushed.at"
+    : >"$PR_RUN/booted"
+}
+
+# pr_apply LINES: records the finished samples in LINES (with the data lock held)
+pr_apply() {
+    pr_boot_once
+    pr_awk record -v run="$PR_RUN" -v leases="$PR_LEASES" -v rawmax="$PR_RAW_MAX" "$1" || return 1
+    for _af in st dev raw; do [ ! -f "$PR_RUN/$_af.new" ] || mv -f "$PR_RUN/$_af.new" "$PR_RUN/$_af"; done
+}
+
+# pr_events_cap: at most PR_PENDING_MAX events wait to be sent (R85c); the oldest go, one syslog line
+pr_events_cap() {
+    _ec=$(awk -F'\t' '$4 == "pending" { n++ } END { print n + 0 }' "$PR_FLASH/events")
+    [ "$_ec" -gt "$PR_PENDING_MAX" ] || return 0
+    awk -F'\t' -v drop=$((_ec - PR_PENDING_MAX)) '$4 == "pending" && ++d <= drop { next } { print }' \
+        "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" && pr_replace "$PR_FLASH/events.tmp.$$" "$PR_FLASH/events"
+    rm -f "$PR_FLASH/events.tmp.$$"
+    lw_log lw-presence "more than $PR_PENDING_MAX presence alerts waiting, the oldest were dropped"
+}
+
+# pr_events_run: the alert events of this moment (R85); only while a switch is on and the image has
+# Telegram keys. The Home set is the class table of the cache (pr_cache_kick makes it); with no table
+# yet there is no event
+pr_events_run() {
+    _ea=$(pr_get alert_arrived)
+    _ee=$(pr_get alert_empty)
+    [ "$_ea" = 1 ] || [ "$_ee" = 1 ] || return 0
+    pr_tg_keys || return 0
+    [ -s "$PR_RUN/raw" ] && [ -f "$PR_RUN/first" ] && [ -f "$PR_RUN/cache/k" ] || return 0
+    # R78c, R83a: no chmod of the flash directory every pass (it rewrites the inode on flash)
+    [ -d "$PR_FLASH" ] || pr_mkdir "$PR_FLASH"
+    _ecf=$PR_FLASH/classes
+    [ -f "$_ecf" ] || _ecf=/dev/null
+    _en=$(pr_awk events -v evfile="$PR_FLASH/events" -v alert_arrived="${_ea:-0}" -v alert_empty="${_ee:-0}" \
+        -v first="$(cat "$PR_RUN/first")" -v now="$(pr_now)" "$PR_RUN/cache/k" "$_ecf" "$PR_RUN/raw") || return 0
+    [ -z "$_en" ] || { printf '%s\n' "$_en" >>"$PR_FLASH/events"; pr_events_cap; }
+}
+
+pr_sample() {
+    pr_enabled || return 0
+    # R78c, R83a: a pass touches RAM only; the modes on flash are set at start and on
+    pr_mkdir "$PR_RUN" 2>/dev/null || :
+    exec 9>"$PR_RUN/pass.lock"
+    flock -n 9 || return 0
+    pr_clock_ok || return 0
+    _ss=$(pr_slot "$(pr_now)")
+    _src=$PR_RUN/src.$$
+    _line=$PR_RUN/line.$$
+    trap 'rm -f "$_src" "$_line"' EXIT
+    if ! timeout "$PR_PASS_LIMIT" "$0" _collect >"$_src"; then
+        pr_note fail
+        return 0
+    fi
+    pr_note ok
+    pr_awk sample -v slot="$_ss" -v cnt="$PR_RUN/cnt" -v floor="$PR_FLOOR" "$_src" >"$_line" || return 0
+    (
+        timeout 20 flock -x 8 || exit 1
+        pr_apply "$_line" && mv -f "$PR_RUN/cnt.new" "$PR_RUN/cnt"
+    ) 8>"$PR_RUN/data.lock" || return 0
+    pr_flush_due
+    pr_cache_kick
+    pr_events_run
+}
+
+# _feed: finished samples from stdin, `<slot> <mac>:<p|a>[:<w|c>] ...`; the way the tests and the bench
+# put a made-up history in. With an alert switch on, the alert rules see every sample, and the cache
+# is made in the foreground when the write to flash changed the history.
+pr_feed() {
+    pr_dirs
+    _fa=$(pr_get alert_arrived)
+    _fe=$(pr_get alert_empty)
+    if [ "$_fa" = 1 ] || [ "$_fe" = 1 ]; then
+        PR_NOW_FILE=$PR_RUN/feed.now
+        LW_PRESENCE_NOW_FILE=$PR_NOW_FILE
+        export LW_PRESENCE_NOW_FILE
+        PR_CACHE_FG=1
+        while read -r _fline; do
+            echo $((${_fline%% *} * 300 + 60)) >"$PR_NOW_FILE"
+            printf '%s\n' "$_fline" >"$PR_RUN/feed.$$"
+            ( timeout 20 flock -x 8 || exit 1; pr_apply "$PR_RUN/feed.$$" ) 8>"$PR_RUN/data.lock" || break
+            pr_flush_due
+            pr_cache_kick
+            pr_events_run
+        done
+        rm -f "$PR_RUN/feed.$$" "$PR_RUN/feed.now"
+    else
+        ( timeout 20 flock -x 8 || exit 1; pr_apply - ) 8>"$PR_RUN/data.lock"
+    fi
+}
+
+# --- the switch, the classes, the events ----------------------------------------------------------
+pr_cron_sync() {
+    [ -f "$PR_CRON" ] || : >"$PR_CRON"
+    _cn=$PR_CRON.new.$$
+    { sed '/lw-presence sample/d' "$PR_CRON"; ! pr_enabled || echo "$PR_CRON_LINE"; } >"$_cn"
+    if cmp -s "$_cn" "$PR_CRON"; then rm -f "$_cn"; else mv -f "$_cn" "$PR_CRON"; fi
+}
+
+# the data of presence: RAM, flash, the class settings and the events
+pr_wipe() {
+    pr_mkdir "$PR_RUN"
+    (
+        timeout 20 flock -x 8 || exit 1
+        flock -x 6 || exit 1    # a builder swaps its cache in under this lock: none comes after the delete
+        for _wf in "$PR_RUN"/*; do
+            case ${_wf##*/} in *.lock) ;; *) rm -rf "$_wf" ;; esac
+        done
+        rm -rf "$PR_FLASH"
+    ) 8>"$PR_RUN/data.lock" 6>"$PR_RUN/cswap.lock"
+}
+
+# an interrupted delete (R84c): the mark is there, so the switch goes off and the data go
+pr_finish_off() {
+    [ -e "$PR_OFFMARK" ] || return 0
+    pr_set_presence 0
+    pr_cron_sync
+    pr_wipe && rm -f "$PR_OFFMARK"
+}
+
+pr_set_presence() {
+    [ -f /etc/config/lw_state ] || : >/etc/config/lw_state
+    uci -q get lw_state.settings >/dev/null || uci set lw_state.settings=settings
+    uci set "lw_state.settings.presence=$1"
+    uci commit lw_state
+}
+
+pr_on() {
+    pr_finish_off
+    pr_set_presence 1
+    pr_mkdir "$PR_FLASH"
+    pr_dirs
+    pr_cron_sync
+}
+
+pr_off() {
+    : >"$PR_OFFMARK"
+    pr_set_presence 0
+    pr_cron_sync
+    pr_wipe && rm -f "$PR_OFFMARK"
+}
+
+pr_start() {
+    pr_finish_off
+    pr_dirs
+    pr_cron_sync
+}
+
+pr_class() {
+    _cm=$(printf '%s' "${1:-}" | tr -d : | tr 'A-F' 'a-f')
+    case $_cm in *[!0-9a-f]* | '') _cm= ;; esac
+    [ "${#_cm}" = 12 ] || { echo "usage: lw-presence class MAC auto|home|guest" >&2; return 2; }
+    case ${2:-} in auto | home | guest) ;; *) echo "usage: lw-presence class MAC auto|home|guest" >&2; return 2 ;; esac
+    _cf=$PR_FLASH/classes
+    # R79b: the setting it already has writes nothing (a rewrite would also reorder the lines)
+    [ "$(awk -v m="$_cm" '$1 == m { print $2 }' "$_cf" 2>/dev/null)" != "${2#auto}" ] || return 0
+    pr_mkdir "$PR_FLASH"
+    {
+        grep -v "^$_cm " "$_cf" 2>/dev/null || :
+        [ "$2" = auto ] || echo "$_cm $2"
+    } >"$_cf.tmp.$$"
+    if cmp -s "$_cf.tmp.$$" "$_cf" 2>/dev/null || { [ ! -s "$_cf.tmp.$$" ] && [ ! -f "$_cf" ]; }; then
+        rm -f "$_cf.tmp.$$"
+    elif [ -s "$_cf.tmp.$$" ]; then
+        mv -f "$_cf.tmp.$$" "$_cf"
+    else
+        rm -f "$_cf.tmp.$$" "$_cf"
+    fi
+    pr_cache_kick
+}
+
+pr_event_sent() {
+    [ -f "$PR_FLASH/events" ] || return 0
+    awk -F'\t' -v OFS='\t' -v k="$1" '$1 == k { $4 = "sent" } { print }' "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" &&
+        pr_replace "$PR_FLASH/events.tmp.$$" "$PR_FLASH/events"
+    rm -f "$PR_FLASH/events.tmp.$$"
+}
+
+case ${1:-} in
+    sample) pr_sample ;;
+    flush) pr_flush "${2#--}" ;;
+    start) pr_start ;;
+    stop) pr_flush ;;
+    on) pr_on ;;
+    off) pr_off ;;
+    cron-sync) pr_cron_sync ;;
+    class) shift; pr_class "$@" ;;
+    events) awk -F'\t' '$4 == "pending"' "$PR_FLASH/events" 2>/dev/null || : ;;
+    event-sent) pr_event_sent "${2:-}" ;;
+    cable) pr_cable_macs ;;
+    status) pr_status ;;
+    query) shift; pr_query "$@" ;;
+    _feed) pr_feed ;;
+    _collect) pr_collect ;;
+    _cache) pr_cache_build "${2:-}" ;;
+    _direct) _rlist=; _rdirect=1; _rview=${2:-}; _rarg=${3:-}; _rarg2=${4:-}; pr_read ;;
+    *)
+        echo "usage: lw-presence sample|flush [--hook]|start|stop|on|off|cron-sync|class|events|event-sent|cable|status|query" >&2
+        exit 2
+        ;;
+esac

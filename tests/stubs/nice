@@ -1,0 +1,8 @@
+#!/bin/sh
+# Test stand-in for `nice -n N COMMAND...`: runs the command; when $LW_TEST/pr/nice-delay holds a number
+# of seconds it sleeps that long first (the test of the detached cache build).
+T=${LW_TEST:-/lwtest}
+[ "$1" != -n ] || shift 2
+d=$(cat "$T/pr/nice-delay" 2>/dev/null) || d=
+[ -z "$d" ] || sleep "$d"
+exec "$@"

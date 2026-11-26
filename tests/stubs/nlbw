@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test stand-in for `nlbw -c json -g mac`: prints $LW_TEST/pr/nlbw.json; @FAIL there makes it fail,
+# a missing file is an empty table.
+T=${LW_TEST:-/lwtest}
+f=$T/pr/nlbw.json
+[ "$(head -n 1 "$f" 2>/dev/null)" != @FAIL ] || exit 1
+if [ -f "$f" ]; then cat "$f"; else echo '{"columns":["mac","conns","rx_bytes","rx_pkts","tx_bytes","tx_pkts"],"data":[]}'; fi
