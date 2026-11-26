@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# R51: the request format of the QR photo, proved against a server on 127.0.0.1. The image's own
-# nt_photo (src/files/usr/lib/lw/notify.sh) runs in the OpenWrt x86 rootfs under bwrap, WITHOUT a
-# network namespace of its own, and sends sendPhoto with the rootfs's real uclient-fetch to a python3
-# stdlib server (photo-server.py) that parses the multipart body and checks the headers (one
-# Content-Type), the CRLF framing, the fields chat_id, parse_mode, caption and photo, and the photo
-# bytes (all 256 byte values, CR LF, boundary look-alikes, 150 kB) for image/png and image/jpeg.
+# R51, R86e, R86f: the request format of the QR photo, of the pictures of the presence views (with
+# the buttons as a reply_markup field) and of the CSV documents, proved against a server on 127.0.0.1.
+# The image's own nt_photo and nt_document (src/files/usr/lib/lw/notify.sh) run in the OpenWrt x86
+# rootfs under bwrap, WITHOUT a network namespace of its own, and send sendPhoto and sendDocument with
+# the rootfs's real uclient-fetch to a python3 stdlib server (photo-server.py) that parses the
+# multipart body and checks the headers (one Content-Type), the CRLF framing, the fields (chat_id,
+# parse_mode, caption, reply_markup and the file) and the file bytes (all 256 byte values, CR LF,
+# boundary look-alikes, 150 kB) for image/png, image/jpeg and text/csv.
 # Prints SKIP and exits 0 when it cannot run here: no python3, bwrap or rootfs, or no port to bind.
 # Usage: tests/hostnet/photo-upload.sh   (LW_WORK as for the rootfs tests)
 set -euo pipefail
@@ -55,16 +57,30 @@ caps = [
     "Password: <code>Zażółć-hasło</code>\n\nScan the code with the phone camera to join.",
     "plain: \\n \\r\\n -- --boundary \"q\" 'q' ; = & % + é",
 ]
-cases = [(png, "image/png", "wifi.png", caps[0], "-1001234567890"),
-         (jpeg, "image/jpeg", "wifi.jpg", caps[1], "555000111"),
-         (png[:100], "image/png", "wifi.png", caps[2], "-1001234567890")]
-for i, (data, ctype, name, cap, chat) in enumerate(cases, 1):
+markup = ('{"inline_keyboard":[[{"text":"\u2039 October","callback_data":"pr:m:2026-10"},'
+          '{"text":"Hours","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}]]}')
+csv = "start,end,nights,phones\n2026-11-02 20:00,2026-11-03 09:55,1,1\n".encode() + allbytes[32:127] + b"\n"
+presence_cap = "\U0001F3E0 8 nights in November, across 8 stays\n<pre>23 Nov \u2013 now  2 nights  1 phone</pre>"
+# (api method, field, data, content type, file name, caption or None, reply_markup or None, chat)
+cases = [("sendPhoto", "photo", png, "image/png", "wifi.png", caps[0], None, "-1001234567890"),
+         ("sendPhoto", "photo", jpeg, "image/jpeg", "wifi.jpg", caps[1], None, "555000111"),
+         ("sendPhoto", "photo", png[:100], "image/png", "wifi.png", caps[2], None, "-1001234567890"),
+         ("sendPhoto", "photo", jpeg, "image/jpeg", "presence.jpg", presence_cap, markup, "-1001234567890"),
+         ("sendDocument", "document", csv, "text/csv", "presence-stays.csv", None, None, "-1001234567890"),
+         ("sendDocument", "document", csv * 40, "text/csv", "presence-hours.csv",
+          "\U0001F3E0 All stays and every hour, as CSV.", None, "-1001234567890")]
+for i, (api, field, data, ctype, name, cap, rm, chat) in enumerate(cases, 1):
     d = root / str(i)
     d.mkdir()
-    (d / "photo").write_bytes(data)
-    (d / "photo.type").write_text(ctype)
-    (d / "photo.name").write_text(name)
-    (d / "caption").write_bytes(cap.encode("utf-8"))
+    (d / "method").write_text(api)
+    (d / "field").write_text(field)
+    (d / "file").write_bytes(data)
+    (d / "file.type").write_text(ctype)
+    (d / "file.name").write_text(name)
+    if cap is not None:
+        (d / "caption").write_bytes(cap.encode("utf-8"))
+    if rm is not None:
+        (d / "reply_markup").write_bytes(rm.encode("utf-8"))
     (d / "chat_id").write_bytes(chat.encode())
 PY
 count=$(find "$tmp/expect" -mindepth 1 -maxdepth 1 -type d | wc -l)
@@ -106,7 +122,7 @@ check() {
     }
 }
 check "$(grep -c '^rc=0 msgid=7$' "$tmp/client.out")" "$count" \
-    "requests that nt_photo sent and Telegram accepted"
+    "requests that nt_photo and nt_document sent and Telegram accepted"
 check "$(grep -c . "$tmp/client.out")" "$count" \
     "lines of the client output (nothing else: no files left in RAM, no error)"
 check "$(grep -c "$token" "$tmp/client.out" || true)" 0 "the token in the client output"

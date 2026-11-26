@@ -64,6 +64,7 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/usr/lib/lw/speedtest.sh /fw/src/files/usr/lib/lw/devices.sh
 /fw/src/files/usr/lib/lw/reboot.sh /fw/src/files/usr/lib/lw/names.sh /fw/src/files/usr/lib/lw/smsctl.sh
 /fw/src/files/usr/lib/lw/operators.sh /fw/src/files/usr/lib/lw/multipart.sh
+/fw/src/files/usr/lib/lw/presence.sh
 /fw/src/files/usr/sbin/lw-heartbeat"
 # (the hotplug's test of "$ACTION" = ifup is the only allowed mention of ifup)
 # shellcheck disable=SC2016  # literal $ACTION and $LW_AT_PORT in the patterns below

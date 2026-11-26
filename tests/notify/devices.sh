@@ -188,23 +188,28 @@ lw_expect_eq "$(ask)" "📱 <b>Devices</b> · 1.0 GB this month (since 1 Nov)
 nlbw_set
 lw_expect_eq "$(ask)" "📱 <b>Devices</b> · &lt;0.1 GB this month (since 1 Nov)" "no devices"
 
-# ARP: incomplete entries, other interfaces and a Wi-Fi device are not cable devices
-nlbw_set "aa:bb:cc:00:00:02 $((1 * GB)) 0"
+# R44e: a cable device is one the bridge has seen on the cable port; a MAC on another port, a Wi-Fi
+# device (once) and an entry of the neighbour table that the bridge no longer has (a stale one, flags
+# 0x2, as after the cable was pulled) are not connected
+nlbw_set "aa:bb:cc:00:00:02 $((1 * GB)) 0" "aa:bb:cc:00:00:30 $((2 * GB)) 0"
 wifi_client hostapd.phy0-ap0 2437 aa:bb:cc:00:00:02
-printf 'IP address HW type Flags HW address Mask Device\n' >"$T/arp"
-{
-    echo '192.168.1.30 0x1 0x0 aa:bb:cc:00:00:30 * br-lan'
-    echo '10.0.0.5 0x1 0x2 aa:bb:cc:00:00:31 * wwan0'
-    echo '192.168.1.31 0x1 0x2 aa:bb:cc:00:00:02 * br-lan'
-    echo '192.168.1.32 0x1 0x2 AA:BB:CC:00:00:32 * br-lan'
-} >>"$T/arp"
+arp_set aa:bb:cc:00:00:02 AA:BB:CC:00:00:32
+bridge_other aa:bb:cc:00:00:31
+printf 'IP address HW type Flags HW address Mask Device\n192.168.1.30 0x1 0x2 aa:bb:cc:00:00:30 * br-lan\n' >"$T/arp"
 s=$(ask)
 case $s in
-    *'<b>Connected now (2)</b>'*'(…00:02) · 1.0 GB'*'(…00:32) · &lt;0.1 GB'*) ;;
-    *) lw_fail "ARP entries: $s" ;;
+    *'<b>Connected now (2)</b>'*'(…00:02) · 1.0 GB'*'(…00:32) · &lt;0.1 GB'*'<b>Earlier this month (1)</b>'*'(…00:30) · 2.0 GB'*) ;;
+    *) lw_fail "bridge table, stale ARP: $s" ;;
 esac
-case $s in *00:30* | *00:31*) lw_fail "an incomplete or foreign ARP entry is listed: $s" ;; esac
+case $s in *00:31*) lw_fail "a MAC of another bridge port is listed: $s" ;; esac
 lw_expect_eq "$(printf '%s\n' "$s" | grep -c 'Unknown device (…00:02)')" 1 "a Wi-Fi device listed twice"
+# the bridge cannot be read: no cable devices, the Wi-Fi ones stay
+mkdir -p /opt/nobr && printf '#!/bin/sh\nexit 1\n' >/opt/nobr/brctl && chmod +x /opt/nobr/brctl
+PATH=/opt/nobr:$PATH
+s=$(ask)
+PATH=${PATH#/opt/nobr:}
+case $s in *'<b>Connected now (1)</b>'*'(…00:02)'*) ;; *) lw_fail "bridge unreadable: $s" ;; esac
+rm -r -f /opt/nobr
 
 # 25 devices (15 connected, 10 not) and the router itself: 20 are listed, the smallest of either
 # group drop off, the heading and the sum still count all 25 (R44)

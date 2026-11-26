@@ -1,19 +1,21 @@
-"""A fake Telegram Bot API for sendPhoto on 127.0.0.1, for tests/hostnet/photo-upload.sh.
+"""A fake Telegram Bot API for sendPhoto and sendDocument on 127.0.0.1, for tests/hostnet/photo-upload.sh.
 
 It checks the upload the way a strict server would, from the bytes it receives:
-- POST to /bot<token>/sendPhoto, exactly one Content-Type header, multipart/form-data with a boundary
+- POST to /bot<token>/sendPhoto (or sendDocument, as the expect folder says), exactly one Content-Type header, multipart/form-data with a boundary
   of the characters RFC 2046 allows, a body in chunked transfer encoding or with a Content-Length;
 - the body: every part starts with the delimiter and CRLF, headers end with CRLF CRLF, every part
   ends with CRLF before the next delimiter, the closing delimiter is followed by CRLF and nothing
   more, the boundary is in no part's data;
-- the fields are exactly chat_id, parse_mode, caption and photo, in the values of the expect folder;
-  the photo part has the file name and content type of the expect folder and the same bytes.
+- the fields are exactly chat_id, the file (field photo or document), and, when the expect folder has
+  them, parse_mode with caption and reply_markup, in the values of the expect folder; the file part has
+  the file name and content type of the expect folder and the same bytes.
 
 Usage: photo-server.py PORT_FILE EXPECT_DIR RESULT_FILE COUNT
   binds 127.0.0.1 on a free port (written to PORT_FILE once it listens; exit 3 when it cannot bind),
   serves COUNT requests, writes "ok" or the list of failures to RESULT_FILE.
-  EXPECT_DIR/N/ holds, for the Nth request: chat_id, caption (UTF-8 bytes, exactly), photo (bytes),
-  photo.type, photo.name; EXPECT_DIR/token holds the token of the URL.
+  EXPECT_DIR/N/ holds, for the Nth request: method (sendPhoto or sendDocument), field (photo or
+  document), chat_id, file (bytes), file.type, file.name, and optionally caption (UTF-8 bytes, exactly)
+  and reply_markup; EXPECT_DIR/token holds the token of the URL.
 """
 
 import http.server
@@ -69,10 +71,13 @@ def parse_multipart(body, boundary, fail):
 
 
 def check_request(n, method, path, headers, body, expect, token, fail):
+    exp = Path(expect) / str(n)
+    api = (exp / "method").read_text().strip()
+    field = (exp / "field").read_text().strip()
     if method != "POST":
         fail("request %d: method %s" % (n, method))
-    if path != "/bot%s/sendPhoto" % token:
-        fail("request %d: path is not /bot<token>/sendPhoto" % n)
+    if path != "/bot%s/%s" % (token, api):
+        fail("request %d: path is not /bot<token>/%s" % (n, api))
     cts = [v for k, v in headers if k.lower() == "content-type"]
     if len(cts) != 1:
         fail("request %d: %d Content-Type headers: %r" % (n, len(cts), cts))
@@ -98,28 +103,35 @@ def check_request(n, method, path, headers, body, expect, token, fail):
         fields[nm.group(1)] = (hd, data, cd)
         if b"--" + boundary in data:
             fail("request %d: the boundary is inside the data of %s" % (n, nm.group(1)))
-    if sorted(names) != ["caption", "chat_id", "parse_mode", "photo"]:
-        fail("request %d: fields %r" % (n, names))
+    want = ["chat_id", field]
+    if (exp / "caption").exists():
+        want += ["caption", "parse_mode"]
+    if (exp / "reply_markup").exists():
+        want.append("reply_markup")
+    if sorted(names) != sorted(want):
+        fail("request %d: fields %r, expected %r" % (n, names, want))
         return
-    exp = Path(expect) / str(n)
     if fields["chat_id"][1] != (exp / "chat_id").read_bytes():
         fail("request %d: chat_id %r" % (n, fields["chat_id"][1]))
-    if fields["parse_mode"][1] != b"HTML":
-        fail("request %d: parse_mode %r" % (n, fields["parse_mode"][1]))
-    if fields["caption"][1] != (exp / "caption").read_bytes():
-        fail("request %d: caption differs: %r" % (n, fields["caption"][1][:80]))
-    if len(fields["caption"][1].decode("utf-8")) > 1024:
-        fail("request %d: caption over 1024 characters" % n)
-    hd, data, cd = fields["photo"]
-    fname = (exp / "photo.name").read_text()
+    if "caption" in fields:
+        if fields["parse_mode"][1] != b"HTML":
+            fail("request %d: parse_mode %r" % (n, fields["parse_mode"][1]))
+        if fields["caption"][1] != (exp / "caption").read_bytes():
+            fail("request %d: caption differs: %r" % (n, fields["caption"][1][:80]))
+        if len(fields["caption"][1].decode("utf-8")) > 1024:
+            fail("request %d: caption over 1024 characters" % n)
+    if "reply_markup" in fields and fields["reply_markup"][1] != (exp / "reply_markup").read_bytes():
+        fail("request %d: reply_markup differs: %r" % (n, fields["reply_markup"][1][:80]))
+    hd, data, cd = fields[field]
+    fname = (exp / "file.name").read_text()
     if not re.search(r'filename="%s"' % re.escape(fname), cd):
-        fail("request %d: photo Content-Disposition %r" % (n, cd))
-    if hd.get("content-type") != (exp / "photo.type").read_text():
-        fail("request %d: photo Content-Type %r" % (n, hd.get("content-type")))
-    if data != (exp / "photo").read_bytes():
+        fail("request %d: file Content-Disposition %r" % (n, cd))
+    if hd.get("content-type") != (exp / "file.type").read_text():
+        fail("request %d: file Content-Type %r" % (n, hd.get("content-type")))
+    if data != (exp / "file").read_bytes():
         fail(
-            "request %d: the photo bytes differ (%d received, %d expected)"
-            % (n, len(data), len((exp / "photo").read_bytes()))
+            "request %d: the file bytes differ (%d received, %d expected)"
+            % (n, len(data), len((exp / "file").read_bytes()))
         )
 
 

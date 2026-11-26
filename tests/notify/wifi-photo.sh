@@ -78,7 +78,7 @@ pgm_ok() {
 }
 # no_leftovers: no picture, request body or error file stays behind in RAM
 no_leftovers() {
-    lw_expect_eq "$(find /tmp/lw-notify -name 'qr.*' -o -name 'photo.*' -o -name 'body.*' -o -name 'err.*')" "" \
+    lw_expect_eq "$(find /tmp/lw-notify -name 'qr.*' -o -name 'upload.*' -o -name 'body.*' -o -name 'err.*')" "" \
         "files left in RAM"
 }
 

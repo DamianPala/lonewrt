@@ -34,7 +34,11 @@
 # the markup and entities are read). Records per message, next to sendMessage's: tg/sent/N.chat,
 # N.caption (also as N.text and N.shown, so the helpers that count messages see it), N.mode,
 # N.photo (the bytes), N.photoname, N.phototype, N.ctype (the Content-Type header as sent).
-# tg/reject_photo: when the file exists and is not empty, every sendPhoto is answered with HTTP 400.
+# sendDocument (R86e) is parsed the same way, with the field document: it records N.document (the
+# bytes), N.docname, N.doctype and the caption (optional) next to the others; a photo or document
+# with a reply_markup field must carry an inline keyboard, kept in N.markup.
+# tg/reject_photo: when the file exists and is not empty, every sendPhoto is answered with HTTP 400;
+# tg/reject_document does the same for sendDocument.
 # tg/photo_fail: only sendPhoto fails, after the update that asked for it was read: "net" is a
 # connection error (exit 4), a number such as 500 or 429 that HTTP status (exit 8).
 # Buttons: tg_tap (helpers.inc) writes callback_query updates. sendMessage with a reply_markup keeps
@@ -242,9 +246,11 @@ caption_chars() {
         awk '$1 !~ /^[89AB]/ { n++ } END { print n - 1 }'
 }
 
-# photo_request: the sendPhoto in $body: parses it, checks it like Telegram would, records it as
-# message N; exit 1 for a request Telegram answers with HTTP 400.
+# photo_request FIELD: the sendPhoto (FIELD photo) or sendDocument (FIELD document) in $body: parses
+# it, checks it like Telegram would, records it as message N; exit 1 for a request Telegram answers
+# with HTTP 400.
 photo_request() {
+    field=$1
     [ "$(printf '%s' "$ctypes" | grep -c .)" = 1 ] || return 1
     ctype=$(printf '%s' "$ctypes" | sed 's/^[^:]*: *//')
     case $ctype in
@@ -261,7 +267,7 @@ photo_request() {
         printf '%s' "$fn" >"$d/$name.fn"
         printf '%s' "$ty" >"$d/$name.ty"
     done <"$d/parts"
-    if [ ! -s "$d/chat_id.val" ] || [ ! -f "$d/photo.val" ] || [ -z "$(cat "$d/photo.fn")" ]; then
+    if [ ! -s "$d/chat_id.val" ] || [ ! -f "$d/$field.val" ] || [ -z "$(cat "$d/$field.fn")" ]; then
         rm -r -f "$d"
         return 1
     fi
@@ -276,16 +282,26 @@ photo_request() {
         rm -r -f "$d"
         return 1
     fi
+    if [ -s "$d/reply_markup.val" ]; then
+        [ -n "$(jsonfilter -e '@.inline_keyboard' <"$d/reply_markup.val" 2>/dev/null)" ] ||
+            { rm -r -f "$d"; return 1; }
+    fi
     n=$(($(find "$G/sent" -name '*.text' | wc -l) + 1))
     cp "$d/chat_id.val" "$G/sent/$n.chat"
     printf '%s' "$cap" >"$G/sent/$n.caption"
     printf '%s' "$cap" >"$G/sent/$n.text"
     printf '%s' "$cap" >"$G/sent/$n.shown"
-    : >"$G/sent/$n.markup"
+    if [ -f "$d/reply_markup.val" ]; then cp "$d/reply_markup.val" "$G/sent/$n.markup"; else : >"$G/sent/$n.markup"; fi
     printf '%s' "$mode" >"$G/sent/$n.mode"
-    cp "$d/photo.val" "$G/sent/$n.photo"
-    cp "$d/photo.fn" "$G/sent/$n.photoname"
-    cp "$d/photo.ty" "$G/sent/$n.phototype"
+    if [ "$field" = photo ]; then
+        cp "$d/photo.val" "$G/sent/$n.photo"
+        cp "$d/photo.fn" "$G/sent/$n.photoname"
+        cp "$d/photo.ty" "$G/sent/$n.phototype"
+    else
+        cp "$d/document.val" "$G/sent/$n.document"
+        cp "$d/document.fn" "$G/sent/$n.docname"
+        cp "$d/document.ty" "$G/sent/$n.doctype"
+    fi
     printf '%s' "$ctype" >"$G/sent/$n.ctype"
     rm -r -f "$d"
 }
@@ -352,9 +368,22 @@ case $method in
             net) echo "Connection error: Failed to resolve host" >&2 && exit 4 ;;
             *) echo "HTTP error $(cat "$G/photo_fail")" >&2 && exit 8 ;;
         esac
-        if [ -s "$G/reject_photo" ] || ! photo_request; then
+        if [ -s "$G/reject_photo" ] || ! photo_request photo; then
             echo x >>"$G/rejected"
             ! [ -f "$G/down_after_reject" ] || echo down >"$G/net"
+            echo "HTTP error 400" >&2
+            exit 8
+        fi
+        printf '{"ok":true,"result":{"message_id":%s}}\n' "$n"
+        ;;
+    sendDocument)
+        case $(cat "$G/photo_fail" 2>/dev/null) in
+            '') ;;
+            net) echo "Connection error: Failed to resolve host" >&2 && exit 4 ;;
+            *) echo "HTTP error $(cat "$G/photo_fail")" >&2 && exit 8 ;;
+        esac
+        if [ -s "$G/reject_document" ] || ! photo_request document; then
+            echo x >>"$G/rejected"
             echo "HTTP error 400" >&2
             exit 8
         fi

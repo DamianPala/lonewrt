@@ -42,6 +42,8 @@ umask 077
 . /usr/lib/lw/names.sh
 # shellcheck source=src/files/usr/lib/lw/smsctl.sh
 . /usr/lib/lw/smsctl.sh
+# shellcheck source=src/files/usr/lib/lw/presence.sh
+. /usr/lib/lw/presence.sh
 
 # nt_ping_try: the "online" of the recovery script (R77, probe.sh): a cellular answer for one of the
 # families of the session. It serves the verdict of /status, the SMS status reply, the 2G message and
@@ -445,7 +447,8 @@ nt_command() {
 # nt_callback: a tap on a button, from the configured chat only (R45); the tap of any other chat is
 # ignored without an answer, like its messages (R37). The data names the button: "rb:<nonce>:go|no"
 # of the restart question (R45), "al:2g:on|off" of the alerts list (R37d), "st:<what>:<value>" of Settings
-# (R90), "dn:new|no|<mac>" of the naming of devices (R50). An unknown button just gets its spinner stopped.
+# (R90), "dn:new|no|<mac>" of the naming of devices (R50), "pr:m:<month>|h|csv" of the presence views (R86b) and
+# "hd:new|no|<mac>" of the home devices (R90a). An unknown button just gets its spinner stopped.
 nt_callback() {
     [ "$NT_CBCHAT" = "$NT_CHAT" ] || return 0
     case $NT_CBDATA in
@@ -454,6 +457,8 @@ nt_callback() {
         al:2g:off) nt_alerts_tap off ;;
         al:2g:on) nt_alerts_tap on ;;
         st:*) nt_settings_tap ;;
+        pr:*) nt_pres_tap ;;
+        hd:*) nt_hd_tap ;;
         ts:link) nt_ts_tap ;;
         *) nt_answer "$NT_CB" ;;
     esac
@@ -557,6 +562,7 @@ nt_pass() {
     [ "$(nt_queued)" = 0 ] || nt_flush || _failed=1
     [ "$_failed" = 1 ] || nt_rb_back_tick || _failed=1
     [ "$_failed" = 1 ] || nt_kb_tick || _failed=1
+    [ "$_failed" = 1 ] || nt_pres_tick || _failed=1
     if [ "$1" = 0 ]; then
         nt_updates 0 || :
         return 0
@@ -583,11 +589,11 @@ nt_run() {
     # this handler comes late or never (kill -9), the watchdog of the test does it (R41d). The DHCP
     # names go to flash when they changed, as the counters of nlbwmon do on its stop (R44a, R44b).
     trap '[ -z "$NT_NAP" ] || kill "$NT_NAP" 2>/dev/null
-        rm -f "$NT_RUN/err.$$" "$NT_RUN/photo.$$" "$NT_IMG"; nt_st_kill
+        rm -f "$NT_RUN/err.$$" "$NT_RUN/upload.$$" "$NT_IMG"; nt_pres_clean; nt_st_kill
         nt_names_save force
         exit 0' TERM INT
     # a killed call can leave its stderr file too
-    rm -f "$NT_RUN"/err.* "$NT_RUN"/photo.* "$NT_RUN"/qr.*
+    rm -f "$NT_RUN"/err.* "$NT_RUN"/upload.* "$NT_RUN"/qr.* "$NT_RUN"/pres.* "$NT_RUN"/hd.*
     # a test of the previous run is stopped and forgotten; its watchdog may have done it already
     nt_st_kill
     NT_ST_WATCH=$$

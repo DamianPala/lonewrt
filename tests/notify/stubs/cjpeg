@@ -9,6 +9,9 @@
 #   N.jpg       the file it wrote to -outfile: the JPEG signature, then bytes that a text tool would
 #               mangle (NUL, CR LF, a line that looks like a multipart boundary, all of 0x80..0xFF),
 #               so an upload that is not binary-safe shows in the bytes the fake Bot API records
+# The pictures of the presence views (R86f) are plain PPM (P3, colour): it checks "P3", "W H", maxval
+# 255 and exactly 3 x W x H values, and records in $LW_TEST/qr/pic: K.dim ("W H"), K.cjpeg (the
+# options), K.jpg (the file written) and last.ppm (the newest picture only, they are up to 6 MB).
 # It is off like the qrencode stand-in until qr_on, and with the file qr/no-cjpeg it is a router
 # without the package (exit 127). Knobs:
 #   qr/jpeg_mode   fail (exit 1, no file), empty (exit 0, an empty file), missing (exit 0, no file);
@@ -26,7 +29,37 @@ while [ $# -gt 0 ]; do
     esac
 done
 n=$(find "$Q" -name '*.text' | wc -l | tr -d ' ')
-cat >"$Q/last.pgm"
+mkdir -p "$Q/pic"
+cat >"$Q/in.pnm"
+if [ "$(head -c 2 "$Q/in.pnm")" = P3 ]; then
+    k=$(($(find "$Q/pic" -name '*.dim' | wc -l) + 1))
+    mv "$Q/in.pnm" "$Q/pic/last.ppm"
+    echo "$args" >"$Q/pic/$k.cjpeg"
+    if ! awk '
+        { for (i = 1; i <= NF; i++) {
+            c++
+            if (c == 1) { if ($i != "P3") bad = 1 }
+            else if (c == 2) w = $i
+            else if (c == 3) h = $i
+            else if (c == 4) { if ($i != 255) bad = 1 }
+            else if ($i !~ /^[0-9]+$/ || $i > 255) bad = 1
+        } }
+        END { if (bad || w < 1 || h < 1 || c != 4 + 3 * w * h) exit 1; print w, h }' <"$Q/pic/last.ppm" >"$Q/pic/$k.dim"; then
+        echo "cjpeg: Not a plain PPM file" >&2
+        rm -f "$Q/pic/$k.dim"
+        exit 1
+    fi
+    case $(cat "$Q/jpeg_mode" 2>/dev/null) in
+        fail) echo "cjpeg: cannot write the output file" >&2 && exit 1 ;;
+        empty) : >"$out" && exit 0 ;;
+        missing) exit 0 ;;
+    esac
+    [ -n "$out" ] || exit 1
+    printf '\377\330\377\340\000\020JFIF\000P3 picture %s\r\n--lw-boundary-lookalike\r\n\377\331' "$k" >"$out"
+    cp "$out" "$Q/pic/$k.jpg"
+    exit 0
+fi
+mv "$Q/in.pnm" "$Q/last.pgm"
 echo "$args" >"$Q/$n.cjpeg"
 if ! awk '
     { for (i = 1; i <= NF; i++) {

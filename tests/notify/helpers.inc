@@ -33,12 +33,15 @@ notify_setup() {
         LW_NOTIFY_HTTP_LIMIT=2 LW_NOTIFY_AT_LIMIT=2 LW_NOTIFY_READ_LIMIT=3 LW_NOTIFY_SEND_LIMIT=3 \
         LW_NOTIFY_WALL="$T/wall" LW_NOTIFY_WWAN_STATS="$T/wwan0" LW_NOTIFY_ST_LIMIT=5 \
         LW_NOTIFY_ST_TOTAL=12 LW_NOTIFY_ST_POLL=1 LW_NOTIFY_BOOT_ID="$T/boot_id" \
-        LW_NOTIFY_LEASES="$T/leases" LW_NOTIFY_ARP="$T/arp" LW_NOTIFY_TS_LIMIT=3
+        LW_NOTIFY_LEASES="$T/leases" LW_NOTIFY_TS_LIMIT=3 LW_PRESENCE_SYS="$T/pr/sys"
     echo boot-0 >"$T/boot_id"
     # the keyboard message of the first start (R37e) is done: every test but keyboard.sh counts the
     # messages it caused itself
     kb_mark
-    printf 'IP address HW type Flags HW address Mask Device\n' >"$T/arp"
+    # the cable devices come from the bridge's table (R44e): the port of `lan` and an empty table
+    mkdir -p "$T/pr/sys/br-lan/brif/lan"
+    echo 3 >"$T/pr/sys/br-lan/brif/lan/port_no"
+    : >"$T/pr/macs"
     : >"$T/leases"
     wall_set '2026-11-07 11:20'
     ntp_on
@@ -127,15 +130,17 @@ lease_set() {
     done
 }
 
-# arp_set MAC...: neighbours of the LAN bridge in the ARP table (complete entries).
+# arp_set MAC...: the devices the LAN bridge has seen on the cable port in the last 300 s (R44e; the
+# name stays from the days of the neighbour table); no argument: none. arp_stale MAC...: entries of
+# the neighbour table (/proc/net/arp) that the bridge no longer has: they must change nothing.
 arp_set() {
-    printf 'IP address       HW type     Flags       HW address            Mask     Device\n' >"$T/arp"
-    _i=10
+    : >"$T/pr/macs"
     for _m in "$@"; do
-        printf '192.168.1.%s     0x1         0x2         %s     *        br-lan\n' "$_i" "$_m" >>"$T/arp"
-        _i=$((_i + 1))
+        printf '3\t%s\tno\t1.50\n' "$_m" >>"$T/pr/macs"
     done
 }
+# bridge_other MAC: a MAC the bridge saw on another port (a Wi-Fi radio, not the cable)
+bridge_other() { printf '2\t%s\tno\t1.50\n' "$1" >>"$T/pr/macs"; }
 
 # nlbw_set "MAC RX TX"...: the counters nlbwmon holds in memory (the daemon is running after this).
 nlbw_set() {

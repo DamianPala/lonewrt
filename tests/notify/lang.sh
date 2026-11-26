@@ -62,9 +62,9 @@ lw_expect_eq "$(last_text)" '⚙️ <b>Settings</b>
 🏠 Someone arrived: off
 🏠 Flat empty again: off' "Settings, presence on"
 lw_expect_eq "$(texts_of "$SET")" \
-    'English ✓|Polski|2G backup alert: turn off|Someone arrived: turn on|Flat empty again: turn on|' \
+    'English ✓|Polski|2G backup alert: turn off|Someone arrived: turn on|Flat empty again: turn on|🏠 Home devices|' \
     "buttons, presence on"
-lw_expect_eq "$(data_of "$SET")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:on|st:emp:on|' "button data"
+lw_expect_eq "$(data_of "$SET")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:on|st:emp:on|hd:new|' "button data"
 e=$(edits)
 tg_tap "$TG_CHAT" "$SET" st:arr:on Alice
 pass
@@ -76,7 +76,7 @@ lw_expect_eq "$(edit_text "$(edits)")" '⚙️ <b>Settings</b>
 🔔 2G backup alert: on
 🏠 Someone arrived: on
 🏠 Flat empty again: off' "text after the tap"
-lw_expect_eq "$(edit_data "$(edits)")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:off|st:emp:on|' "data after the tap"
+lw_expect_eq "$(edit_data "$(edits)")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:off|st:emp:on|hd:new|' "data after the tap"
 # the same old button again: nothing is written
 before=$(flash_state)
 tg_tap "$TG_CHAT" "$SET" st:arr:on
@@ -98,7 +98,7 @@ pass
 lw_expect_eq "$(stored alert_empty)" 1 "alert_empty after the tap"
 [ ! -e /etc/lw-notify/no-2g ] || lw_fail "the Settings tap did not switch the 2G message on"
 
-# --- /presence: the placeholder with presence on, "alerts on|off" for both alerts (R85)
+# --- /presence: "alerts on|off" for both alerts (R85); the views have tests/notify/presence-*.sh
 tg_push "$TG_CHAT" '/presence alerts off'
 pass
 lw_expect_eq "$(stored alert_arrived)$(stored alert_empty)" 00 "both alerts after off"
@@ -107,8 +107,9 @@ pass
 lw_expect_eq "$(stored alert_arrived)$(stored alert_empty)" 11 "both alerts after on"
 tg_push "$TG_CHAT" /presence
 pass
-lw_expect_eq "$(last_text)" '🏠 Presence is on and recording. The views of days and months are not here yet.' \
-    "/presence with presence on"
+# no history and no cache yet: the answer is the short "being prepared" text, at once (R86)
+lw_expect_eq "$(last_text)" '🏠 The presence data are being prepared, try again in a minute.' \
+    "/presence with presence on and a cold cache"
 tg_push "$TG_CHAT" /help
 pass
 expect_last '/alerts lists them.'
@@ -138,7 +139,7 @@ lw_expect_eq "$(edit_text "$(edits)")" '⚙️ <b>Ustawienia</b>
 🏠 Alert „Ktoś przyjechał”: włączony
 🏠 Alert „Mieszkanie znów puste”: włączony' "Settings in Polish"
 lw_expect_eq "$(edit_texts "$(edits)")" \
-    'English|Polski ✓|Alert 2G: wyłącz|Ktoś przyjechał: wyłącz|Mieszkanie puste: wyłącz|' "buttons in Polish"
+    'English|Polski ✓|Alert 2G: wyłącz|Ktoś przyjechał: wyłącz|Mieszkanie puste: wyłącz|🏠 Urządzenia domowe|' "buttons in Polish"
 GREET=$(sent)
 lw_expect_eq "$(last_text)" '🤖 Bot routera jest gotowy. Dotknij przycisku poniżej albo wyślij /help, żeby zobaczyć, co robi każdy z nich.' \
     "greeting in Polish"
@@ -180,10 +181,13 @@ press() { # press TEXT WANT: the text as a message; the answer holds WANT
         *) lw_fail "'$1' did not give '$2': $(sent_text $((_n + 1)))" ;;
     esac
 }
+# the cache of the presence data is made by now (the first /presence started it): the views answer
+_w=0
+until lw-presence ready || [ "$_w" -ge 20 ]; do sleep 1; _w=$((_w + 1)); done
 press '🟢 Stan' 'Internet działa'
 press '📶 Wi-Fi' 'Wi-Fi'
 press '📱 Urządzenia' 'Urządzenia'
-press '🏠 Obecność' 'Obecność'
+press '🏠 Obecność' 'Brak danych za'
 press '💶 Saldo' 'Zapytano operatora'
 press '✉ SMS' 'SMS'
 press "✉$FE SMS" 'SMS'
@@ -193,7 +197,7 @@ press '🔄 Restart' 'ponownie'
 press '❓ Pomoc' 'Co robią przyciski'
 press '🟢 Status' 'Internet działa'
 press '📱 Devices' 'Urządzenia'
-press '🏠 Presence' 'Obecność'
+press '🏠 Presence' 'Brak danych za'
 press "⚙$FE Settings" '<b>Ustawienia</b>'
 press '🔔 Alerts' 'Wiadomości automatyczne'
 press '❓ Help' 'Co robią przyciski'

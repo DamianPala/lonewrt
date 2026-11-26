@@ -1,4 +1,4 @@
-# The Settings message and the presence entry of the bot (SPEC R85, R90, R91c, R91e, D240, D253,
+# The Settings message and the presence entry of the bot (SPEC R85, R90, R90a, R91c, R91e, D240, D253,
 # D254). Sourced by /usr/sbin/lw-notify after notify.sh and lang.sh; POSIX sh for busybox ash.
 # The stored values live in /etc/config/lw_state (lang.sh); the 2G message switch keeps its own
 # file (R37c) and is only shown and turned here.
@@ -55,6 +55,7 @@ nt_settings_markup() {
         ! nt_pa_on arrived || _sa=1
         ! nt_pa_on empty || _se=1
         _sk="$_sk,[$(nt_set_toggle arr "$_sa" arr)],[$(nt_set_toggle emp "$_se" emp)]"
+        _sk="$_sk,[$(nt_btn "$(nt_t set.b.hd)" hd:new)]"
     fi
     nt_markup "{\"inline_keyboard\":[$_sk]}"
 }
@@ -111,24 +112,4 @@ nt_settings_tap() {
     esac
     nt_answer "$NT_CB"
     nt_settings_edit
-}
-
-# nt_presence_cmd ARG1 ARG2: /presence and the keyboard button (R84a, R85). Presence off: the text of
-# where to turn it on and nothing else, whatever the arguments. On: "alerts on|off" turns both
-# presence alerts; the views of days and months are not in this build and give one line.
-nt_presence_cmd() {
-    if ! nt_presence_on; then
-        nt_send "$(nt_t pres.off)"
-        return 0
-    fi
-    if [ "$1" = alerts ]; then
-        case $2 in
-            on | off)
-                nt_pa_set "$2"
-                nt_send "$(nt_t "pres.alerts.$2" "$(nt_t alerts.l.arr)" "$(nt_t alerts.l.emp)")"
-                return 0
-                ;;
-        esac
-    fi
-    nt_send "$(nt_t pres.placeholder)"
 }

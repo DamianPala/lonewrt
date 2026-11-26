@@ -1,15 +1,14 @@
-# Wi-Fi names and passwords, connected devices and the data of the month (SPEC R43, R44, R44a,
-# D58, D59): the code behind /wifi, /devices and the data line of /status. Sourced by
+# Wi-Fi names and passwords, connected devices and the data of the month (SPEC R43, R44, R44a, R44e,
+# D58, D59, D243): the code behind /wifi, /devices and the data line of /status. Sourced by
 # /usr/sbin/lw-notify after notify.sh. POSIX sh for busybox ash; every name has the nt_ prefix.
 # shellcheck disable=SC2034,SC2153  # settings read by /usr/sbin/lw-notify; NT_CB* are set there
 #
-# Everything here only reads: uci for the networks, ubus for the Wi-Fi stations, the ARP table for
-# the cable, dnsmasq's lease file for the names and `nlbw` (nlbwmon) for the counters. Scratch files
-# live in $NT_RUN (RAM), so nothing reaches flash or syslog (R34c); the one exception is the list of
+# Everything here only reads: uci for the networks, ubus for the Wi-Fi stations, `lw-presence cable`
+# for the cable (the bridge's own table, R44e), dnsmasq's lease file for the names and `nlbw` (nlbwmon)
+# for the counters. Scratch files live in $NT_RUN (RAM), so nothing reaches flash or syslog (R34c); the one exception is the list of
 # remembered DHCP names (R44b), written at most once a day.
 
 NT_LEASES=${LW_NOTIFY_LEASES:-/tmp/dhcp.leases}
-NT_ARP=${LW_NOTIFY_ARP:-/proc/net/arp}
 # nlbwmon books the router's own traffic (the speed tests) under the all-zero MAC
 NT_SELF_MAC=00:00:00:00:00:00
 # Devices listed by /devices (R44)
@@ -224,12 +223,12 @@ nt_wifi_stations() {
     done
 }
 
-# nt_cable_stations: "<mac> cable" for the neighbours of the LAN bridge that are not on Wi-Fi. An
-# entry stays in the ARP table for a while after the cable is pulled, so a device can show up late.
+# nt_cable_stations (R44e): "<mac> cable" for the devices the LAN bridge has seen on its cable port in
+# the last 300 s and that are not on Wi-Fi, from `lw-presence cable`, the rule of the presence sample
+# (R78a). The neighbour table (ARP) keeps an entry for a while after the cable is pulled, so it is
+# not used: a stale entry would show a device that is gone as connected.
 nt_cable_stations() {
-    _cd=$(uci -q get network.lan.device) || _cd=br-lan
-    awk -v dev="${_cd:-br-lan}" 'NR > 1 && $6 == dev && $3 == "0x2" { print tolower($4) }' \
-        "$NT_ARP" 2>/dev/null | sort -u | while read -r _cm; do
+    timeout 10 "$NT_PR_BIN" cable 2>/dev/null | sort -u | while read -r _cm; do
         grep -q "^$_cm " "$NT_RUN/wifi_stations" || echo "$_cm cable"
     done
 }

@@ -11,6 +11,9 @@ b.cancel	Cancel
 time.today	today
 time.yesterday	yesterday
 time.months	Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+time.monthfull	January February March April May June July August September October November December
+time.monthin	January February March April May June July August September October November December
+time.wdays	Mon Tue Wed Thu Fri Sat Sun
 span.min	{1} min
 span.hmin	{1} h {2} min
 span.dh	{1} d {2} h
@@ -158,11 +161,82 @@ set.b.arr.on	Someone arrived: turn on
 set.b.arr.off	Someone arrived: turn off
 set.b.emp.on	Flat empty again: turn on
 set.b.emp.off	Flat empty again: turn off
-# presence (the views come with R86)
+set.b.hd	🏠 Home devices
+# presence in the bot (R85 to R86h, R90a)
 pres.off	🏠 Presence is off on this router. Turn it on in LuCI: Status › Presence.
-pres.placeholder	🏠 Presence is on and recording. The views of days and months are not here yet.
 pres.alerts.on	🏠 Presence alerts on: {1}, {2}.
 pres.alerts.off	🏠 Presence alerts off.
+pres.head.some	🏠 {1} in {2}, across {3}
+pres.head.none	🏠 No stays in {1}
+pres.head.nodata	🏠 No data for {1}
+pres.nights.one	{1} night
+pres.nights.few	{1} nights
+pres.nights.many	{1} nights
+pres.stays.one	{1} stay
+pres.stays.few	{1} stays
+pres.stays.many	{1} stays
+pres.phones.one	{1} phone
+pres.phones.few	{1} phones
+pres.phones.many	{1} phones
+pres.now	now
+pres.legend.month	Dark: someone there · light: short visit · white: empty · stripes: no data
+pres.stays.more.one	+{1} more stay (CSV)
+pres.stays.more.few	+{1} more stays (CSV)
+pres.stays.more.many	+{1} more stays (CSV)
+pres.visits	Short visits: {1}.
+pres.nd	No data: {1}.
+pres.more	+{1} more
+pres.hint.day	One day: /presence {1}
+pres.b.prev	‹ {1}
+pres.b.next	{1} ›
+pres.b.hours	Hours
+pres.b.csv	CSV
+pres.pop.nodata	No data for {1}.
+pres.wait	🏠 The presence data are being prepared, try again in a minute.
+pres.unreadable	🏠 Presence data cannot be read.
+pres.hours.head	🏠 {1} – {2}, hour by hour
+pres.legend.hours	Grey: nobody here · blue: someone here, darker = longer activity (home devices such as the TV count too) · stripes: no data
+pres.now.some	Someone here now, since {1}.
+pres.now.empty	Empty since {1}.
+pres.now.nodata	No data since {1}.
+pres.day.head	🏠 {1} · {2}
+pres.day.stay	stay {1} – {2}
+pres.day.visit	short visit
+pres.day.empty	empty
+pres.day.nodata	no data
+pres.day.night.one	{1} phone overnight.
+pres.day.night.few	{1} phones overnight.
+pres.day.night.many	{1} phones overnight.
+pres.legend.day	Grey: not here · blue: here, darker = longer activity · stripes: no data
+pres.flat	Whole flat
+pres.sep	·
+pres.dupname	{1} (…{2})
+pres.more.dev.one	+{1} more device
+pres.more.dev.few	+{1} more devices
+pres.more.dev.many	+{1} more devices
+pres.nodata	🏠 No data for {1}.
+pres.hint	🏠 Send a day as /presence 7.11 or /presence 7.11.2026.
+pres.csv.cap	🏠 All stays and every hour, as CSV.
+pres.csv.cut	🏠 The newest part, as CSV. {1}
+pres.csv.from.stays	Stays from {1}.
+pres.csv.from.hours	Hours from {1}.
+pres.csv.fail	⚠️ The CSV could not be sent, try again later.
+pres.al.arr.one	🏠 <b>Someone arrived</b>\n{1} new phone since {2}{3}.
+pres.al.arr.few	🏠 <b>Someone arrived</b>\n{1} new phones since {2}{3}.
+pres.al.arr.many	🏠 <b>Someone arrived</b>\n{1} new phones since {2}{3}.
+pres.al.active	, {1} active
+pres.al.emp.at	🏠 <b>Flat empty again</b>\nThe last phone left at {1}.
+pres.al.emp.day	🏠 <b>Flat empty again</b>\nThe last phone left {1} at {2}.
+hd.head	🏠 <b>Home devices</b>\nTap a device to change it: Auto, Home, Guest.
+hd.label	{1} · {2}
+hd.s.home	Home
+hd.s.guest	Guest
+hd.s.autohome	Auto (home)
+hd.s.autoguest	Auto (guest)
+hd.closed	🏠 Home devices: closed.
+hd.expired	This button expired, tap 🏠 Home devices again.
+hd.fail	⚠️ Could not save the setting, try again.
+hd.none	🏠 No device was seen in the last 30 days.
 # speed test
 st.started	⏱ Speed test started, result in about 60 s.
 st.running	⏳ A speed test is already running, the result comes in a moment.

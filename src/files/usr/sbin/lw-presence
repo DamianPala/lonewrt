@@ -32,6 +32,11 @@
 #   cable                  the devices the bridge sees on the cable port now, "<mac>" per line (R78a,
 #                          R44e); lower-case, with colons
 #   status                 presence=on|off and T <first sample> <newest sample> <valid samples> <devices>
+#   ready                  whether a read can answer now, without making the cache first (R83h; the
+#                          bot and LuCI answer "being prepared" instead of waiting about 30 s): exit 0
+#                          yes; 1 not yet (presence off, or no cache for the flash as it is: this
+#                          starts the detached build, pr_cache_kick); 2 the last build for this
+#                          history failed (R83i, "cannot be read"). Prints nothing, reads no history
 #   query VIEW [ARG...]    a view of the history, below
 #
 # `query` prints tab separated lines, the first field is the type of the line. Times are epochs in the
@@ -915,6 +920,17 @@ pr_class() {
     pr_cache_kick
 }
 
+# pr_ready: the cache is of the flash as it is now (S3). Not ready: the build is started, as a pass
+# would, and the answer is 1; presence off is not ready either.
+pr_ready() {
+    pr_enabled || return 1
+    pr_cache_fresh && return 0
+    # 2: the build for this history failed and a pass does not try again, so waiting does not help
+    [ "$(pr_key "$PR_FLASH")" != "$(cat "$PR_RUN/cache.failed" 2>/dev/null)" ] || return 2
+    pr_cache_kick
+    return 1
+}
+
 pr_event_sent() {
     [ -f "$PR_FLASH/events" ] || return 0
     awk -F'\t' -v OFS='\t' -v k="$1" '$1 == k { $4 = "sent" } { print }' "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" &&
@@ -934,6 +950,7 @@ case ${1:-} in
     events) awk -F'\t' '$4 == "pending"' "$PR_FLASH/events" 2>/dev/null || : ;;
     event-sent) pr_event_sent "${2:-}" ;;
     cable) pr_cable_macs ;;
+    ready) pr_ready ;;
     status) pr_status ;;
     query) shift; pr_query "$@" ;;
     _feed) pr_feed ;;
@@ -941,7 +958,7 @@ case ${1:-} in
     _cache) pr_cache_build "${2:-}" ;;
     _direct) _rlist=; _rdirect=1; _rview=${2:-}; _rarg=${3:-}; _rarg2=${4:-}; pr_read ;;
     *)
-        echo "usage: lw-presence sample|flush [--hook]|start|stop|on|off|cron-sync|class|events|event-sent|cable|status|query" >&2
+        echo "usage: lw-presence sample|flush [--hook]|start|stop|on|off|cron-sync|class|events|event-sent|cable|ready|status|query" >&2
         exit 2
         ;;
 esac

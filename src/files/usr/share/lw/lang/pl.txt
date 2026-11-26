@@ -8,6 +8,9 @@ b.cancel	Anuluj
 time.today	dziś
 time.yesterday	wczoraj
 time.months	sty lut mar kwi maj cze lip sie wrz paź lis gru
+time.monthfull	styczeń luty marzec kwiecień maj czerwiec lipiec sierpień wrzesień październik listopad grudzień
+time.monthin	styczniu lutym marcu kwietniu maju czerwcu lipcu sierpniu wrześniu październiku listopadzie grudniu
+time.wdays	pn wt śr cz pt sb nd
 span.min	{1} min
 span.hmin	{1} godz. {2} min
 span.dh	{1} d {2} godz.
@@ -155,11 +158,82 @@ set.b.arr.on	Ktoś przyjechał: włącz
 set.b.arr.off	Ktoś przyjechał: wyłącz
 set.b.emp.on	Mieszkanie puste: włącz
 set.b.emp.off	Mieszkanie puste: wyłącz
+set.b.hd	🏠 Urządzenia domowe
 # obecność
 pres.off	🏠 Obecność jest wyłączona na tym routerze. Włącz ją w LuCI: Status › Presence.
-pres.placeholder	🏠 Obecność jest włączona i zapisuje dane. Widoków dni i miesięcy jeszcze tu nie ma.
 pres.alerts.on	🏠 Alerty obecności włączone: {1}, {2}.
 pres.alerts.off	🏠 Alerty obecności wyłączone.
+pres.head.some	🏠 {1} w {2}, {3}
+pres.head.none	🏠 Brak pobytów w {1}
+pres.head.nodata	🏠 Brak danych za {1}
+pres.nights.one	{1} noc
+pres.nights.few	{1} noce
+pres.nights.many	{1} nocy
+pres.stays.one	{1} pobyt
+pres.stays.few	{1} pobyty
+pres.stays.many	{1} pobytów
+pres.phones.one	{1} telefon
+pres.phones.few	{1} telefony
+pres.phones.many	{1} telefonów
+pres.now	teraz
+pres.legend.month	Ciemny: ktoś był · jasny: krótka wizyta · biały: pusto · paski: brak danych
+pres.stays.more.one	+{1} pobyt więcej (CSV)
+pres.stays.more.few	+{1} pobyty więcej (CSV)
+pres.stays.more.many	+{1} pobytów więcej (CSV)
+pres.visits	Krótkie wizyty: {1}.
+pres.nd	Brak danych: {1}.
+pres.more	+{1} więcej
+pres.hint.day	Jeden dzień: /presence {1}
+pres.b.prev	‹ {1}
+pres.b.next	{1} ›
+pres.b.hours	Godziny
+pres.b.csv	CSV
+pres.pop.nodata	Brak danych za {1}.
+pres.wait	🏠 Dane obecności są przygotowywane, spróbuj za minutę.
+pres.unreadable	🏠 Nie można odczytać danych obecności.
+pres.hours.head	🏠 {1} – {2}, godzina po godzinie
+pres.legend.hours	Szary: nikogo · niebieski: ktoś jest, ciemniejszy = dłuższa aktywność (urządzenia domowe, np. TV, też się liczą) · paski: brak danych
+pres.now.some	Ktoś jest teraz, od {1}.
+pres.now.empty	Pusto od {1}.
+pres.now.nodata	Brak danych od {1}.
+pres.day.head	🏠 {1} · {2}
+pres.day.stay	pobyt {1} – {2}
+pres.day.visit	krótka wizyta
+pres.day.empty	pusto
+pres.day.nodata	brak danych
+pres.day.night.one	Na noc został {1} telefon.
+pres.day.night.few	Na noc zostały {1} telefony.
+pres.day.night.many	Na noc zostało {1} telefonów.
+pres.legend.day	Szary: nie ma · niebieski: jest, ciemniejszy = dłuższa aktywność · paski: brak danych
+pres.flat	Całe mieszkanie
+pres.sep	·
+pres.dupname	{1} (…{2})
+pres.more.dev.one	+{1} urządzenie więcej
+pres.more.dev.few	+{1} urządzenia więcej
+pres.more.dev.many	+{1} urządzeń więcej
+pres.nodata	🏠 Brak danych za {1}.
+pres.hint	🏠 Podaj dzień jako /presence 7.11 lub /presence 7.11.2026.
+pres.csv.cap	🏠 Wszystkie pobyty i każda godzina, jako CSV.
+pres.csv.cut	🏠 Najnowsza część, jako CSV. {1}
+pres.csv.from.stays	Pobyty od {1}.
+pres.csv.from.hours	Godziny od {1}.
+pres.csv.fail	⚠️ Nie udało się wysłać CSV, spróbuj później.
+pres.al.arr.one	🏠 <b>Ktoś przyjechał</b>\n{1} nowy telefon od {2}{3}.
+pres.al.arr.few	🏠 <b>Ktoś przyjechał</b>\n{1} nowe telefony od {2}{3}.
+pres.al.arr.many	🏠 <b>Ktoś przyjechał</b>\n{1} nowych telefonów od {2}{3}.
+pres.al.active	, aktywne: {1}
+pres.al.emp.at	🏠 <b>Mieszkanie znów puste</b>\nOstatni telefon wyszedł o {1}.
+pres.al.emp.day	🏠 <b>Mieszkanie znów puste</b>\nOstatni telefon wyszedł {1} o {2}.
+hd.head	🏠 <b>Urządzenia domowe</b>\nDotknij urządzenia, żeby zmienić: Auto, Dom, Gość.
+hd.label	{1} · {2}
+hd.s.home	Dom
+hd.s.guest	Gość
+hd.s.autohome	Auto (dom)
+hd.s.autoguest	Auto (gość)
+hd.closed	🏠 Urządzenia domowe: zamknięto.
+hd.expired	Ten przycisk wygasł, dotknij ponownie 🏠 Urządzenia domowe.
+hd.fail	⚠️ Nie udało się zapisać ustawienia, spróbuj ponownie.
+hd.none	🏠 W ostatnich 30 dniach nie widziano żadnego urządzenia.
 # test prędkości
 st.started	⏱ Test prędkości rozpoczęty, wynik za około 60 s.
 st.running	⏳ Test prędkości już trwa, wynik zaraz będzie.

@@ -505,41 +505,59 @@ nt_form_field() {
     printf '%s\r\n' "$NT_U8"
 }
 
-# nt_photo FILE TYPE CAPTION (R51): sendPhoto to the chat with the picture in FILE (TYPE image/png
-# or image/jpeg) and CAPTION as HTML (up to 1024 characters; the caller checks). The body is built
-# in a file in RAM (0600, it holds the Wi-Fi password) and deleted at once; the photo goes in as
-# bytes, by cat, between printf lines, so nothing in it is read as text. Returns 0 when it went
-# out (the message id is in NT_MSGID), 1 when the network or Telegram failed and a retry may work,
-# 2 when Telegram answered HTTP 400, which a retry would not change. A photo is not queued: it
-# answers a command, and the answer to a command is not repeated either (nt_send).
-nt_photo() {
-    case $2 in
-        image/png) _phn=wifi.png ;;
-        image/jpeg) _phn=wifi.jpg ;;
-        *) return 2 ;;
-    esac
-    _phb=$NT_RUN/photo.$$
-    _phd=lw-$(nt_now)-$$
+# nt_upload METHOD FIELD FILE NAME TYPE CAPTION MARKUP (R51, R86e, R86f): the file FILE as the multipart
+# field FIELD of METHOD (sendPhoto or sendDocument) to the chat, shown under the file name NAME with
+# the content type TYPE; CAPTION is HTML (up to 1024 characters, the caller checks; empty: none) and
+# MARKUP the JSON of the inline buttons (empty: none). The body is built in a file in RAM (0600, it
+# holds the Wi-Fi password in the QR code) and deleted at once; the file goes in as bytes, by cat,
+# between printf lines, so nothing in it is read as text. Returns 0 when it went out (the message
+# id is in NT_MSGID), 1 when the network or Telegram failed and a retry may work, 2 when Telegram
+# answered HTTP 400, which a retry would not change. An upload is not queued: it answers a command
+# or a tap, and the answer to a command is not repeated either (nt_send).
+nt_upload() {
+    _upb=$NT_RUN/upload.$$
+    _upd=lw-$(nt_now)-$$
     {
-        nt_form_field chat_id "$NT_CHAT" "$_phd"
-        nt_form_field parse_mode HTML "$_phd"
-        nt_form_field caption "$3" "$_phd"
-        printf -- '--%s\r\nContent-Disposition: form-data; name="photo"; filename="%s"\r\n' \
-            "$_phd" "$_phn"
-        printf 'Content-Type: %s\r\n\r\n' "$2"
-        cat "$1"
-        printf '\r\n--%s--\r\n' "$_phd"
-    } >"$_phb"
-    nt_post sendPhoto "$_phb" 0 "multipart/form-data; boundary=$_phd"
-    _php=$?
-    rm -f "$_phb"
-    if [ "$_php" = 0 ]; then
+        nt_form_field chat_id "$NT_CHAT" "$_upd"
+        if [ -n "$6" ]; then
+            nt_form_field parse_mode HTML "$_upd"
+            nt_form_field caption "$6" "$_upd"
+        fi
+        [ -z "$7" ] || nt_form_field reply_markup "$7" "$_upd"
+        printf -- '--%s\r\nContent-Disposition: form-data; name="%s"; filename="%s"\r\n' \
+            "$_upd" "$2" "$4"
+        printf 'Content-Type: %s\r\n\r\n' "$5"
+        cat "$3"
+        printf '\r\n--%s--\r\n' "$_upd"
+    } >"$_upb"
+    nt_post "$1" "$_upb" 0 "multipart/form-data; boundary=$_upd"
+    _upr=$?
+    rm -f "$_upb"
+    if [ "$_upr" = 0 ]; then
         NT_MSGID=$(printf '%s\n' "$NT_RESP" | jsonfilter -e '@.result.message_id' 2>/dev/null) ||
             NT_MSGID=
         return 0
     fi
     [ -n "$NT_REJECT" ] || return 1
     return 2
+}
+
+# nt_photo FILE TYPE CAPTION [MARKUP [NAME]] (R51, R86f): sendPhoto with the picture in FILE (TYPE
+# image/png or image/jpeg); MARKUP the JSON of the inline buttons, NAME the file name shown
+# (wifi.png or wifi.jpg by default). Returns as nt_upload.
+nt_photo() {
+    case $2 in
+        image/png) _phn=wifi.png ;;
+        image/jpeg) _phn=wifi.jpg ;;
+        *) return 2 ;;
+    esac
+    nt_upload sendPhoto photo "$1" "${5:-$_phn}" "$2" "$3" "${4-}"
+}
+
+# nt_document FILE NAME TYPE [CAPTION]: sendDocument with FILE shown as NAME (R86e); the caption is
+# HTML. Returns as nt_upload.
+nt_document() {
+    nt_upload sendDocument document "$1" "$2" "$3" "${4-}" ""
 }
 
 # nt_edit MESSAGE_ID TEXT [EXTRA]: new HTML text for a message of the bot; the buttons stay only
