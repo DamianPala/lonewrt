@@ -186,7 +186,7 @@ tick 5
 press 1 2 # SMS
 screen sms
 
-press 2 0 # Alerts
+press 2 0 # Settings
 tick 50
 press 2 1 # Reboot
 # the Cancel button of the question
@@ -196,10 +196,50 @@ tg_tap "$TG_CHAT" "$Q" "$NO" Alice
 pass
 # the transcript logs only messages that follow a tap; the cancel must edit the question
 lw_expect_eq "$(sent)" "$Q" "messages after the Cancel tap"
-screen alerts-reboot
+screen settings-reboot
 
 press 2 2 # Help
 screen help
+
+# Presence (R84, R86): the image of the screens above has it off, so it is turned on only now, and the
+# real recorder gets a made-up history. The month photo is drawn by the real pic.awk; the cjpeg stand-in
+# keeps its input (a plain PPM), which photos.py turns into a PNG on the laptop. The devices are made up
+# (presence.inc). The clock moves to 25 Feb 2027, because February 2027 is a month of four weeks: the
+# calendar, a short caption and the buttons then fit on one screen (a month of six weeks would push the top
+# of the calendar out of it). The other screens are done by then, and the chat shows no date.
+# shellcheck source=tests/notify/presence.inc
+. /fw/tests/notify/presence.inc
+: >>/etc/config/lw_state
+uci set lw_state.settings=settings
+uci set lw_state.settings.presence=1
+uci set lw_state.settings.alert_arrived=0
+uci set lw_state.settings.alert_empty=0
+uci commit lw_state
+mkdir -p "$T/pr/ap" /var/state /etc/crontabs
+: >/etc/crontabs/root
+export LW_PRESENCE_LEASES="$T/leases"
+tick 30
+wall_set '2027-02-25 08:02'
+pr_now "$(cat "$T/wall")"
+# pday DATE: the day number of the recorder's plans (day 0 is Monday 26 Oct 2026)
+pday() { echo $((($(date -u -d "$1" +%s) - $(date -u -d 2026-10-26 +%s)) / 86400)); }
+{
+    # the router has samples since 1 Jan, a TV in the flat all the time and no gap
+    echo "up $(pday 2027-01-01) 00:00 $(pday 2027-02-25) 08:00"
+    echo "on $TV $(pday 2027-01-01) 00:00 $(pday 2027-02-25) 08:00"
+    # two stays of a guest phone: arrive at 20:00, leave at 10:00 (5 to 8 Feb, 19 to 23 Feb)
+    echo "on $GA $(pday 2027-02-05) 20:00 $(pday 2027-02-08) 10:00"
+    echo "on $GB $(pday 2027-02-19) 20:00 $(pday 2027-02-23) 10:00"
+    # two short visits (2 and 12 Feb)
+    for v in 02 12; do echo "on $GC $(pday 2027-02-$v) 14:00 $(pday 2027-02-$v) 17:00"; done
+} | pr_load
+lw-presence class "$TV" home
+PRES=$(sent)
+press 0 3 # Presence
+lw_expect_eq "$(sent)" $((PRES + 1)) "messages after the Presence press"
+lw_expect_eq "$(cat "$G/sent/$(sent).photoname")" presence.jpg "the Presence answer is not a picture"
+cp "$T/qr/pic/last.ppm" "$T/tgp-presence.ppm"
+screen presence
 
 # ---- the transcript
 # jstr: stdin as a JSON string
@@ -280,11 +320,16 @@ EOF
                 printf '%s{"id":%s,"from":"bot","time":"%s","text":%s' "$sep" "$id" "$a" \
                     "$(msg_text "$b" | jstr)"
                 [ "$(msg_mode "$b")" != HTML ] || printf ',"parse_mode":"HTML"'
-                if [ -f "$G/sent/$b.photo" ]; then
+                if [ -f "$G/sent/$b.photo" ] && [ "$(cat "$G/sent/$b.photoname")" = presence.jpg ]; then
+                    # the month photo: the PPM that pic.awk made, as gzip in hex, turned into a PNG
+                    # later by photos.py (the sandbox has neither image tools nor base64)
+                    printf ',"photo_ppm":"%s"' "$(gzip -c "$T/tgp-presence.ppm" | hexdump -v -e '/1 "%02x"')"
+                elif [ -f "$G/sent/$b.photo" ]; then
                     # a photo: the QR code of the Nth picture the bot made, drawn later by photos.py
                     nphoto=$((nphoto + 1))
                     printf ',"photo_qr":%s' "$(qr_text "$nphoto" | jstr)"
-                else
+                fi
+                if [ ! -f "$G/sent/$b.photo" ] || [ "$(cat "$G/sent/$b.photoname")" = presence.jpg ]; then
                     _ik=$(jrows "$(msg_markup "$b")" inline_keyboard)
                     [ "$_ik" = '[]' ] || printf ',"inline_keyboard":%s' "$_ik"
                 fi

@@ -21,7 +21,9 @@ A snap Chromium cannot read some paths; use `google-chrome` if the PNGs stay emp
 
 The Wi-Fi screen is a photo (SPEC R51). The scenario's QR tools are stand-ins that draw no real code, so the transcript carries the text of the code as `photo_qr`, and `run.sh` has `photos.py` draw it with the laptop's `qrencode` (needed for the scenario; `apt install qrencode`) into `qr-<id>.png` next to the transcript, set as the message's `photo`. The picture is a PNG of the same text, where the router sends a JPEG.
 
-Output in the out directory: `transcript.json` and `qr-<id>.png` (scenario only), one `<screen>.html` and `<screen>.png` per screen, `index.html` with all screens side by side.
+The last screen, `presence`, is the month photo of `/presence` (SPEC R86) with its caption and buttons. The scenario turns presence on at the end, gives the real recorder a made-up history and lets the real `pic.awk` draw the calendar; the `cjpeg` stand-in keeps its input, a plain PPM. The sandbox has no image tools, so the transcript carries that PPM as `photo_ppm` (gzip in hex) and `photos.py` writes it as `pic-<id>.png`, set as the message's `photo`, with the same pixels. The clock of that last step is in February 2027, a month of four weeks, because the calendar, the caption and the buttons of a six-week month do not fit on one screen.
+
+Output in the out directory: `transcript.json`, `qr-<id>.png` and `pic-<id>.png` (scenario only), one `<screen>.html` and `<screen>.png` per screen, `index.html` with all screens side by side.
 
 ## Transcript format
 
@@ -47,7 +49,7 @@ Plain JSON, one object:
 | `title` | chat title in the top bar (`--title` replaces it) |
 | `members` | member count under the title |
 | `bot_name` | sender name on the bot's bubbles and in quotes; default is `title` |
-| `keyboard` | the reply keyboard: rows of button labels (3 x 3 for the router bot) |
+| `keyboard` | the reply keyboard: rows of button labels (rows of 4, 3 and 3 for the router bot) |
 | `messages` | in chat order. `id` is unique; `from` is `bot` or `user`; `time` is `HH:MM`; `text` is plain text with `\n` for line breaks |
 | `reply_to` | optional, the `id` of an earlier message; shown as the quote block (sender, first line of the text). In a group the client sends a reply-keyboard press as a reply to the message that carried the keyboard, so every `user` message of the scenario has `reply_to` of the greeting |
 | `inline_keyboard` | optional, on a `bot` message: rows of button labels shown under the bubble |

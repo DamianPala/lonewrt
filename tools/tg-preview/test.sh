@@ -24,14 +24,14 @@ msgs = {m["id"]: m for m in data["messages"]}
 texts = "\n".join(m["text"] for m in data["messages"] if m["from"] == "bot")
 
 want = ["status", "wifi", "devices", "name-pick", "name-done", "devices-named", "balance", "sms",
-        "alerts-reboot", "help"]
+        "settings-reboot", "help", "presence"]
 assert [s["name"] for s in data["screens"]] == want, data["screens"]
 assert all(s["last"] in msgs for s in data["screens"])
 assert data["title"] == "Home Router" and data["members"] == 2
-assert [len(r) for r in data["keyboard"]] == [3, 3, 3], data["keyboard"]
+assert [len(r) for r in data["keyboard"]] == [4, 3, 3], data["keyboard"]
 
 users = [m for m in data["messages"] if m["from"] == "user"]
-assert len(users) == 10, len(users)
+assert len(users) == 11, len(users)
 # the reset note is a message of its own, the greeting (id 2) carries the keyboard, and a tap is a
 # reply to the greeting, so no tap quotes "Router was reset"
 note, greeting = data["messages"][0], data["messages"][1]
@@ -46,7 +46,7 @@ assert reply["reply_to"] == prompt["id"], "the name is not a reply to the prompt
 bots = [m for m in data["messages"] if m["from"] == "bot"]
 assert all(m.get("parse_mode") == "HTML" for m in bots), "a bot message without parse_mode HTML"
 assert users[0]["text"] == "\U0001f7e2 Status" and users[0]["time"] == "07:58", users[0]
-assert users[-1]["time"] == "08:01", users[-1]
+assert users[-1]["time"] == "08:02" and users[-1]["text"] == "\U0001f3e0 Presence", users[-1]
 
 for needle in [
     "\U0001f504 <b>Router was reset to its built-in settings.</b>\nEarlier logs and saved SMS are gone.",
@@ -64,7 +64,7 @@ for needle in [
     "<blockquote>Telekom 1466, today ",
     "= Balance 0.31 EUR, valid until 5 Jan",
     "\U0001f4e5 <b>Newest 5 of 25 SMS</b>",
-    "\U0001f514 <b>Automatic messages</b>",
+    "⚙️ <b>Settings</b>",
     "Restart cancelled.",
     "\U0001f7e2 <b>Status</b> – is the internet OK",
 ]:
@@ -74,8 +74,8 @@ for needle in [
 assert "Asked Telekom" not in texts, "the acknowledgement of /balance stayed in the chat"
 balance = next(m for m in data["messages"] if m["text"].startswith("\U0001f4b6 <b>Balance:"))
 assert next(s for s in data["screens"] if s["name"] == "balance")["last"] == balance["id"]
-alerts = next(m for m in data["messages"] if m["text"].startswith("\U0001f514 <b>Automatic"))
-assert alerts["inline_keyboard"] == [["2G backup: turn off"]], alerts
+settings = next(m for m in data["messages"] if m["text"].startswith("⚙️ <b>Settings</b>"))
+assert settings["inline_keyboard"] == [["English ✓", "Polski"], ["2G backup alert: turn off"]], settings
 cancelled = next(m for m in data["messages"] if m["text"] == "Restart cancelled.")
 assert "inline_keyboard" not in cancelled, "the cancelled question kept its buttons"
 # the naming flow (R50): the button under /devices, the list as it was sent (unnamed first, short
@@ -88,7 +88,15 @@ assert by_screen["name-pick"]["inline_keyboard"] == [
 assert by_screen["name-done"]["text"].startswith("\u2705 "), by_screen["name-done"]
 assert "• Kate's iPhone · 11.0 GB" in by_screen["devices-named"]["text"]
 assert "Unknown device (…3c:5d)" not in by_screen["devices-named"]["text"]
-assert bots[-1]["text"].startswith("\u2753 <b>What the buttons do</b>"), "the chat does not end with help"
+assert by_screen["help"]["text"].startswith("\u2753 <b>What the buttons do</b>"), "the help screen is not the help"
+# R86: /presence is a photo with the month's caption and its buttons, on made-up data; the picture is
+# the PPM that the real pic.awk made, as gzip in hex, and the chat ends with it
+presence = bots[-1]
+assert by_screen["presence"] is presence, "the chat does not end with the presence screen"
+assert presence["text"].startswith("\U0001f3e0 7 nights in February, across 2 stays\n<pre>"), presence["text"]
+assert presence["inline_keyboard"] == [["\u2039 January", "Hours", "CSV"], ["Year"]], presence
+assert len(presence["photo_ppm"]) > 100 and "photo" not in presence, "no picture in the presence message"
+assert sum("photo_ppm" in m for m in data["messages"]) == 1, "more than one presence picture"
 # R51: /wifi is a photo; the transcript holds the text of its QR code and the forwardable caption
 wifi = next(m for m in data["messages"] if m["text"].startswith("\U0001f4f6 <b>Wi-Fi</b>"))
 assert next(s for s in data["screens"] if s["name"] == "wifi")["last"] == wifi["id"]
@@ -98,7 +106,7 @@ assert "inline_keyboard" not in wifi and "photo" not in wifi, wifi
 assert sum("photo_qr" in m for m in data["messages"]) == 1, "more than one photo in the chat"
 assert "\U0001f4f6 <b>Wi-Fi</b> \u2013 name, password and a QR code for guests" in texts, "help line"
 PYEOF
-grep -q 'Router was reset to its built-in settings' "$FW/src/files/usr/lib/lw/notify.sh" ||
+grep -q 'Router was reset to its built-in settings' "$FW/src/files/usr/share/lw/lang/en.txt" ||
     fail "the reset note moved in the bot's code: update this test"
 
 # ---- the renderer: text is escaped, commands and numbers are links, bad input is refused
@@ -347,6 +355,34 @@ print(next(m["photo"] for m in json.load(open(sys.argv[1]))["messages"] if "phot
         fail "the drawn photo does not read back as the Wi-Fi code"
     python3 "$HERE/render.py" "$work/qr/t.json" "$work/qr/out" >/dev/null || fail "the drawn photo does not render"
     grep -qF '<img src="data:image/png;base64,' "$work/qr/out/wifi.html" || fail "no photo on the wifi screen"
+    # the presence picture: the PPM of the scenario as a PNG of the same size and colours
+    python3 -I - "$work/qr/t.json" "$work/t.json" <<'PYEOF' || fail "photos.py made no presence picture"
+import gzip
+import json
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+done = json.load(open(sys.argv[1], encoding="utf-8"))
+raw = json.load(open(sys.argv[2], encoding="utf-8"))
+msg = next(m for m in done["messages"] if m["id"] == done["screens"][-1]["last"])
+assert msg["photo"] == "pic-%d.png" % msg["id"] and "photo_ppm" not in msg, msg
+png = (Path(sys.argv[1]).parent / msg["photo"]).read_bytes()
+assert png[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+width, height = struct.unpack(">II", png[16:24])
+ppm = gzip.decompress(bytes.fromhex(next(m for m in raw["messages"] if "photo_ppm" in m)["photo_ppm"])).split()
+assert (width, height) == (int(ppm[1]), int(ppm[2])) == (684, 411), (width, height, ppm[1:3])
+# the first pixel of the picture is white and the pixels of the PNG are the PPM's, row by row
+idat = png[png.index(b"IDAT") + 4 : png.index(b"IEND") - 8]
+rows = zlib.decompress(idat)
+assert len(rows) == height * (1 + 3 * width) and rows[:4] == b"\x00\xff\xff\xff", "the first pixel"
+assert list(rows[1 : 1 + 3 * width]) == [int(v) for v in ppm[4 : 4 + 3 * width]], "the first row"
+PYEOF
+    grep -qF '<img src="data:image/png;base64,' "$work/qr/out/presence.html" || fail "no photo on the presence screen"
+    printf '%s' '{"messages":[{"id":1,"from":"bot","time":"1:00","photo_ppm":"zz"}]}' >"$work/qr/badppm.json"
+    ! python3 -I "$HERE/photos.py" "$work/qr/badppm.json" 2>"$work/qr/b.err" || fail "a broken photo_ppm is accepted"
+    grep -qF 'photo_ppm is not gzip in hex' "$work/qr/b.err" || fail "no clear error for a broken photo_ppm"
     printf '%s' '{"messages":[{"id":1,"from":"bot","time":"1:00","text":"x"}]}' >"$work/qr/none.json"
     cp "$work/qr/none.json" "$work/qr/none.before"
     python3 -I "$HERE/photos.py" "$work/qr/none.json" || fail "photos.py failed on a transcript without photos"

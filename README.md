@@ -8,7 +8,7 @@ The image is experimental: it runs on one router in daily use, so expect rough e
 
 What the chat looks like, with the keyboard that saves remembering commands (made-up data):
 
-<img src="docs/img/telegram-status.png" width="260" alt="Telegram chat: a tap on Status and the router's reply with signal, Wi-Fi, balance, data and uptime"> <img src="docs/img/telegram-wifi.png" width="260" alt="A tap on Wi-Fi: a QR code photo with the network name and password, ready to forward to a guest"> <img src="docs/img/telegram-devices.png" width="260" alt="A tap on Devices: connected and earlier devices with their data this month, and the button to name a device">
+<img src="docs/img/telegram-status.png" width="195" alt="Telegram chat: a tap on Status and the router's reply with signal, Wi-Fi, balance, data and uptime"> <img src="docs/img/telegram-wifi.png" width="195" alt="A tap on Wi-Fi: a QR code photo with the network name and password, ready to forward to a guest"> <img src="docs/img/telegram-devices.png" width="195" alt="A tap on Devices: connected and earlier devices with their data this month, and the button to name a device"> <img src="docs/img/telegram-presence.png" width="195" alt="A tap on Presence: a month calendar of the days someone was in the flat, the stays under it, and buttons for the month before, Hours, CSV and the last 12 months (Year)">
 
 ## What it solves
 
@@ -25,7 +25,7 @@ For a router you cannot walk up to: a rental flat, a holiday home, a cabin, a sm
 ## Presence
 
 With presence on, the router notes every 5 minutes which phones and home devices (the TV and the like) are in the flat and whether they are in use. It keeps a year of it.
-You see a month calendar of the days someone was there, the last 12 months in one picture, the stays with their nights, the hours of the last 30 days and one day with a row per device. Telegram shows it with the `🏠 Presence` button; the LuCI page Status > Presence shows it too and downloads the stays and hours as CSV.
+You see a month calendar of the days someone was there, the last 12 months in one picture (the Year button), the stays with their nights, the hours of the last 30 days and one day with a row per device. Telegram shows it with the `🏠 Presence` button; the LuCI page Status > Presence shows it too and downloads the stays and hours as CSV.
 Two alerts, "Someone arrived" and "Flat empty again", can be turned on in Settings.
 
 - **Off by default.** The generic image has presence off. Your profile sets it for the first start (`PRESENCE`), and LuCI's Status > Presence switch changes it afterwards. The bot cannot switch it.
@@ -36,7 +36,7 @@ Two alerts, "Someone arrived" and "Flat empty again", can be turned on in Settin
 
 - A ZTE MF289F that already runs OpenWrt. The build targets OpenWrt 25.12.6.
 - Either a Linux x86_64 build host, or no Linux at all: a web browser, a GitHub account and the router's web page (LuCI), see [Build without Linux](#build-without-linux). The tools the Linux host needs are listed in [docs/development.md](docs/development.md#build-host).
-- For the notifications, a Telegram bot token and a chat. For remote access, your own WireGuard server or a free Tailscale account, see [Remote access](#remote-access). For the heartbeat, a healthchecks.io check. Each is optional.
+- For the notifications, a Telegram bot token and a chat. A bot from @BotFather needs no `/setcommands` or photo: it sets its own command list and profile photo, and the group's photo too when it is an administrator with "Change group info" (it never replaces a photo you set). For remote access, your own WireGuard server or a free Tailscale account, see [Remote access](#remote-access). For the heartbeat, a healthchecks.io check. Each is optional.
 
 | You have | Start at |
 |---|---|
