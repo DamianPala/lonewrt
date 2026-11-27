@@ -20,9 +20,10 @@ pr_at 8 0 0
 lw_expect_eq "$(class_of "$TV")" home "the TV before recording"
 lw_expect_eq "$(class_of "$GL")" guest "a factory-address laptop of a guest"
 
-# the columns of the view: mac name link setting class first last now always days
+# the columns of the view: mac name link setting class first last now always days, the class Auto
+# gives and the setting the table was made with (R83j)
 line=$(pr_q classes 0 | awk -F'\t' -v m="$(colon "$TV")" '$2 == m')
-lw_expect_eq "$line" "V	$(colon "$TV")	Unknown device (…00:01)	wifi	auto	home	$PR_E0	$((PR_E0 + 8 * 86400 - 300))	1	1	8" \
+lw_expect_eq "$line" "V	$(colon "$TV")	Unknown device (…00:01)	wifi	auto	home	$PR_E0	$((PR_E0 + 8 * 86400 - 300))	1	1	8	home	a" \
     "the columns of the classes view"
 
 # the TV with a guest from the first day on, and no empty stretch: a guest (no evidence of home)

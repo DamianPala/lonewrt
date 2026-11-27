@@ -271,9 +271,52 @@ _w=0
 while [ ! -s /tmp/lw-presence/cache.failed ] && [ "$_w" -lt 20 ]; do sleep 1; _w=$((_w + 1)); done
 [ -s /tmp/lw-presence/cache.failed ] || lw_fail "the build of a broken history did not fail"
 lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 2 "ready after a failed build"
+# R83i: the failure files get one mtime whatever the timing of the builds, so only the recorder's id can
+# tell one failed build from the next
+same_mtime() { touch -d '2030-01-01 00:00:00' /tmp/lw-presence/cache.failed /tmp/lw-presence/cache.failid; }
+same_mtime
 pb_ask /presence
 lw_expect_eq "$(last_text)" '🏠 Presence data cannot be read.' "the answer after a failed build"
 case $(cat "$T/syslog") in *'lw-notify: presence data not shown: the class table could not be built'*) ;; *) lw_fail "no syslog line: $(cat "$T/syslog")" ;; esac
+# R83i: one syslog line per failed build, not one per answer, and not again after the service restarts
+# (its scratch files are gone, the recorder's failure state is not)
+logged() { grep -c 'lw-notify: presence data not shown' "$T/syslog"; }
+# failed_build SETTING ID: a real failed build with the id ID (a class change starts one, detached)
+failed_build() {
+    lw-presence class "$TV" "$1"
+    _w=0
+    while [ "$(cat /tmp/lw-presence/cache.failid 2>/dev/null)" != "$2" ] && [ "$_w" -lt 20 ]; do sleep 1; _w=$((_w + 1)); done
+    lw_expect_eq "$(cat /tmp/lw-presence/cache.failid)" "$2" "the id of the failed build"
+    # published: `ready` says the build for this setting failed (2), then both files get the same mtime
+    _w=0
+    while [ "$(lw-presence ready >/dev/null 2>&1; echo $?)" != 2 ] && [ "$_w" -lt 20 ]; do sleep 1; _w=$((_w + 1)); done
+    lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 2 "the new failure is published"
+    same_mtime
+}
+pb_ask /presence
+pb_ask /presence
+lw_expect_eq "$(logged)" 1 "three answers after one failed build: one line"
+rm -rf /tmp/lw-notify
+passes 2   # the first passes only find the update offset again
+pb_ask /presence
+lw_expect_eq "$(last_text)" '🏠 Presence data cannot be read.' "the answer after a restart of the service"
+lw_expect_eq "$(logged)" 1 "a restart of the service: the same failure is not logged again"
+# a second failed build, in the same second as the first, is a new failure
+failed_build guest 2
+pb_ask /presence
+pb_ask /presence
+lw_expect_eq "$(logged)" 2 "a second failed build: one more line"
+# fail, recover, fail: one more line
+cp /fw/src/files/usr/share/lw/presence/pass1.awk /usr/share/lw/presence/pass1.awk
+lw-presence class "$TV" home
+pb_ready
+pb_ask /presence
+lw_expect_eq "$(logged)" 2 "after a recovery nothing is logged"
+printf 'BEGIN { exit 1 }\n' >/usr/share/lw/presence/pass1.awk
+failed_build guest 3
+pb_ask /presence
+pb_ask /presence
+lw_expect_eq "$(logged)" 3 "fail, recover, fail: logged again"
 export LW_PRESENCE_CACHE_FG=1
 cp /fw/src/files/usr/share/lw/presence/pass1.awk /usr/share/lw/presence/pass1.awk
 

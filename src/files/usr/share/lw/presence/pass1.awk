@@ -146,11 +146,15 @@ END {
     today = ldn(now)
     for (m in nd) {
         s = set[m]
+        # R83j: ac is what Auto gives this device, kept for the device lists while the next table is
+        # made after the setting goes back to Auto. It is worked out from this pass's own counters,
+        # so a device set to Guest counts as a reference device to itself (a limit of the estimate)
+        ac = (is_la(m) || !(freq(m) && (qual1(m) || qual2(m)))) ? "g" : "h"
         if (s == "home") c = "h"
-        else if (s == "guest" || is_la(m)) c = "g"
-        else c = (freq(m) && (qual1(m) || qual2(m))) ? "h" : "g"
+        else if (s == "guest") c = "g"
+        else c = ac
         al = always(m)
-        printf "K %s %s %s %d %d %d %d\n", m, c, (s == "home" ? "h" : (s == "guest" ? "g" : "a")), fs[m], ls[m], al, nd[m]
+        printf "K %s %s %s %d %d %d %d %s\n", m, c, (s == "home" ? "h" : (s == "guest" ? "g" : "a")), fs[m], ls[m], al, nd[m], ac
     }
     printf "L %d %d\n", LE - 1, mins
 }

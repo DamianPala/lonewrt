@@ -383,6 +383,33 @@ pr_expect_has "$OUT" '^\{"presence":"on","ready":true,"today":' "after the build
 pr_expect_no "$OUT" '"stale"' "and carries no stale"
 rm -f "$T/pr/nice-delay"
 
+# R83j: a device set back to Auto shows Auto with the class Auto gives, not the old Home, while the new
+# cache is made (the laptop has a factory address and no evidence: Auto makes it a guest)
+pr_world 1
+unset LW_PRESENCE_CACHE_FG
+act class 00:cc:00:00:00:01 home
+n=0
+while ! lw-presence ready; do
+    n=$((n + 1))
+    [ "$n" -le 30 ] || lw_fail "the detached build never finished"
+    sleep 1
+done
+act summary
+pr_expect_has "$OUT" '"mac":"00:CC:00:00:00:01","name":"[^"]*","link":"wifi","setting":"home","class":"home"' "setup: the laptop is Home"
+echo 3 >"$T/pr/nice-delay"
+act class 00:cc:00:00:00:01 auto
+act summary
+pr_expect_has "$OUT" '"stale":true' "setup: the previous cache answers"
+pr_expect_has "$OUT" '"mac":"00:CC:00:00:00:01","name":"[^"]*","link":"wifi","setting":"auto","class":"guest"' "the laptop is Auto (guest) at once"
+n=0
+while ! lw-presence ready; do
+    n=$((n + 1))
+    [ "$n" -le 30 ] || lw_fail "the detached build never finished"
+    sleep 1
+done
+rm -f "$T/pr/nice-delay"
+export LW_PRESENCE_CACHE_FG=1
+
 # --- bad calls in general -----------------------------------------------------------------------------------
 for bad in "" "frobnicate" "summary extra" "SUMMARY" "summary;id" "csv stays extra" "presence on extra"; do
     # shellcheck disable=SC2086

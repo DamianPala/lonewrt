@@ -20,8 +20,9 @@
 # or did not run) neither ends nor resets either wait; the waits are clock time over the samples
 # there are, and an event qualifies at the first sample after its wait with the condition still
 # true. When the last phone left at night (from K_NIGHT_FROM to K_NIGHT_TO o'clock) it waits for
-# K_HOLD_TO o'clock and is dropped if a guest device came back before. Neither is reported when its first sample lies in the first K_BOOT
-# blocks of the history, nor when it came to hold more than K_FRESH slots ago (an old condition
+# K_HOLD_TO o'clock, to the first sample at or after it, and is dropped if a guest device came back
+# before or in it. Neither is reported when its first sample lies in the first K_BOOT blocks of the
+# history, nor when it came to hold more than K_FRESH slots ago (an old condition
 # that nobody asked about: an alert switched on later, a restart).
 function guest(m) { return !(m in home) }
 BEGIN {
@@ -89,7 +90,13 @@ function departure(rs, re,   l, q, dn, x, held, i) {
         dn = fdiv(x, 86400)
         if (x - dn * 86400 >= K_NIGHT_FROM * 3600) dn++
         q = utc_of_local(dn * 86400 + K_HOLD_TO * 3600) / 300
-        for (i = re + 1; i <= n && sl[i] <= q; i++) if (sg[i] > 0) return
+        # R85b: the hold ends at the first sample at or after K_HOLD_TO o'clock, so a guest seen at
+        # that sample, when the one at 09:00 is missing (R85k), drops the report as one at 09:00 does
+        # R85i: the condition first holds at that sample, so the hour of freshness counts from it
+        for (i = re + 1; i <= n; i++) {
+            if (sg[i] > 0) return
+            if (sl[i] >= q) { q = sl[i]; break }
+        }
     } else {
         q = l + K_DEPART
         for (i = re + 1; i <= n && sl[i] < q; i++) if (sg[i] > 0) return

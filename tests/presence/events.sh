@@ -113,6 +113,71 @@ EOF
 lw_expect_eq "$(events)" "$FIRST-e-5909795	empty	pending	1772938500	1" "the leaving after the phone came back at night is the event"
 lw_expect_eq "$(grep -c . /etc/lw-presence/events)" 1 "no event for the cancelled leaving"
 
+# R85b: the hold ends at the first sample at or after 09:00. With the 09:00 sample missing, a guest
+# who is there at the 09:05 sample cancels the report as one at 09:00 would; none there, it is sent
+pr_setup
+sw 1 1
+lw-presence class "$TV" home
+pr_load <<EOF
+up 0 00:00 0 02:00
+on $TV 0 00:00 0 02:00
+up 5 20:00 6 09:00
+on $TV 5 20:00 6 09:00
+on $GB:a 5 20:00 5 23:00
+up 6 09:05 6 12:00
+on $TV 6 09:05 6 12:00
+on $GB:a 6 09:05 6 09:20
+EOF
+[ ! -s /etc/lw-presence/events ] || lw_fail "a guest at the first sample after 09:00 did not cancel the held report: $(events)"
+pr_setup
+sw 1 1
+lw-presence class "$TV" home
+pr_load <<EOF
+up 0 00:00 0 02:00
+on $TV 0 00:00 0 02:00
+up 5 20:00 6 09:00
+on $TV 5 20:00 6 09:00
+on $GB:a 5 20:00 5 23:00
+up 6 09:05 6 12:00
+on $TV 6 09:05 6 12:00
+EOF
+lw_expect_eq "$(events)" "$FIRST-e-5909735	empty	pending	1772920500	1" "no guest at the first sample after 09:00: the held report is sent"
+
+# R85b, R85i: the hold ends at the first sample after 09:00 even when that is at noon, with no guest in
+# it, and the hour of R85i counts from that sample: the alert goes out then. A report that is only
+# detected more than 1 h after that sample (the switch was off, a replay) still expires
+pr_setup
+sw 1 1
+lw-presence class "$TV" home
+pr_load <<EOF
+up 0 00:00 0 02:00
+on $TV 0 00:00 0 02:00
+up 5 20:00 6 09:00
+on $TV 5 20:00 6 09:00
+on $GB:a 5 20:00 5 23:00
+up 6 12:00 6 12:05
+on $TV 6 12:00 6 12:05
+EOF
+lw_expect_eq "$(events)" "$FIRST-e-5909735	empty	pending	1772920500	1" "the first sample after 09:00 is at noon: the held report is sent"
+pr_setup
+sw 1 0
+lw-presence class "$TV" home
+pr_load <<EOF
+up 0 00:00 0 02:00
+on $TV 0 00:00 0 02:00
+up 5 20:00 6 09:00
+on $TV 5 20:00 6 09:00
+on $GB:a 5 20:00 5 23:00
+up 6 12:00 6 12:05
+on $TV 6 12:00 6 12:05
+EOF
+sw 1 1
+pr_load <<EOF
+up 6 13:30 6 13:35
+on $TV 6 13:30 6 13:35
+EOF
+[ ! -s /etc/lw-presence/events ] || lw_fail "a report detected 90 min after the hold ended was sent: $(events)"
+
 # the Home set the live check uses (every device not in it is a guest) is the class table of the cache:
 # made at the first event pass, at a class setting change and when the history on flash changes (the
 # 6-hour write); a setting written behind its back is picked up by the next pass (its key changes)

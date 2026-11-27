@@ -16,14 +16,15 @@
 # rows of the devices (from the stream of that month alone, which starts with a snapshot).
 # R79b: an explicit setting (C line, the settings the cache was made with) wins, also for a device not
 # in the table. R83j: the device list (view classes) shows the settings stored now (D lines) and
-# what the table decided for a device on Auto
+# what the table decided for a device on Auto; for a device whose setting went back to Auto after an
+# explicit one, what Auto gave in the table (field 12 of a V line; field 13 is the setting the table was made with, `a`, `h` or `g`, which the bot's open list uses to see whether that estimate is exact)
 function cl(m) {
     if (m in cset) return cset[m] == "home" ? "h" : "g"
     return (m in cls) ? cls[m] : "g"
 }
 function dcl(m) {
     if (m in dset) return dset[m] == "home" ? "h" : "g"
-    return (m in cls) ? cls[m] : "g"
+    return (m in kac) ? kac[m] : "g"
 }
 function nm(m) {
     if (m in oname) return oname[m]
@@ -171,7 +172,7 @@ function run(a, b,   s, e, n, m, l) {
 
 # --- the stream ---------------------------------------------------------------------------------
 $1 == "X" { if ($2 == "now") now = $3 + 0; else if ($2 == "nowslot") nowslot = $3 + 0; next }
-$1 == "K" { cls[$2] = $3; set[$2] = $4; kf[$2] = $5 + 0; kl[$2] = $6 + 0; kal[$2] = $7 + 0; kd[$2] = $8 + 0; next }
+$1 == "K" { cls[$2] = $3; kac[$2] = ($9 == "" ? $3 : $9); set[$2] = $4; kf[$2] = $5 + 0; kl[$2] = $6 + 0; kal[$2] = $7 + 0; kd[$2] = $8 + 0; next }
 $1 == "N" { split($0, f, "\t"); dlink[f[2]] = f[3]; dfs[f[2]] = f[4] + 0; dls[f[2]] = f[5] + 0; dname[f[2]] = f[6]; ndev++; next }
 $1 == "O" { split($0, f, "\t"); oname[f[2]] = f[3]; next }
 $1 == "C" { cset[$2] = $3; next }
@@ -400,9 +401,9 @@ function view_classes(   m, n, i, j, t, days, nowp) {
     for (i = 1; i <= n; i++) {
         m = order[i]
         nowp = ((m in pres) && last >= 0 && now - last * 300 <= K_STALE) ? 1 : 0
-        printf "V\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", macfmt(m), nm(m), (m in dlink) ? dlink[m] : "wifi",
+        printf "V\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n", macfmt(m), nm(m), (m in dlink) ? dlink[m] : "wifi",
             (m in dset) ? dset[m] : "auto", dcl(m) == "h" ? "home" : "guest",
-            kf[m] * 300, kl[m] * 300, nowp, kal[m], kd[m]
+            kf[m] * 300, kl[m] * 300, nowp, kal[m], kd[m], ((m in kac) ? kac[m] : "g") == "h" ? "home" : "guest", (m in set) ? set[m] : "-"
     }
 }
 function view_csvstays(   i, n, line, size, from, k, cap) {

@@ -285,3 +285,30 @@ rc=0
 pr_q now >/dev/null 2>&1 || rc=$?
 unset LW_PRESENCE_LIB
 lw_expect_eq "$rc" 1 "a read after a failed build for a class change fails"
+
+# R83j, a device set back to Auto: while the new cache is made, the device list shows the stored
+# setting, Auto, with the class Auto gives, not the class of the setting it had. The laptop has a
+# factory address and no evidence, so Auto makes it a guest; set to Home it is a home device
+pr_setup
+pr_load <<EOF2
+up 0 00:00 8 00:00
+on $TV 0 00:00 8 00:00
+on $GL 3 10:00 3 14:00
+EOF2
+pr_at 8 0 5
+lw-presence class "$GL" home
+pr_expect_has "$(pr_q classes 0)" "^V	$(colon "$GL")	.*	home	home	" "setup: the laptop is Home"
+export LW_PRESENCE_CACHE_FG=
+echo 4 >"$T/pr/nice-delay"
+lw-presence class "$GL" auto
+lw_expect_eq "$(lw-presence ready >/dev/null 2>&1; echo $?)" 3 "the previous cache answers"
+classes_out=$(pr_q classes 0)
+multi_out=$(lw-presence query multi now classes:0)
+pr_expect_has "$classes_out" "^V	$(colon "$GL")	.*	auto	guest	" "Auto with its own class, not the old Home"
+pr_expect_has "$multi_out" "^V	$(colon "$GL")	.*	auto	guest	" "a multi read says the same"
+pr_expect_has "$classes_out" "^V	$(colon "$TV")	.*	auto	home	.*	home	a$" "an Auto device keeps its class"
+pr_expect_has "$classes_out" "^V	$(colon "$GL")	.*	guest	h$" "fields 12 and 13: what Auto gives, the setting of the table"
+sleep 8
+rm "$T/pr/nice-delay"
+export LW_PRESENCE_CACHE_FG=1
+pr_expect_has "$(pr_q classes 0)" "^V	$(colon "$GL")	.*	auto	guest	" "the new cache says the same"

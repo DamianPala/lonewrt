@@ -17,6 +17,8 @@ NT_PR_BIN=${LW_NOTIFY_PRESENCE:-/usr/sbin/lw-presence}
 NT_PR_LIB=${LW_NOTIFY_PRESENCE_LIB:-/usr/share/lw/presence}
 # where the recorder keeps its events, for the quick look before a pass forks anything (R85c)
 NT_PR_FLASH=${LW_PRESENCE_FLASH:-/etc/lw-presence}
+# and its files in RAM (the marker of a failed class table build)
+NT_PR_RUN=${LW_PRESENCE_RUN:-/tmp/lw-presence}
 # R37: an answer within 30 s; a read that takes longer is given up
 NT_PR_LIMIT=${LW_NOTIFY_PR_LIMIT:-25}
 # alerts sent in one pass; the rest wait for the next one
@@ -81,6 +83,17 @@ nt_pres_awk() {
     awk -f "$NT_PR_LIB/bot.awk" -v mode="$_pam" -v mon="$NT_PR_MON" -v max=3 -v dmax=5 "$@"
 }
 
+# nt_pres_log_failed (R83i): one syslog line per failed build, not one per answer. The recorder numbers
+# its failed builds (`cache.failid`); the last id logged stays next to it, in the recorder's RAM and out of
+# the bot's scratch files, so a restart of the service does not log the same failure again.
+nt_pres_log_failed() {
+    _plk=$(cat "$NT_PR_RUN/cache.failid" 2>/dev/null) || _plk=
+    : "${_plk:=unknown}"
+    [ "$_plk" != "$(cat "$NT_PR_RUN/cache.failid.logged" 2>/dev/null)" ] || return 0
+    lw_log "$NT_TAG" "presence data not shown: the class table could not be built"
+    printf '%s\n' "$_plk" >"$NT_PR_RUN/cache.failid.logged"
+}
+
 # nt_pres_gate: the answer can be given now: the clock is right and the recorder's cache is ready. Not
 # yet: a tap gets a pop-up and a command one line, nothing else (R86). Returns 1 then. `ready` exits 2
 # when the cache build failed: that answer says the data cannot be read, not "being prepared". It exits
@@ -92,9 +105,9 @@ nt_pres_gate() {
     case $_pgr in 0 | 3) return 0 ;; esac
     _pgt=$(nt_t pres.wait)
     if [ "$_pgr" = 2 ]; then
-        # the build of the class table failed (not "still being made"): say so, and log it once per answer
+        # the build of the class table failed (not "still being made"): say so (R83i)
         _pgt=$(nt_t pres.unreadable)
-        lw_log "$NT_TAG" "presence data not shown: the class table could not be built"
+        nt_pres_log_failed
     fi
     if [ -n "$NT_CB" ]; then
         nt_answer "$NT_CB" "&text=$(nt_urlencode "$_pgt")"
@@ -772,7 +785,10 @@ nt_hd_open() {
     # the rows of the devices: a setting or a guest first, in the order of the recorder (newest seen
     # first), then the home devices of Auto; the names as plain text, cleaned, the unknown ones in words
     awk -F'\t' -v max="$NT_HD_MAX" '
-        $1 == "V" { m[++n] = $2; nm[n] = $3; st[n] = $5; cl[n] = $6 }
+        # R83j: the class column is what Auto gives (field 12), not the class of the stored setting,
+        # so a device tapped back to Auto shows Auto (its class) even when it was Home or Guest when
+        # the list opened
+        $1 == "V" { m[++n] = $2; nm[n] = $3; st[n] = $5; cl[n] = ($12 != "" ? $12 : $6) }
         END {
             for (pass = 1; pass <= 2; pass++)
                 for (i = 1; i <= n; i++)
@@ -806,16 +822,27 @@ nt_hd_open() {
 }
 
 # nt_hd_resettle: the setting of every device of the open list as the recorder stored it now (its class
-# settings file), so a tap shows the stored state at once; what Auto decided stays as it was when the
-# list opened (the cache is made again behind the tap, the views use the old one meanwhile).
+# settings file), so a tap shows the stored state at once. R83j: what Auto gives is refreshed from the table
+# the recorder can serve now (V fields 12 and 13), except for a device that table holds set to Guest: its
+# estimate counts the device itself as a reference device, so the figure of the list stays. No table
+# (the recorder is not ready) leaves every figure as it was.
 nt_hd_resettle() {
-    CLS=$(cat "$NT_PR_FLASH/classes" 2>/dev/null) awk -F'\t' -v OFS='\t' '
+    # the table goes through a file: with many devices it is larger than one exec argument or
+    # environment string allows (about 128 KiB); a failed read only leaves the figures as they were
+    : >"$NT_HD_LIST.q"
+    _hrc=0
+    timeout 5 "$NT_PR_BIN" ready >/dev/null 2>&1 || _hrc=$?
+    case $_hrc in 0 | 3) nt_pq classes 30 >"$NT_HD_LIST.q" || : >"$NT_HD_LIST.q" ;; esac
+    awk -F'\t' -v OFS='\t' -v cls="$NT_PR_FLASH/classes" '
         BEGIN {
-            n = split(ENVIRON["CLS"], L, "\n")
-            for (i = 1; i <= n; i++) { split(L[i], f, " "); st[f[1]] = f[2] }
+            while ((getline line < cls) > 0) { split(line, f, " "); st[f[1]] = f[2] }
+            close(cls)
         }
-        { m = $1; gsub(":", "", m); $2 = (m in st) ? st[m] : "auto"; print }' "$NT_HD_LIST.devs" \
-        >"$NT_HD_LIST.new" && mv -f "$NT_HD_LIST.new" "$NT_HD_LIST.devs"
+        FILENAME == ARGV[1] { if ($1 == "V" && $13 != "g" && $12 != "") qc[$2] = $12; next }
+        { m = $1; if (m in qc) $3 = qc[m]; gsub(":", "", m); $2 = (m in st) ? st[m] : "auto"; print }' \
+        "$NT_HD_LIST.q" "$NT_HD_LIST.devs" >"$NT_HD_LIST.new"
+    rm -f "$NT_HD_LIST.q"
+    [ ! -s "$NT_HD_LIST.new" ] || mv -f "$NT_HD_LIST.new" "$NT_HD_LIST.devs"
 }
 
 # nt_hd_next SETTING: the next in the cycle Auto, Home, Guest

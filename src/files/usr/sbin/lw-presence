@@ -528,6 +528,9 @@ pr_cache_make() {
     if ! { cat "$_cn/in/meta"; grep -v '^A ' "$_cn/in/stream"; } | pr_awk pass1 >"$_cn/k" ||
         ! pr_awk pass2 -v view=checkpoint -v cpf="$_cn/cp" -v cphf="$_cn/cph" "$_cn/k" "$_cn/in/meta" "$_cn/in/stream"; then
         lw_log lw-presence "the presence cache could not be made"
+        # R83i: the id tells one failed build from the next, whatever their time; the bot logs a failure
+        # once per id. It is never reset by a success, so fail, recover, fail is two ids
+        echo $(($(cat "$PR_RUN/cache.failid" 2>/dev/null || echo 0) + 1)) >"$PR_RUN/cache.failid"
         pr_key "$PR_FLASH" >"$PR_RUN/cache.failed"   # a pass does not try again for this history
         rm -rf "$_cn"
         return 1

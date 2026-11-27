@@ -168,6 +168,82 @@ tg_tap "$TG_CHAT" "$L4" "$TVD"
 pass
 case $(edit_markup "$(edits)") in *'"TV-living-room · Home"'*) ;; *) lw_fail "the tap after a failure: $(edit_markup "$(edits)")" ;; esac
 
+# --- R83j: a device that was Home when the list opened and is tapped back to Auto shows what Auto
+# gives (a guest phone: Auto (guest)), not the class of the setting it had
+pb_setup
+pb_fixture
+lw-presence class "$GC" home
+pb_ready
+tg_push "$TG_CHAT" /settings
+pass
+SET=$(sent)
+tg_tap "$TG_CHAT" "$SET" hd:new
+pass
+L5=$(sent)
+case $(labels_of "$L5") in *'Galaxy-A54 · Home'*) ;; *) lw_fail "setup: the phone is not Home: $(labels_of "$L5")" ;; esac
+GCD=hd:$(M "$(pb_colon $GC)")
+tg_tap "$TG_CHAT" "$L5" "$GCD"
+pass
+case $(edit_markup "$(edits)") in *'"Galaxy-A54 · Guest"'*) ;; *) lw_fail "the phone is not Guest: $(edit_markup "$(edits)")" ;; esac
+tg_tap "$TG_CHAT" "$L5" "$GCD"
+pass
+case $(edit_markup "$(edits)") in *'"Galaxy-A54 · Auto (guest)"'*) ;; *) lw_fail "the phone is not Auto (guest): $(edit_markup "$(edits)")" ;; esac
+
+# --- R83j: the figure Auto gives is refreshed from the table the recorder serves when a tap repaints the
+# list. A factory-address device present in the first 3 days and set to Guest is a reference device, so
+# the TV (set to Home) is Auto (guest) when the list opens. LuCI sets that device to Auto and the new table
+# is made: the TV is Auto (home) now. Two taps (Home, Guest, Auto) with slow rebuilds must show that,
+# not the figure of the table the list opened with
+REFDEV=00bb00000009
+pb_setup
+PB_EXTRA="on $REFDEV 0 00:00 2 00:00"
+pb_fixture
+PB_EXTRA=
+lw-presence class "$REFDEV" guest
+pb_ready
+tg_push "$TG_CHAT" /settings
+pass
+SET=$(sent)
+tg_tap "$TG_CHAT" "$SET" hd:new
+pass
+L6=$(sent)
+case $(labels_of "$L6") in *'TV-living-room · Home'*) ;; *) lw_fail "setup: the TV is not Home: $(labels_of "$L6")" ;; esac
+lw-presence class "$REFDEV" auto
+pb_ready
+TVD6=hd:$(M "$(pb_colon $TV)")
+export LW_PRESENCE_CACHE_FG=
+echo 4 >"$T/pr/nice-delay"
+tg_tap "$TG_CHAT" "$L6" "$TVD6"
+pass
+case $(edit_markup "$(edits)") in *'"TV-living-room · Guest"'*) ;; *) lw_fail "the TV is not Guest: $(edit_markup "$(edits)")" ;; esac
+tg_tap "$TG_CHAT" "$L6" "$TVD6"
+pass
+case $(edit_markup "$(edits)") in *'"TV-living-room · Auto (home)"'*) ;; *) lw_fail "the TV is not Auto (home): $(edit_markup "$(edits)")" ;; esac
+sleep 8
+rm "$T/pr/nice-delay"
+export LW_PRESENCE_CACHE_FG=1
+
+# --- R83j: a class table larger than one exec string allows (about 128 KiB) still lets a tap repaint the
+# list with the stored setting; the refresh of the estimates goes through a file
+pb_setup
+PB_EXTRA=$(awk 'BEGIN { for (i = 1; i <= 1800; i++) printf "on aaaa0000%04x 25 12:00 25 12:05\n", i }')
+pb_fixture
+PB_EXTRA=
+pb_ready
+[ "$(lw-presence query classes 30 | wc -c)" -gt 140000 ] || lw_fail "setup: the table is not larger than an exec string"
+tg_push "$TG_CHAT" /settings
+pass
+SET=$(sent)
+tg_tap "$TG_CHAT" "$SET" hd:new
+pass
+L7=$(sent)
+TVD7=hd:$(M "$(pb_colon $TV)")
+case $(labels_of "$L7") in *'TV-living-room · Home'*) ;; *) lw_fail "setup: the TV is not Home: $(labels_of "$L7")" ;; esac
+tg_tap "$TG_CHAT" "$L7" "$TVD7"
+pass
+case $(edit_markup "$(edits)") in *'"TV-living-room · Guest"'*) ;; *) lw_fail "the TV is not Guest with a large table: $(edit_markup "$(edits)")" ;; esac
+lw_expect_eq "$(stored "$TV")" guest "stored with a large table"
+
 # --- at most 12 devices, Cancel last
 pb_setup
 PB_EXTRA=
