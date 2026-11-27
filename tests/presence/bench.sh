@@ -88,13 +88,14 @@ lap csv-stays "$BIN" query csv stays "$B/stays.csv"
 lap csv-hours "$BIN" query csv hours "$B/hours.csv"
 echo "csv sizes: stays $(wc -c <"$B/stays.csv") B, hours $(wc -c <"$B/hours.csv") B (cap 524288 B)"
 
-# the sets of one call each: the bot's /presence (the month, its stays, the no-data hours, the nights) and
-# the LuCI page (now, 12 months of the calendar, nights, the stays of 30 days, the hours, gaps, devices)
+# the sets of one call each: the bot's /presence (the month, its stays, the no-data hours, the nights), its
+# Year button (R86i: 12 months of the calendar, the stays of 366 days, the gaps) and the LuCI page (now, 12 months of the calendar, nights, the stays of 30 days, the hours, gaps, devices)
 M1=$(date -d "@$((NOW - 3 * 86400))" +%Y-%m)
 M12=$(date -d "@$((NOW - 330 * 86400))" +%Y-%m)
 G1=$(date -d "@$((NOW - 30 * 86400))" +%Y-%m-%d)
 G2=$(date -d "@$((NOW - 3 * 86400))" +%Y-%m-%d)
 lap multi-presence "$BIN" query multi "calendar:$M1" "stays:$M1" "gaps:$G1:$G2" nights
+lap multi-year "$BIN" query multi "calendar:$M12:12" stays:366 gaps
 lap multi-luci "$BIN" query multi now "calendar:$M12:12" nights stays:30 hours:30 gaps classes:30
 
 # a cold read: no cache, so the read makes it first

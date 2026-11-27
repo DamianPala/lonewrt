@@ -8,6 +8,7 @@
 # One answer is one `lw-presence query multi` (or `day`, or `csv`) call. The recorder keeps its class table
 # in a cache that a write to flash or a class change makes again, about 30 s on the router; the bot never
 # waits for that (R86): `lw-presence ready` tells, and the answer then is one line, "being prepared".
+# The Year view (R86i) is the same call with `calendar:YM:12` and the stays of 366 days.
 # Pictures: bot.awk and pic.awk (usr/share/lw/presence) make a colour PNM that `cjpeg` packs, in RAM, deleted
 # after the upload; the words of the labels come from the chat's dictionary, and a letter the glyph atlas
 # lacks gives the English labels (R86f, D316).
@@ -109,7 +110,7 @@ nt_pres_clean() { rm -f "$NT_RUN/pres.$$".* "$NT_RUN/pres.$$"; }
 # nt_pres_lg KIND: the LG lines of a picture's legend (the words of pres.lg.*, D316), in the current language.
 nt_pres_lg() {
     case $1 in
-        cal) printf 'LG stay %s\nLG visit %s\nLG empty %s\n' "$(nt_t pres.lg.stay)" "$(nt_t pres.lg.visit)" \
+        cal | year) printf 'LG stay %s\nLG visit %s\nLG empty %s\n' "$(nt_t pres.lg.stay)" "$(nt_t pres.lg.visit)" \
             "$(nt_t pres.lg.empty)" ;;
         hours) printf 'LG nobody %s\nLG some %s\n' "$(nt_t pres.lg.nobody)" "$(nt_t pres.lg.some)" ;;
         *) printf 'LG notin %s\nLG some %s\n' "$(nt_t pres.lg.notin)" "$(nt_t pres.lg.some)" ;;
@@ -137,7 +138,7 @@ nt_pres_labels() {
 nt_pres_spec() {
     nt_pres_labels "$1" "$2" >"$NT_RUN/pres.$$.lab"
     _psn=7
-    [ "$2" = cal ] || _psn=6
+    case $2 in cal | year) ;; *) _psn=6 ;; esac
     [ "$(wc -l <"$NT_RUN/pres.$$.lab" | tr -d ' ')" = "$_psn" ] || return 1
     # the fields the way pic.awk reads them (blanks between words, any number of them)
     awk '$1 == "MON" || $1 == "MONF" { if (NF != 13) bad = 1; next }
@@ -245,8 +246,24 @@ nt_pres_month_buttons() {
     _pbr=
     [ "$_pmp" = - ] || _pbr="$(nt_btn "$(nt_t pres.b.prev "$(nt_pres_ymname "$_pmp" full)")" "pr:m:$_pmp"),"
     [ "$_pmx" = - ] || _pbr="$_pbr$(nt_btn "$(nt_t pres.b.next "$(nt_pres_ymname "$_pmx" full)")" "pr:m:$_pmx"),"
-    printf '{"inline_keyboard":[[%s%s,%s]]}' "$_pbr" "$(nt_btn "$(nt_t pres.b.hours)" pr:h)" \
-        "$(nt_btn "$(nt_t pres.b.csv)" pr:csv)"
+    # R86i: Year has a row of its own, so that the four buttons of a past month keep their width
+    printf '{"inline_keyboard":[[%s%s,%s],[%s]]}' "$_pbr" "$(nt_btn "$(nt_t pres.b.hours)" pr:h)" \
+        "$(nt_btn "$(nt_t pres.b.csv)" pr:csv)" "$(nt_btn "$(nt_t pres.b.year)" pr:y)"
+}
+
+# nt_pres_lists: the rest of a month or year caption in _pmc, from the facts the awk printed: the stays
+# block, "+n more stays (CSV)", the short visits, the no-data line and the hint (R86a, D234)
+nt_pres_lists() {
+    [ ! -s "$_pb.st" ] || _pmc="$_pmc
+<pre>$(nt_pres_block "$_pb.st")</pre>"
+    [ "${_pmm:-0}" = 0 ] || _pmc="$_pmc
+$(nt_plural "$_pmm" pres.stays.more.one pres.stays.more.few pres.stays.more.many)"
+    [ -z "$_pvl" ] || _pmc="$_pmc
+$(nt_t pres.visits "$_pvl$(nt_pres_more "${_pvm:-0}")")"
+    [ -z "$_pgl" ] || _pmc="$_pmc
+$(nt_t pres.nd "$_pgl$(nt_pres_more "${_pgm:-0}")")"
+    [ -z "$_pmd" ] || _pmc="$_pmc
+$(nt_t pres.hint.day "$_pmd")"
 }
 
 # nt_pres_month [YYYY-MM] (R86): the answer for the month, the present one by default. A tap on a
@@ -281,7 +298,9 @@ nt_pres_month() {
         read -r _pmd
     } <"$_pb.s"
     if [ -n "$NT_CB" ]; then
-        if [ "${_pmh:-0}" = 0 ]; then
+        # R86i: "This month" (a second argument) shows the month now even before its first sample, as the
+        # command does; only a dated button gets the pop-up
+        if [ "${_pmh:-0}" = 0 ] && [ -z "${2:-}" ]; then
             nt_answer "$NT_CB" "&text=$(nt_urlencode "$(nt_t pres.pop.nodata "$(nt_pres_ymname "$_pm" full)")")"
             nt_pres_clean
             return 0
@@ -289,18 +308,80 @@ nt_pres_month() {
         nt_answer "$NT_CB"
     fi
     _pmc=$(nt_pres_heading)
-    [ ! -s "$_pb.st" ] || _pmc="$_pmc
-<pre>$(nt_pres_block "$_pb.st")</pre>"
-    [ "${_pmm:-0}" = 0 ] || _pmc="$_pmc
-$(nt_plural "$_pmm" pres.stays.more.one pres.stays.more.few pres.stays.more.many)"
-    [ -z "$_pvl" ] || _pmc="$_pmc
-$(nt_t pres.visits "$_pvl$(nt_pres_more "${_pvm:-0}")")"
-    [ -z "$_pgl" ] || _pmc="$_pmc
-$(nt_t pres.nd "$_pgl$(nt_pres_more "${_pgm:-0}")")"
-    [ -z "$_pmd" ] || _pmc="$_pmc
-$(nt_t pres.hint.day "$_pmd")"
+    nt_pres_lists
     { printf 'CAL %s %s\n' "$_pm" "$NT_PR_TODAY"; cat "$_pb.d"; } >"$_pb.body"
     nt_pres_deliver cal "$_pb.body" "$_pmc" "$(nt_pres_month_buttons)" || :
+    nt_pres_clean
+}
+
+# --- the year (R86i) -----------------------------------------------------------------------------
+
+# nt_pres_year_start: the first of the 12 months that end with the current one, YYYY-MM
+nt_pres_year_start() {
+    _pys=${NT_PR_TODAY%%-*}
+    _pyk=${NT_PR_TODAY#*-}
+    _pyk=${_pyk%%-*}
+    _pyk=$((${_pyk#0} - 11))
+    if [ "$_pyk" -lt 1 ]; then
+        _pyk=$((_pyk + 12))
+        _pys=$((_pys - 1))
+    fi
+    printf '%04d-%02d' "$_pys" "$_pyk"
+}
+
+# nt_pres_year_buttons: back to the current month, Hours and CSV
+nt_pres_year_buttons() {
+    printf '{"inline_keyboard":[[%s,%s,%s]]}' "$(nt_btn "$(nt_t pres.b.cur)" pr:m:now)" \
+        "$(nt_btn "$(nt_t pres.b.hours)" pr:h)" "$(nt_btn "$(nt_t pres.b.csv)" pr:csv)"
+}
+
+# nt_pres_year (R86i): the picture of the last 12 months and its caption, from one `multi` read like the
+# month's. A year with no sample is a pop-up for a tap and a line for a command, nothing else.
+nt_pres_year() {
+    nt_pres_load
+    _pb=$NT_RUN/pres.$$
+    _pyf=$(nt_pres_year_start)
+    if ! nt_pq multi "calendar:$_pyf:12" stays:366 gaps >"$_pb.q" ||
+        ! nt_pres_awk year -v out="$_pb" <"$_pb.q" >"$_pb.s"; then
+        nt_pres_clean
+        if [ -n "$NT_CB" ]; then
+            nt_answer "$NT_CB" "&text=$(nt_urlencode "$(nt_t pres.wait)")"
+        else
+            nt_send "$(nt_t pres.wait)"
+        fi
+        return 0
+    fi
+    {
+        read -r _pmn
+        read -r _pms
+        read -r _pmh
+        read -r _pmm
+        read -r _pvl
+        read -r _pvm
+        read -r _pgl
+        read -r _pgm
+        read -r _pmd
+    } <"$_pb.s"
+    if [ "${_pmh:-0}" = 0 ]; then
+        if [ -n "$NT_CB" ]; then
+            nt_answer "$NT_CB" "&text=$(nt_urlencode "$(nt_t pres.pop.nodata "$(nt_t pres.year.full)")")"
+        else
+            nt_send "$(nt_t pres.nodata "$(nt_t pres.year.full)")"
+        fi
+        nt_pres_clean
+        return 0
+    fi
+    [ -z "$NT_CB" ] || nt_answer "$NT_CB"
+    # the heading is the month's, with the last 12 months where the month's has its name (R86a)
+    if [ "${_pms:-0}" = 0 ]; then
+        _pmc=$(nt_t pres.head.none "$(nt_t pres.year.in)")
+    else
+        _pmc=$(nt_t pres.head.some "$(nt_plural "$_pmn" pres.nights.one pres.nights.few pres.nights.many)" \
+            "$(nt_t pres.year.in)" "$(nt_plural "$_pms" pres.stays.one pres.stays.few pres.stays.many)")
+    fi
+    nt_pres_lists
+    { printf 'YEAR %s %s\n' "$_pyf" "$NT_PR_TODAY"; cat "$_pb.d"; } >"$_pb.body"
+    nt_pres_deliver year "$_pb.body" "$_pmc" "$(nt_pres_year_buttons)" || :
     nt_pres_clean
 }
 
@@ -460,7 +541,8 @@ nt_presence_cmd() {
     nt_send "$(nt_t pres.hint)"
 }
 
-# nt_pres_tap: a tap on a button "pr:..." of a presence answer: "m:YYYY-MM" a month, "h" Hours, "csv".
+# nt_pres_tap: a tap on a button "pr:..." of a presence answer: "m:YYYY-MM" a month, "m:now" the current
+# one, "y" the last 12 months (R86i), "h" Hours, "csv".
 # The old message stays as it is, the answer is a new one (R86b).
 nt_pres_tap() {
     nt_pres_reset
@@ -472,6 +554,9 @@ nt_pres_tap() {
         pr:m:[0-9][0-9][0-9][0-9]-[01][0-9])
             ! nt_pres_gate || nt_pres_month "${NT_CBDATA#pr:m:}"
             ;;
+        # R86i: the month now, whatever month the tapped message showed; the year ending with it
+        pr:m:now) ! nt_pres_gate || nt_pres_month "" now ;;
+        pr:y) ! nt_pres_gate || nt_pres_year ;;
         pr:h)
             if nt_pres_gate; then
                 nt_answer "$NT_CB"

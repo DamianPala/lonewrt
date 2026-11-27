@@ -25,7 +25,7 @@ For a router you cannot walk up to: a rental flat, a holiday home, a cabin, a sm
 ## Presence
 
 With presence on, the router notes every 5 minutes which phones and home devices (the TV and the like) are in the flat and whether they are in use. It keeps a year of it.
-You see a month calendar of the days someone was there, the stays with their nights, the hours of the last 30 days and one day with a row per device. Telegram shows it with the `🏠 Presence` button; the LuCI page Status > Presence shows it too and downloads the stays and hours as CSV.
+You see a month calendar of the days someone was there, the last 12 months in one picture, the stays with their nights, the hours of the last 30 days and one day with a row per device. Telegram shows it with the `🏠 Presence` button; the LuCI page Status > Presence shows it too and downloads the stays and hours as CSV.
 Two alerts, "Someone arrived" and "Flat empty again", can be turned on in Settings.
 
 - **Off by default.** The generic image has presence off. Your profile sets it for the first start (`PRESENCE`), and LuCI's Status > Presence switch changes it afterwards. The bot cannot switch it.

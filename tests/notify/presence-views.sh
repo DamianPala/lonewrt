@@ -44,8 +44,8 @@ pb_fixture
 pb_ask /presence
 lw_expect_eq "$PB_M" 1 "one message"
 photo_ok 1 "$CAL_EN"
-lw_expect_eq "$(markup_of 1)" '{"inline_keyboard":[[{"text":"‹ October","callback_data":"pr:m:2026-10"},{"text":"Hours","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}]]}' \
-    "buttons of the current month: older month, Hours, CSV"
+lw_expect_eq "$(markup_of 1)" '{"inline_keyboard":[[{"text":"‹ October","callback_data":"pr:m:2026-10"},{"text":"Hours","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}],[{"text":"Year","callback_data":"pr:y"}]]}' \
+    "buttons of the current month: older month, Hours, CSV, and Year on a row of its own (R86i)"
 sent_is_picture 1 1
 no_leftovers
 lw_expect_eq "$(cat "$T/syslog" | grep -c .)" 0 "syslog after a photo"
@@ -90,7 +90,7 @@ tg_tap "$TG_CHAT" 1 pr:m:2026-10
 pass
 photo_ok "$(sent)" '🏠 No stays in October
 One day: /presence 31.10'
-lw_expect_eq "$(markup_of "$(sent)")" '{"inline_keyboard":[[{"text":"November ›","callback_data":"pr:m:2026-11"},{"text":"Hours","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}]]}' \
+lw_expect_eq "$(markup_of "$(sent)")" '{"inline_keyboard":[[{"text":"November ›","callback_data":"pr:m:2026-11"},{"text":"Hours","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}],[{"text":"Year","callback_data":"pr:y"}]]}' \
     "buttons of a past month: no older month, the newer one"
 lw_expect_eq "$(edits)" "$e" "the old message is not edited"
 lw_expect_eq "$(shown 1)" "$CAL_EN" "the old caption"
@@ -322,7 +322,7 @@ photo_ok "$PB_M" '🏠 8 nocy w listopadzie, 8 pobytów
 Krótkie wizyty: 7 lis, 10 lis, 13 lis, +1 więcej.
 Brak danych: 16 lis, 19 lis 03–07, 22 lis 22 – 23 lis 07, +2 więcej.
 Jeden dzień: /presence 25.11'
-lw_expect_eq "$(markup_of "$PB_M")" '{"inline_keyboard":[[{"text":"‹ październik","callback_data":"pr:m:2026-10"},{"text":"Godziny","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}]]}' \
+lw_expect_eq "$(markup_of "$PB_M")" '{"inline_keyboard":[[{"text":"‹ październik","callback_data":"pr:m:2026-10"},{"text":"Godziny","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}],[{"text":"Rok","callback_data":"pr:y"}]]}' \
     "Polish buttons"
 lw_expect_eq "$(ppm_dim)" "684 563" "Polish calendar"
 tg_tap "$TG_CHAT" "$PB_M" pr:m:2026-09
@@ -371,11 +371,12 @@ cp /tmp/glyphs.fixture /usr/share/lw/presence/glyphs.txt
 ask_kind() { # ask_kind KIND: the view's answer; its message number in M
     case $1 in
         cal) pb_ask /presence; M=$PB_M ;;
+        year) pb_ask /presence; tg_tap "$TG_CHAT" "$PB_M" pr:y; pass; M=$(sent) ;;
         hours) pb_ask /presence; tg_tap "$TG_CHAT" "$PB_M" pr:h; pass; M=$(sent) ;;
         day) pb_ask '/presence 14.11'; M=$PB_M ;;
     esac
 }
-for kind in cal hours day; do
+for kind in cal year hours day; do
     ask_kind "$kind"
     lw_expect_eq "$(cat "$G/sent/$M.photoname")" presence.jpg "the English $kind picture"
     cp "$T/qr/pic/last.ppm" "$T/en-$kind.ppm"
@@ -392,8 +393,8 @@ mkxx() { # mkxx KEY TEXT: xx is English with its own captions and the text of KE
     uci set lw_state.settings.lang=xx
     uci commit lw_state
 }
-for variant in time.wdays:cal,hours,day time.months:cal,hours,day time.monthfull:cal,hours,day \
-    pres.lg.stay:cal pres.lg.nobody:hours pres.lg.notin:day pres.lg.some:hours,day pres.lg.nodata:cal,hours,day; do
+for variant in time.wdays:cal,year,hours,day time.months:cal,year,hours,day time.monthfull:cal,year,hours,day \
+    pres.lg.stay:cal,year pres.lg.nobody:hours pres.lg.notin:day pres.lg.some:hours,day pres.lg.nodata:cal,year,hours,day; do
     key=${variant%%:*}
     # the English text with its last word replaced by the letter the atlas lacks
     text=$(awk -F'\t' -v k="$key" -v l="$lost" '$1 == k { n = split($2, w, " "); w[n] = l; o = w[1]; for (i = 2; i <= n; i++) o = o " " w[i]; print o; exit }' \
@@ -403,7 +404,7 @@ for variant in time.wdays:cal,hours,day time.months:cal,hours,day time.monthfull
         ask_kind "$kind"
         lw_expect_eq "$(cat "$G/sent/$M.photoname")" presence.jpg "a photo of the $kind view with $lost in $key"
         cmp "$T/qr/pic/last.ppm" "$T/en-$kind.ppm" || lw_fail "$kind view, letter missing in $key: the picture is not the English one"
-        case $kind in cal) pre=XXC ;; hours) pre=XXH ;; day) pre=XXD ;; esac
+        case $kind in cal | year) pre=XXC ;; hours) pre=XXH ;; day) pre=XXD ;; esac
         case $(sent_text "$M") in "$pre "*) ;; *) lw_fail "$kind view, letter missing in $key: the caption is not in the chat's language: $(sent_text "$M")" ;; esac
     done
 done

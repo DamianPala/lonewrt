@@ -447,7 +447,7 @@ nt_command() {
 # nt_callback: a tap on a button, from the configured chat only (R45); the tap of any other chat is
 # ignored without an answer, like its messages (R37). The data names the button: "rb:<nonce>:go|no"
 # of the restart question (R45), "al:2g:on|off" of the alerts list (R37d), "st:<what>:<value>" of Settings
-# (R90), "dn:new|no|<mac>" of the naming of devices (R50), "pr:m:<month>|h|csv" of the presence views (R86b) and
+# (R90), "dn:new|no|<mac>" of the naming of devices (R50), "pr:m:<month>|now|y|h|csv" of the presence views (R86b, R86i) and
 # "hd:new|no|<mac>" of the home devices (R90a). An unknown button just gets its spinner stopped.
 nt_callback() {
     [ "$NT_CBCHAT" = "$NT_CHAT" ] || return 0

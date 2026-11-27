@@ -201,6 +201,11 @@ pres.b.csv	CSV
 pres.pop.nodata	No data for {1}.
 pres.wait	🏠 The presence data are being prepared, try again in a minute.
 pres.unreadable	🏠 Presence data cannot be read.
+# the year view (R86i): the span in a heading, the same span for "No data for ...", and its two buttons
+pres.year.in	the last 12 months
+pres.year.full	the last 12 months
+pres.b.year	Year
+pres.b.cur	This month
 pres.hours.head	🏠 {1} – {2}, hour by hour
 pres.now.some	Someone here now, since {1}.
 pres.now.empty	Empty since {1}.

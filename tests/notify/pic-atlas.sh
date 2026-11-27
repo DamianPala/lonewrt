@@ -28,6 +28,7 @@ mkdir -p "$T"
 [ -s "$P/glyphs.LICENSE" ] || lw_fail "the glyph atlas is shipped without the licence of the font"
 
 printf 'CAL 2026-11 2026-11-27\nD 2026-11-02 stay\nD 2026-11-03 nodata\nD 2026-11-04 visit\n' >"$T/body-cal"
+printf 'YEAR 2025-12 2026-11-27\nD 2025-12-02 stay\nD 2026-03-03 nodata\nD 2026-11-04 visit\n' >"$T/body-year"
 printf 'H 2026-10-29 nnnnnnnnnnnnnnnnnnnnnnnn\nH 2026-10-30 eeeeqq1234eeeeqq1234eeee\n' >"$T/body-hours"
 printf 'DATE 2026-11-27\nR 1 eeeeqq1234eeeeqq1234eeee\nR 2 eeeeeeeeee1234eeeeeeeeee\n' >"$T/body-day"
 
@@ -51,7 +52,7 @@ SPEC=$NT_RUN/pres.$$.spec
 for f in "$D"/*.txt; do
     code=${f##*/}
     code=${code%.txt}
-    for kind in cal hours day; do
+    for kind in cal year hours day; do
         spec "$code" "$kind" || lw_fail "$code.txt: the labels of the $kind picture are not one line each"
         rc=$(check "$SPEC")
         [ "$rc" = 0 ] && continue
@@ -76,7 +77,7 @@ done
 # both of its faces that the English records do not use, so the English pictures stay drawable; that
 # letter is put into the record under test.
 : >"$T/en.labels"
-for kind in cal hours day; do
+for kind in cal year hours day; do
     spec en "$kind"
     cat "$NT_RUN/pres.$$.lab" >>"$T/en.labels"
 done
@@ -88,7 +89,7 @@ g=$(awk -F'\t' 'FNR == NR { txt = txt $0 "\n"; next }
 [ -n "$g" ] || lw_fail "no glyph of the atlas that the English records leave out"
 grep -v "^[A-Z0-9]*$tab$g$tab" "$P/glyphs.txt" >"$T/atlas-x"
 [ "$(wc -l <"$T/atlas-x")" -lt "$(wc -l <"$P/glyphs.txt")" ] || lw_fail "the fixture atlas still has $g"
-for kind in cal hours day; do
+for kind in cal year hours day; do
     spec en "$kind"
     cp "$SPEC" "$T/en.spec"
     lw_expect_eq "$(check "$T/en.spec")" 0 "English words, $kind"
@@ -112,7 +113,7 @@ spec en cal
 cp "$SPEC" "$T/cal.spec"
 lw_expect_eq "$(check "$T/cal.spec" /nonexistent)" 2 "no atlas"
 lw_expect_eq "$(check "$T/cal.spec" "$D/en.txt")" 2 "a file that is no atlas"
-for kind in cal hours day; do
+for kind in cal year hours day; do
     spec en "$kind"
     cp "$SPEC" "$T/k.spec"
     for rec in MON MONF WD $(grep '^LG ' "$T/k.spec" | cut -d' ' -f1-2 | tr ' ' '#'); do
@@ -172,6 +173,64 @@ lw_expect_eq "$(check "$T/x")" 2 "an H row in a calendar"
 # the calendar's own convention stays valid: today's date, however far from the month shown
 sed 's/^CAL .*/CAL 2026-08 2026-11-26/' "$T/cal.spec" | grep -v '^D 2026-11' >"$T/x"
 lw_expect_eq "$(check "$T/x")" 0 "a past month with today's date as TODAY"
+# the year picture (R86i) reads its own YEAR record and the dated days of its 12 months, nothing else
+spec en year
+cp "$SPEC" "$T/year.spec"
+lw_expect_eq "$(check "$T/year.spec")" 0 "the year picture as it is"
+{ cat "$T/year.spec"; echo 'CAL 2026-11 -'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a CAL record in a year picture"
+{ cat "$T/year.spec"; echo 'DATE 2026-11-02'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a DATE record in a year picture"
+{ cat "$T/year.spec"; echo 'H 2026-11-02 eeeeeeeeeeeeeeeeeeeeeeee'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "an H row in a year picture"
+{ cat "$T/year.spec"; echo 'YEAR 2025-12 -'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "two YEAR records"
+grep -v '^YEAR ' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a year picture without its YEAR record"
+{ cat "$T/cal.spec"; echo 'YEAR 2025-12 -'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a YEAR record in a calendar"
+{ cat "$T/hours.spec"; echo 'YEAR 2025-12 -'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a YEAR record in an Hours picture"
+sed 's/^YEAR .*/YEAR 2025-13 -/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a first month that is none"
+sed 's/^YEAR .*/YEAR 2025-12 2026-11-31/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a today that is none in a year picture"
+sed 's/^YEAR .*/YEAR 2025-12 -/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 0 "a year picture with no today"
+sed 's/^D 2025-12-02 stay/D 2025-11-30 stay/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a day before the 12 months"
+sed 's/^D 2025-12-02 stay/D 2026-12-01 stay/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a day after the 12 months"
+sed 's/^D 2025-12-02 stay/D 2026-11-30 stay/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 0 "the last day of the 12 months"
+sed 's/^D 2025-12-02 stay/D 2026-02-29 stay/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "29 February of a year that has none"
+sed 's/^D 2025-12-02 stay/D 2025-12-02 sleeping/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a day state that is none in a year picture"
+sed 's/^LG stay .*/LG stay aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a legend text wider than the year picture"
+# a month name that does not fit its label place (44 pixels) is exit 2, like a text too wide anywhere
+sed 's/^MON .*/MON Jan Feb Mar Apr May Jun Jul Aug Sepsepsep Oct Nov Dec/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a month abbreviation wider than the label place"
+# malformed records are exit 2, not a silent replacement of an earlier one (R86i)
+{ cat "$T/year.spec"; echo 'KIND year'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a second KIND (the same)"
+{ cat "$T/year.spec"; echo 'KIND cal'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a second KIND (another)"
+{ cat "$T/cal.spec"; echo 'KIND hours'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a second KIND in a calendar"
+sed 's/^KIND year/KIND year extra/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a KIND with a stray field"
+sed 's/^YEAR .*/YEAR 2025-12 2026-11-27 stray/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a YEAR record with a stray field"
+sed 's/^YEAR .*/YEAR 2025-12/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a YEAR record without today"
+{ cat "$T/year.spec"; echo 'D 2025-12-02 empty'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "two different states for one day of a year"
+{ cat "$T/year.spec"; echo 'D 2025-12-02 stay'; } >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a day of a year given twice"
+sed 's/^D 2025-12-02 .*/D 2025-12-02 stay empty/' "$T/year.spec" >"$T/x"
+lw_expect_eq "$(check "$T/x")" 2 "a day record with two states"
 spec en day
 sed 's/^DATE .*/DATE 2026-02-30/' "$SPEC" >"$T/x"
 lw_expect_eq "$(check "$T/x")" 2 "an impossible date"
@@ -192,10 +251,10 @@ for code in en pl; do
         awk -F'\t' -v OFS='\t' -v k="$key" '$1 == k { n = split($2, w, " "); $2 = w[1] "\\n" w[1] (n > 1 ? " " w[2] : "") } { print }' \
             "$D/$code.txt" >"$T/lang/$code.txt"
         grep -q "^$key$tab.*\\\\n" "$T/lang/$code.txt" || lw_fail "the fixture has no \\n in $key of $code"
-        for kind in cal hours day; do
+        for kind in cal year hours day; do
             want=1
             case $key:$kind in
-                pres.lg.empty:hours | pres.lg.empty:day | pres.lg.some:cal) want=0 ;;
+                pres.lg.empty:hours | pres.lg.empty:day | pres.lg.some:cal | pres.lg.some:year) want=0 ;;
             esac
             rc=0
             spec "$code" "$kind" || rc=1
@@ -213,7 +272,7 @@ for key in time.months time.wdays time.monthfull pres.lg.some; do
         "$D/pl.txt" >"$T/lang/pl.txt"
     grep -q "^$key$tab  " "$T/lang/pl.txt" || lw_fail "the fixture has no leading blanks in $key"
     NT_LANG_DIR=$T/lang
-    for kind in cal hours day; do
+    for kind in cal year hours day; do
         rc=0
         spec pl "$kind" || rc=1
         lw_expect_eq "$rc" 0 "pl: leading blanks in $key, the $kind picture is specified"
@@ -256,8 +315,39 @@ for ym in 2028-03 2024-03 2032-12 2100-03; do
     lw_expect_eq "$px" "31 95 153" "1 $ym in column $col of the calendar"
 done
 
+# a year across a leap February (R86i): 29 February has its square, the 30th and 31st have none; the
+# rows start 56 pixels down (8 + title 26 + day numbers 22) and are 22 apart, the squares start at 60
+# and are 20 apart
+{
+    printf 'KIND year\n'
+    grep -v -e '^KIND ' -e '^YEAR' -e '^D ' <"$T/year.spec"
+    printf 'YEAR 2027-04 2028-03-15\nD 2028-02-28 stay\nD 2028-02-29 stay\nD 2028-03-01 visit\n'
+} >"$T/y.spec"
+lw_expect_eq "$(check "$T/y.spec")" 0 "a year across a leap February"
+awk -f "$P/pic.awk" -v atlas="$P/glyphs.txt" <"$T/y.spec" >"$T/y.ppm"
+ysq() { # ysq MONTH_INDEX DAY DX DY: the colour DX, DY pixels into the day's square
+    awk -v x=$((60 + ($2 - 1) * 20 + $3)) -v y=$((56 + $1 * 22 + $4)) \
+        'NR > 3 && NR - 4 == y { print $(3 * x + 1), $(3 * x + 2), $(3 * x + 3); exit }' "$T/y.ppm"
+}
+lw_expect_eq "$(ysq 10 28 4 5)" "31 95 153" "28 Feb 2028 is a stay"
+lw_expect_eq "$(ysq 10 29 4 5)" "31 95 153" "29 Feb 2028 has its square, a stay"
+lw_expect_eq "$(ysq 10 29 17 17)" "31 95 153" "the last pixel of the square of 29 Feb"
+lw_expect_eq "$(ysq 10 30 0 0)" "255 255 255" "30 Feb is no square"
+lw_expect_eq "$(ysq 10 31 8 8)" "255 255 255" "31 Feb is no square"
+lw_expect_eq "$(ysq 11 1 4 5)" "158 197 232" "1 Mar 2028 is a short visit"
+lw_expect_eq "$(ysq 11 31 0 0)" "201 210 219" "31 Mar has a square (a day without a record is empty)"
+lw_expect_eq "$(ysq 11 15 0 0)" "23 33 43" "today, 15 Mar, is framed dark"
+lw_expect_eq "$(ysq 11 15 1 1)" "23 33 43" "the frame of today is 2 pixels"
+lw_expect_eq "$(ysq 11 15 2 2)" "255 255 255" "inside the frame of today"
+lw_expect_eq "$(ysq 11 16 0 0)" "201 210 219" "16 Mar, the day after today, has no frame"
+# the same row in the year before is a February of 28 days
+sed 's/^YEAR .*/YEAR 2026-04 2027-03-15/; /^D /d' "$T/y.spec" >"$T/y2.spec"
+awk -f "$P/pic.awk" -v atlas="$P/glyphs.txt" <"$T/y2.spec" >"$T/y.ppm"
+lw_expect_eq "$(ysq 10 28 0 0)" "201 210 219" "28 Feb 2027 has its square"
+lw_expect_eq "$(ysq 10 29 0 0)" "255 255 255" "29 Feb 2027 is no square"
+
 # a picture of every kind is a PNM of the width R86g asks for (640 to 800) with as many pixels as it says
-for kind in cal hours day; do
+for kind in cal year hours day; do
     spec pl "$kind"
     awk -f "$P/pic.awk" -v atlas="$P/glyphs.txt" <"$SPEC" >"$T/p.ppm"
     lw_expect_eq "$(sed -n 1p "$T/p.ppm")" P3 "PNM kind, $kind"

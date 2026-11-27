@@ -4,6 +4,8 @@
 # through the variables below, from the dictionary of the chat's language.
 #   -v mode=month   stdin: `lw-presence query multi calendar:YM stays:YM gaps` -> the lines for the
 #                   month caption and its picture (variables ym, mon, cap)
+#   -v mode=year    stdin: `query multi calendar:YM:12 stays:366 gaps` -> the lines for the year caption and
+#                   its picture (R86i): nights, stays, months with data, the lists of the month mode
 #   -v mode=hours   stdin: `query multi hours:30 gaps now` -> the lines for the Hours caption and picture
 #   -v mode=day     stdin: `query day DATE` -> the lines for the day caption and picture
 #   -v mode=block   stdin: start TAB end TAB nights TAB phones per line -> the aligned lines of the
@@ -101,8 +103,16 @@ mode == "block" {
     next
 }
 
-mode == "month" || mode == "hours" || mode == "day" {
+mode == "month" || mode == "year" || mode == "hours" || mode == "day" {
     if ($1 ~ /^## /) { sec = section($1); next }
+    if (mode == "year") {
+        # the 12 months of one `calendar:YM:12` block, the stays that ended within 366 days, the gaps
+        if (sec == "calendar" && $1 == "M") { if (!y0) y0 = $2; y1 = $2; yn += $3; yh += $5 }
+        else if (sec == "calendar" && $1 == "D") { ND++; DD[ND] = $2; DS[ND] = $3 }
+        else if (sec == "stays" && $1 == "S") YS[++NSR] = $0
+        else if (sec == "gaps" && $1 == "G") GAPS[++NGR] = $2 "\t" $3
+        next
+    }
     if (mode == "month") {
         if (sec == "calendar" && $1 == "M") { ym = $2; mn = $3; ms = $4; mh = $5; mp = $6; mx2 = $7 }
         else if (sec == "calendar" && $1 == "D") { ND++; DD[ND] = $2; DS[ND] = $3 }
@@ -151,6 +161,31 @@ END {
         if (mh != 0) for (i = ND; i >= 1; i--) if (DS[i] != "future") { hint = (substr(DD[i], 9, 2) + 0) "." (substr(DD[i], 6, 2) + 0); break }
         print mn; print ms; print mh; print mp; print mx2
         print (NS > 5 ? NS - 5 : 0)
+        split(lastlist(RV, NV, max), vl, "\t"); print vl[1]; print vl[2]
+        split(lastlist(GT, NG, max), gl, "\t"); print gl[1]; print gl[2]
+        print hint
+        exit 0
+    }
+    if (mode == "year") {
+        # the window is the first day of the first month to the last of the last (R86i); a stay that ended
+        # before it is not the year's, and a stay is counted once, not once per month it overlaps
+        split(y0, ymp, "-"); split(y1, ymq, "-")
+        from = y0 "-01"
+        to = y1 "-" sprintf("%02d", dim(ymq[1] + 0, ymq[2] + 0))
+        for (i = 1; i <= ND; i++) printf "D %s %s\n", DD[i], DS[i] > (out ".d")
+        for (i = 1; i <= NSR; i++) {
+            split(YS[i], f, "\t")
+            # a stay with no end goes on, so it overlaps the window whenever it began (R86i)
+            if (f[4] != "" && f[4] < from) continue
+            if (f[2] == "stay") { NS++; ST[NS] = fd(f[3]) "\t" (f[4] == "" ? "-" : fd(f[4])) "\t" f[5] "\t" f[6] }
+            else { v = fd(f[3]); if (v != lastv) VIS[++NV] = v; lastv = v }
+        }
+        for (i = 1; i <= NS && i <= 5; i++) printf "%s\n", ST[i] > (out ".st")
+        for (i = NV; i >= 1; i--) RV[NV - i + 1] = VIS[i]
+        for (i = 1; i <= NGR; i++) { split(GAPS[i], g, "\t"); addgap(g[1], g[2], from, to) }
+        hint = ""
+        if (yh != 0) for (i = ND; i >= 1; i--) if (DS[i] != "future") { hint = (substr(DD[i], 9, 2) + 0) "." (substr(DD[i], 6, 2) + 0); break }
+        print yn + 0; print NS + 0; print yh + 0; print (NS > 5 ? NS - 5 : 0)
         split(lastlist(RV, NV, max), vl, "\t"); print vl[1]; print vl[2]
         split(lastlist(GT, NG, max), gl, "\t"); print gl[1]; print gl[2]
         print hint

@@ -198,6 +198,11 @@ pres.b.csv	CSV
 pres.pop.nodata	Brak danych za {1}.
 pres.wait	🏠 Dane obecności są przygotowywane, spróbuj za minutę.
 pres.unreadable	🏠 Nie można odczytać danych obecności.
+# widok roku (R86i): okres w nagłówku, ten sam okres w „Brak danych za ...” i dwa przyciski
+pres.year.in	ostatnich 12 miesiącach
+pres.year.full	ostatnie 12 miesięcy
+pres.b.year	Rok
+pres.b.cur	Ten miesiąc
 pres.hours.head	🏠 {1} – {2}, godzina po godzinie
 pres.now.some	Ktoś jest teraz, od {1}.
 pres.now.empty	Pusto od {1}.

@@ -1,4 +1,4 @@
-# The pictures of the bot's presence answers (SPEC R86 to R86g, D233, D252, D263, D316): reads a made-up-free
+# The pictures of the bot's presence answers (SPEC R86 to R86g, R86i, D233, D252, D263, D316): reads a made-up-free
 # description of one picture on stdin and writes it as a colour PNM (P3, maxval 255) on stdout, which
 # `cjpeg -quality 90` packs as a JPEG. busybox awk, no extension, byte strings only (busybox awk counts
 # bytes: a letter with a diacritic is two of them and the en dash three, so the glyphs are looked up by
@@ -11,14 +11,16 @@
 # operations, not half a million pixel writes.
 #
 # Input lines (words separated by blanks):
-#   KIND cal|hours|day
+#   KIND cal|year|hours|day
 #   MON  <12 month abbreviations>      the chat's dictionary (time.months); the bot never types a label
 #   MONF <12 month names>              time.monthfull, the title of the calendar
 #   WD   <7 weekday abbreviations>     Monday first (time.wdays)
 #   LG   <name> <text>                 a legend text (pres.lg.<name>): stay visit empty nobody notin some nodata
 #   CAL  YYYY-MM TODAY|-               cal: the month and today's date when it is in the month
-#   D    YYYY-MM-DD state              cal: stay|visit|empty|nodata|future, one line per day
-#   H    YYYY-MM-DD <24 levels>        hours: a row per day, oldest first
+#   D    YYYY-MM-DD state              cal, year: stay|visit|empty|nodata|future, one line per day
+#   YEAR YYYY-MM TODAY|-               year: the first of 12 months (R86i) and today's date; a day
+#                                      without a D line is drawn empty, as in the calendar
+#   H   YYYY-MM-DD <24 levels>        hours: a row per day, oldest first
 #   DATE YYYY-MM-DD                    day: the date of the title
 #   R    N <24 levels>                 day: a row, N its number (1 for the whole flat)
 # The levels are the hour characters of the query views: n no data, e empty, q quiet, 1 2 3 4 the blues,
@@ -310,7 +312,7 @@ function title(s) {
 
 # the legend of the picture's kind under a rule: swatch:text pairs, wrapped to the width (R86f)
 function layout_legend(    items, cnt, it, i, p, lab, sw, iw, x, row) {
-    if (KIND == "cal") items = "stay:stay visit:visit empty:empty hatch:nodata"
+    if (KIND == "cal" || KIND == "year") items = "stay:stay visit:visit empty:empty hatch:nodata"
     else if (KIND == "hours") items = "e:nobody ramp:some hatch:nodata"
     else items = "e:notin ramp:some hatch:nodata"
     cnt = split(items, it, " ")
@@ -357,6 +359,88 @@ function layout_cal(    y, m, i, d, wk, off, nd, k, row, td) {
     }
     stripe(8, "blank")
     layout_legend()
+}
+
+# the last 12 months (R86i): a row per month, a column per day 1 to 31, each day a square of 18
+# pixels in the colours of the month calendar; YM0 is the first month, the picture ends 11 months later.
+# A row is 31 characters: s stay, v visit, e empty, n no data, f future, - a day the month does not have;
+# a capital marks today. The days come from the same D records as the calendar's, dated.
+function layout_year(    y0, m0, i, m, y, d, date, s, c, row, y1, m1) {
+    y0 = substr(YM0, 1, 4) + 0
+    m0 = substr(YM0, 6, 2) + 0
+    YLAB = 44
+    YX0 = 8 + YLAB + 8
+    W = YX0 + 31 * 20 + 8
+    LTY = int((18 + CAP[F16]) / 2) - ASC[F16]
+    y1 = y0 + int((m0 + 10) / 12)
+    m1 = (m0 + 10) % 12 + 1
+    stripe(8, "blank")
+    title(MONN[m0] " " y0 " " NDASH " " MONN[m1] " " y1)
+    stripe(22, "yhead")
+    for (i = 0; i < 12; i++) {
+        m = (m0 - 1 + i) % 12 + 1
+        y = y0 + int((m0 - 1 + i) / 12)
+        row = ""
+        for (d = 1; d <= 31; d++) {
+            if (d > dim(y, m)) { row = row "-"; continue }
+            date = sprintf("%04d-%02d-%02d", y, m, d)
+            s = (date in YST) ? YST[date] : "empty"
+            c = substr(s, 1, 1)
+            if (date == TODAY) c = toupper(c)
+            row = row c
+        }
+        need(MONN[m], F16, YLAB)
+        stripe(22, "yrow", MONN[m], row)
+    }
+    stripe(8, "blank")
+    layout_legend()
+}
+
+# one square of the year picture on its scanline dy; c is the letter of the row (a capital: today, framed)
+function ysquare(c, dy,    k, l, fill, bc, bw) {
+    k = c SUBSEP dy
+    if (k in YC) return YC[k]
+    l = tolower(c)
+    fill = "bg"; bc = "line"; bw = 1
+    if (l == "s") { fill = "stay"; bc = "stay" }
+    else if (l == "v") { fill = "visit"; bc = "visit" }
+    else if (l == "n") fill = "hatch"
+    else if (l == "f") { fill = "fut"; bc = "futline" }
+    if (c != l) { bc = "dark"; bw = 2 }
+    YC[k] = cellline(18, 18, dy, fill, bc, bw, "", "dark", 0, 0)
+    return YC[k]
+}
+
+# the 31 squares of a row (with their 2 pixel gaps) on the scanline dy; below the squares a gap
+function yrowline(row, dy,    k, i, c, o) {
+    k = row SUBSEP dy
+    if (k in YRC) return YRC[k]
+    if (dy >= 18) o = run("bg", 620)
+    else {
+        o = ""
+        for (i = 1; i <= 31; i++) {
+            c = substr(row, i, 1)
+            o = o ((c == "-") ? run("bg", 18) : ysquare(c, dy)) run("bg", 2)
+        }
+    }
+    YRC[k] = o
+    return o
+}
+
+# the day numbers above the columns, each centred on its column
+function yheadline(dy,    o, cur, i, d, s, tw, left, a) {
+    split("1 5 10 15 20 25 31", a, " ")
+    o = run("bg", YX0)
+    cur = 0
+    for (i = 1; i <= 7; i++) {
+        d = a[i]
+        s = d ""
+        tw = twidth(s, F16)
+        left = (d - 1) * 20 + 9 - int(tw / 2)
+        o = o run("bg", left - cur) txtline(s, F16, dy, tw, 2, "lab", "bg", "l")
+        cur = left + tw
+    }
+    return o run("bg", 620 - cur + 8)
 }
 
 # the title of an hours or day picture: its date range or its date
@@ -430,6 +514,10 @@ function stripeline(k, dy,    t, o, i, a, p, d, st, fill, bc, bw, fg, cur, cnt, 
         }
         return o run("bg", 8)
     }
+    if (t == "yhead") return yheadline(dy)
+    if (t == "yrow")
+        return run("bg", 8) txtline(SA[k], F16, dy, YLAB, LTY, "mid", "bg", "r") run("bg", 8) \
+            yrowline(SB[k], dy) run("bg", 8)
     if (t == "ghead") {
         o = run("bg", 8 + LABW + LGAP)
         for (i = 0; i < 4; i++) o = o txtline(sprintf("%02d", i * 6), F16, dy, 6 * (CW + GAP), 2, "lab", "bg", "l")
@@ -456,7 +544,11 @@ function stripeline(k, dy,    t, o, i, a, p, d, st, fill, bc, bw, fg, cur, cnt, 
 }
 
 {
-    if ($1 == "KIND") KIND = $2
+    if ($1 == "KIND") {
+        # one KIND of two words: a second one would silently change the picture (R86i)
+        if (KIND != "" || NF != 2) bad = 1
+        KIND = $2
+    }
     else if ($1 == "MON" && NF == 13) {
         GOTMON = 1
         for (i = 1; i <= 12; i++) { MONN[i] = $(i + 1); tparse(MONN[i], F16); tparse(MONN[i], F17) }
@@ -472,12 +564,16 @@ function stripeline(k, dy,    t, o, i, a, p, d, st, fill, bc, bw, fg, cur, cnt, 
         LGT[$2] = lab
         tparse(lab, F16)
     } else if ($1 == "CAL") { NCAL++; CY = $2; TODAY = $3 }
+    else if ($1 == "YEAR") { NYEAR++; YM0 = $2; TODAY = $3; if (NF != 3) bad = 1 }
     else if ($1 == "DATE") { NDATE++; DATE = $2 }
     else if ($1 == "D") {
-        if (!okdate($2) || $3 !~ /^(stay|visit|empty|nodata|future)$/) bad = 1
+        if (NF != 3 || !okdate($2) || $3 !~ /^(stay|visit|empty|nodata|future)$/) bad = 1
         ND++
         DDATE[ND] = $2
         DSTATE[substr($2, 9, 2) + 0] = $3
+        # two states for one day would show one of them as the other (R86i): the year refuses it
+        if ($2 in YST) YDUP = 1
+        YST[$2] = $3
     } else if ($1 == "H" || $1 == "R") {
         NR2++
         RK[NR2] = $1
@@ -489,12 +585,25 @@ function stripeline(k, dy,    t, o, i, a, p, d, st, fill, bc, bw, fg, cur, cnt, 
 }
 
 # the records of a picture: its labels, and only the records and rows that belong to its kind (CAL and
-# D for the calendar, H for Hours, DATE and R for a day)
-function inputs_ok(    i) {
+# D for the calendar, YEAR and D for the year, H for Hours, DATE and R for a day)
+function inputs_ok(    i, k0, k) {
     if (!GOTMON || !GOTMONF || !GOTWD) return 0
+    if (KIND != "year" && NYEAR) return 0
     if (KIND == "cal" && NDATE) return 0
     if (KIND == "hours" && (NCAL || ND || NDATE)) return 0
     if (KIND == "day" && (NCAL || ND)) return 0
+    if (KIND == "year") {
+        # the first month and the days of the 12 months from it; today is any valid date or -
+        if (YDUP || NYEAR != 1 || NCAL || NDATE || NR2 > 0 || YM0 !~ /^[0-9][0-9][0-9][0-9]-[01][0-9]$/) return 0
+        if (substr(YM0, 6, 2) + 0 < 1 || substr(YM0, 6, 2) + 0 > 12) return 0
+        if (TODAY != "-" && !okdate(TODAY)) return 0
+        k0 = substr(YM0, 1, 4) * 12 + substr(YM0, 6, 2)
+        for (i = 1; i <= ND; i++) {
+            k = substr(DDATE[i], 1, 4) * 12 + substr(DDATE[i], 6, 2) - k0
+            if (k < 0 || k > 11) return 0
+        }
+        return 1
+    }
     for (i = 1; i <= NR2; i++) {
         if (RK[i] != (KIND == "hours" ? "H" : "R")) return 0
         if (KIND == "hours" && !okdate(RL[i])) return 0
@@ -509,11 +618,11 @@ function inputs_ok(    i) {
 }
 
 END {
-    if (NOATLAS || bad || (KIND != "cal" && KIND != "hours" && KIND != "day")) exit 2
+    if (NOATLAS || bad || (KIND != "cal" && KIND != "year" && KIND != "hours" && KIND != "day")) exit 2
     if (!inputs_ok()) exit 2
-    if (KIND == "cal") {
-        layout_cal()
-    } else layout_grid(KIND)
+    if (KIND == "cal") layout_cal()
+    else if (KIND == "year") layout_year()
+    else layout_grid(KIND)
     if (bad || TOOWIDE) exit 2
     if (MISS) exit 3
     if (check) exit 0
