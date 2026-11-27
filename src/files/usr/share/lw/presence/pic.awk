@@ -1,4 +1,4 @@
-# The pictures of the bot's presence answers (SPEC R86 to R86g, R86i, D233, D252, D263, D316): reads a made-up-free
+# The pictures of the bot's presence answers (SPEC R86 to R86g, R86i, D233, D252, D263, D313): reads a made-up-free
 # description of one picture on stdin and writes it as a colour PNM (P3, maxval 255) on stdout, which
 # `cjpeg -quality 90` packs as a JPEG. busybox awk, no extension, byte strings only (busybox awk counts
 # bytes: a letter with a diacritic is two of them and the en dash three, so the glyphs are looked up by

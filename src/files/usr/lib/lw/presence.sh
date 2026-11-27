@@ -11,7 +11,7 @@
 # The Year view (R86i) is the same call with `calendar:YM:12` and the stays of 366 days.
 # Pictures: bot.awk and pic.awk (usr/share/lw/presence) make a colour PNM that `cjpeg` packs, in RAM, deleted
 # after the upload; the words of the labels come from the chat's dictionary, and a letter the glyph atlas
-# lacks gives the English labels (R86f, D316).
+# lacks gives the English labels (R86f, D313).
 
 NT_PR_BIN=${LW_NOTIFY_PRESENCE:-/usr/sbin/lw-presence}
 NT_PR_LIB=${LW_NOTIFY_PRESENCE_LIB:-/usr/share/lw/presence}
@@ -120,7 +120,7 @@ nt_pres_gate() {
 # nt_pres_clean: the files of the answer in RAM
 nt_pres_clean() { rm -f "$NT_RUN/pres.$$".* "$NT_RUN/pres.$$"; }
 
-# nt_pres_lg KIND: the LG lines of a picture's legend (the words of pres.lg.*, D316), in the current language.
+# nt_pres_lg KIND: the LG lines of a picture's legend (the words of pres.lg.*, D313), in the current language.
 nt_pres_lg() {
     case $1 in
         cal | year) printf 'LG stay %s\nLG visit %s\nLG empty %s\n' "$(nt_t pres.lg.stay)" "$(nt_t pres.lg.visit)" \

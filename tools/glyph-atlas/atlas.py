@@ -1,4 +1,4 @@
-"""Renders the glyph atlas of the bot's presence pictures (SPEC R86f, D252, D316).
+"""Renders the glyph atlas of the bot's presence pictures (SPEC R86f, D252, D313).
 
 Run by hand, never by build.sh (see README.md):
 
@@ -128,7 +128,7 @@ def require_glyphs(path, face, chars):
 def build(langs):
     out = [
         "# Glyph atlas of the presence pictures, made by tools/glyph-atlas/atlas.py from DejaVu Sans and",
-        "# DejaVu Sans Bold (licence: glyphs.LICENSE). Do not edit: run the script again (SPEC R86f, D316).",
+        "# DejaVu Sans Bold (licence: glyphs.LICENSE). Do not edit: run the script again (SPEC R86f, D313).",
         '# "@<TAB>face<TAB>line height<TAB>baseline row<TAB>capital height", then one glyph per line:',
         '# "face<TAB>character<TAB>advance<TAB>x0<TAB>y0<TAB>rows"; rows are joined by "/", one hex digit',
         '# (0 background to f foreground) a pixel, from row y0 of the line box; "-" holds no ink.',

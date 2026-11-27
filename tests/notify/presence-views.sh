@@ -69,7 +69,7 @@ lw_expect_eq "$(cell 7)" "158 197 232" "short visit (7 Nov): #9ec5e8"
 lw_expect_eq "$(cell 19)" "255 255 255" "empty (19 Nov): white"
 [ "$(cell 1)" != "255 255 255" ] || lw_fail "no data (1 Nov) is drawn as an empty day"
 [ "$(cell 28)" != "255 255 255" ] && [ "$(cell 28)" != "31 95 153" ] || lw_fail "a future day (28 Nov) has the colour of a past one"
-# the text is anti-aliased DejaVu (D316): the title (month and year) has the text colour, white and grey
+# the text is anti-aliased DejaVu (D313): the title (month and year) has the text colour, white and grey
 # levels between them; the number of a stay is white on the stay blue with grey levels of its own; the
 # legend under the rule has a swatch for each state, the stripes of no data included
 ppm_has 12 8 200 28 "23 33 43" || lw_fail "no title in the calendar"

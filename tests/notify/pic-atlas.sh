@@ -1,4 +1,4 @@
-# R86f, R91, D316 (SPEC): the glyph atlas holds every letter the pictures draw from the shipped
+# R86f, R91, D313 (SPEC): the glyph atlas holds every letter the pictures draw from the shipped
 # dictionaries (the month and weekday words, the month names of the calendar's title and the legend
 # texts), so a dictionary change that brings a new letter fails here until tools/glyph-atlas is run
 # again; the labels reach pic.awk through the bot's own lookup (nt_t, with the expansion of \n) and must

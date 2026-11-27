@@ -1,4 +1,4 @@
-# The bot sets itself up (SPEC R37i, D317): the command list Telegram shows after "/", the bot's profile
+# The bot sets itself up (SPEC R37i, D318): the command list Telegram shows after "/", the bot's profile
 # photo and the group's photo, so a person who made a new bot with BotFather's bare minimum gets a
 # finished one. Sourced by /usr/sbin/lw-notify after notify.sh, lang.sh and settings.sh; POSIX sh for
 # busybox ash; every name has the nt_bs_ prefix.
@@ -9,7 +9,7 @@
 # about a photo outlives the pass it was made in: there is nothing to go stale). So a pass makes at
 # most two setup calls, each limited to NT_HTTP_LIMIT + 2 s (17 s): the worst case is about 34 s,
 # under the 60 s of an SMS reply (R46), and an SMS or an alert is never behind more than that (no
-# worker process, D317). It starts only after the first successful contact (the offset file of
+# worker process, D318). It starts only after the first successful contact (the offset file of
 # nt_updates) and while the link is not failing.
 #
 # State: $NT_BS_DIR (RAM, survives a restart of the service, not a reboot), per bot and chat:

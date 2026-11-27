@@ -1,6 +1,6 @@
 # Glyph atlas of the presence pictures
 
-The bot's pictures (`/presence`, Hours, one day; SPEC R86f, D316) draw their texts in DejaVu Sans with grey-level anti-aliasing. The router has no font engine, so `atlas.py` renders the glyphs once, on a computer, into `src/files/usr/share/lw/presence/glyphs.txt`, and `pic.awk` paints them from that file.
+The bot's pictures (`/presence`, Hours, one day; SPEC R86f, D313) draw their texts in DejaVu Sans with grey-level anti-aliasing. The router has no font engine, so `atlas.py` renders the glyphs once, on a computer, into `src/files/usr/share/lw/presence/glyphs.txt`, and `pic.awk` paints them from that file.
 The generated file is committed: building the image needs neither Pillow nor the fonts, and `build.sh` does not run this script.
 
 ## Run it

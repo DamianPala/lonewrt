@@ -1,4 +1,4 @@
-"""Makes the photo the bot sets for itself and for its group (SPEC R37i, D317).
+"""Makes the photo the bot sets for itself and for its group (SPEC R37i, D318).
 
 Run by hand, never by build.sh; the output is committed:
 
