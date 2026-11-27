@@ -176,7 +176,14 @@ pres.phones.one	{1} telefon
 pres.phones.few	{1} telefony
 pres.phones.many	{1} telefonów
 pres.now	teraz
-pres.legend.month	Ciemny: ktoś był · jasny: krótka wizyta · biały: pusto · paski: brak danych
+# the legend drawn in the pictures (R86f): every letter of these texts is in the glyph atlas
+pres.lg.stay	ktoś był
+pres.lg.visit	krótka wizyta
+pres.lg.empty	pusto
+pres.lg.nobody	nikogo
+pres.lg.notin	nie ma
+pres.lg.some	ktoś jest, ciemniejszy = dłuższa aktywność
+pres.lg.nodata	brak danych
 pres.stays.more.one	+{1} pobyt więcej (CSV)
 pres.stays.more.few	+{1} pobyty więcej (CSV)
 pres.stays.more.many	+{1} pobytów więcej (CSV)
@@ -192,7 +199,6 @@ pres.pop.nodata	Brak danych za {1}.
 pres.wait	🏠 Dane obecności są przygotowywane, spróbuj za minutę.
 pres.unreadable	🏠 Nie można odczytać danych obecności.
 pres.hours.head	🏠 {1} – {2}, godzina po godzinie
-pres.legend.hours	Szary: nikogo · niebieski: ktoś jest, ciemniejszy = dłuższa aktywność (urządzenia domowe, np. TV, też się liczą) · paski: brak danych
 pres.now.some	Ktoś jest teraz, od {1}.
 pres.now.empty	Pusto od {1}.
 pres.now.nodata	Brak danych od {1}.
@@ -204,7 +210,6 @@ pres.day.nodata	brak danych
 pres.day.night.one	Na noc został {1} telefon.
 pres.day.night.few	Na noc zostały {1} telefony.
 pres.day.night.many	Na noc zostało {1} telefonów.
-pres.legend.day	Szary: nie ma · niebieski: jest, ciemniejszy = dłuższa aktywność · paski: brak danych
 pres.flat	Całe mieszkanie
 pres.sep	·
 pres.dupname	{1} (…{2})

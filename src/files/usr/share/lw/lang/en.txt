@@ -179,7 +179,14 @@ pres.phones.one	{1} phone
 pres.phones.few	{1} phones
 pres.phones.many	{1} phones
 pres.now	now
-pres.legend.month	Dark: someone there · light: short visit · white: empty · stripes: no data
+# the legend drawn in the pictures (R86f): every letter of these texts is in the glyph atlas
+pres.lg.stay	someone there
+pres.lg.visit	short visit
+pres.lg.empty	empty
+pres.lg.nobody	nobody
+pres.lg.notin	not here
+pres.lg.some	someone here, darker = longer activity
+pres.lg.nodata	no data
 pres.stays.more.one	+{1} more stay (CSV)
 pres.stays.more.few	+{1} more stays (CSV)
 pres.stays.more.many	+{1} more stays (CSV)
@@ -195,7 +202,6 @@ pres.pop.nodata	No data for {1}.
 pres.wait	🏠 The presence data are being prepared, try again in a minute.
 pres.unreadable	🏠 Presence data cannot be read.
 pres.hours.head	🏠 {1} – {2}, hour by hour
-pres.legend.hours	Grey: nobody here · blue: someone here, darker = longer activity (home devices such as the TV count too) · stripes: no data
 pres.now.some	Someone here now, since {1}.
 pres.now.empty	Empty since {1}.
 pres.now.nodata	No data since {1}.
@@ -207,7 +213,6 @@ pres.day.nodata	no data
 pres.day.night.one	{1} phone overnight.
 pres.day.night.few	{1} phones overnight.
 pres.day.night.many	{1} phones overnight.
-pres.legend.day	Grey: not here · blue: here, darker = longer activity · stripes: no data
 pres.flat	Whole flat
 pres.sep	·
 pres.dupname	{1} (…{2})

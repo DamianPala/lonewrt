@@ -103,6 +103,11 @@ tools/tg-preview/run.sh --transcript chat.json     # a hand-written chat, for a 
 
 The transcript format and the options are in `tools/tg-preview/README.md`; `tools/tg-preview/test.sh` checks the scenario and the renderer without a browser.
 
+## The font of the bot's pictures
+
+The texts in the presence pictures are DejaVu Sans, pre-rendered into `src/files/usr/share/lw/presence/glyphs.txt` (SPEC R86f, D316); the router has no font engine and the image no font package.
+`tools/glyph-atlas/atlas.py` writes that file from the shipped dictionaries; run it by hand (`uv run --with pillow --with fonttools python tools/glyph-atlas/atlas.py`) when a dictionary brings a new letter into a month, weekday or legend text. `build.sh` never runs it. `tests/notify/pic-atlas.sh` fails until you do. Details: `tools/glyph-atlas/README.md`.
+
 ## Release
 
 The release version is the one line of `VERSION` at the repository root (`0.6.0`; a pre-release is `0.7.0-rc.1`, SPEC R3b).

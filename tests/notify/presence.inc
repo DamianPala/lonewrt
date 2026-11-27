@@ -103,5 +103,13 @@ ppm_px() {
     awk -v x="$1" -v y="$2" 'NR == 2 { w = $1 } NR > 3 && NR - 4 == y { print $(3 * x + 1), $(3 * x + 2), $(3 * x + 3); exit }' \
         "$T/qr/pic/last.ppm"
 }
+# ppm_box X0 Y0 X1 Y1: the different colours in that box of the newest picture, one "R G B" per line
+ppm_box() {
+    awk -v x0="$1" -v y0="$2" -v x1="$3" -v y1="$4" \
+        'NR > 3 { y = NR - 4; if (y < y0 || y > y1) next; for (x = x0; x <= x1; x++) print $(3 * x + 1), $(3 * x + 2), $(3 * x + 3) }' \
+        "$T/qr/pic/last.ppm" | sort -u
+}
+# ppm_has X0 Y0 X1 Y1 COLOUR: the colour ("R G B") is in the box
+ppm_has() { ppm_box "$1" "$2" "$3" "$4" | grep -qx "$5"; }
 # pic_n: how many pictures went through cjpeg (presence views)
 pic_n() { find "$T/qr/pic" -name '*.dim' 2>/dev/null | wc -l | tr -d ' '; }

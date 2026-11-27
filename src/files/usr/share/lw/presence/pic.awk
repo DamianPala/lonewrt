@@ -1,126 +1,130 @@
-# The pictures of the bot's presence answers (SPEC R86 to R86g, D233, D252, D263): reads a made-up-free
+# The pictures of the bot's presence answers (SPEC R86 to R86g, D233, D252, D263, D316): reads a made-up-free
 # description of one picture on stdin and writes it as a colour PNM (P3, maxval 255) on stdout, which
 # `cjpeg -quality 90` packs as a JPEG. busybox awk, no extension, byte strings only (busybox awk counts
-# bytes: a letter with a diacritic is two of them, so the font is looked up by one or two bytes).
+# bytes: a letter with a diacritic is two of them and the en dash three, so the glyphs are looked up by
+# three, two or one byte).
 #
-# The picture is a stack of stripes, each a row of tiles (a text, a block of cells); every tile gives its
-# row of pixels as a string that is cached, so a scanline costs a few concatenations and a picture of
-# 700 x 750 pixels is some thousand string operations, not half a million pixel writes.
+# The text is drawn from the glyph atlas (glyphs.txt next to this file, made by tools/glyph-atlas): DejaVu
+# Sans pre-rendered at three sizes with 16 grey levels. A grey level blends the text colour into the
+# colour behind it; a glyph row in one colour pair is built once and cached, and so is every row of a text,
+# so a scanline costs a few concatenations and a picture of 700 x 800 pixels is some thousand string
+# operations, not half a million pixel writes.
 #
 # Input lines (words separated by blanks):
 #   KIND cal|hours|day
 #   MON  <12 month abbreviations>      the chat's dictionary (time.months); the bot never types a label
+#   MONF <12 month names>              time.monthfull, the title of the calendar
 #   WD   <7 weekday abbreviations>     Monday first (time.wdays)
+#   LG   <name> <text>                 a legend text (pres.lg.<name>): stay visit empty nobody notin some nodata
 #   CAL  YYYY-MM TODAY|-               cal: the month and today's date when it is in the month
 #   D    YYYY-MM-DD state              cal: stay|visit|empty|nodata|future, one line per day
 #   H    YYYY-MM-DD <24 levels>        hours: a row per day, oldest first
+#   DATE YYYY-MM-DD                    day: the date of the title
 #   R    N <24 levels>                 day: a row, N its number (1 for the whole flat)
 # The levels are the hour characters of the query views: n no data, e empty, q quiet, 1 2 3 4 the blues,
 # - not yet (R80, R80b).
-# Exit 0 and the picture; with -v check=1 exit 0 and nothing; 3 when a label has a letter the font does
-# not hold (the bot then asks again with the English labels, R86f); 2 for an input it cannot read.
+# Exit 0 and the picture; with -v check=1 exit 0 and nothing; 3 when a text has a letter the atlas does
+# not hold (the bot then asks again with the English labels, R86f); 2 for an input it cannot read, a
+# text that does not fit its place or an atlas it cannot read. -v atlas=FILE names the atlas.
 # Colours (D227): day states stay #1f5f99, visit #9ec5e8, empty white, no data stripes; hour cells
 # #f1f3f5 empty, #cfe1f2 quiet, #9ecae1 #6baed6 #2171b5 #08306b by activity.
 
 BEGIN {
-    SC = 3                       # pixels per font pixel: a glyph is 21 pixels high (R86g: 2.5 % of 800)
-    GH = 7 * SC
-    GW = 5 * SC
-    ADV = 6 * SC
+    F21 = "B21"                  # day numbers
+    F17 = "B17"                  # titles
+    F16 = "R16"                  # everything else
+    if (atlas == "") atlas = "/usr/share/lw/presence/glyphs.txt"
+    NDASH = "\342\200\223"
     col("bg", "ffffff"); col("dark", "17212b"); col("mid", "33414e"); col("lab", "5b6b7a")
     col("grey", "8a97a3"); col("stay", "1f5f99"); col("visit", "9ec5e8"); col("line", "c9d2db")
     col("fut", "f4f6f8"); col("futline", "e1e6eb"); col("hd", "b9c2cb"); col("hl", "eef1f4")
     col("e", "f1f3f5"); col("q", "cfe1f2"); col("1", "9ecae1"); col("2", "6baed6")
     col("3", "2171b5"); col("4", "08306b"); col("-", "ffffff"); col("white", "ffffff")
-    font()
+    # the hex digits are written in two pieces: the build test (tests/build) greps the image for a made-up
+    # password that is a run of them
+    hex = "0123" "456789abcdef"
+    for (i = 0; i < 16; i++) HV[substr(hex, i + 1, 1)] = i
+    load()
+    # every face must hold the digits (the numbers are never checked later)
+    digits = "0123" "456789"
+    tparse(digits, F21)
+    tparse(digits, F17)
+    tparse(digits, F16)
 }
 
 function col(name, h,    i, v, s, c, hex) {
-    # the digits are written in two pieces: the build test (tests/build) greps the image for a made-up
-    # password that is a run of them
     hex = "0123" "456789abcdef"
     s = ""
     for (i = 0; i < 3; i++) {
         c = substr(h, 2 * i + 1, 2)
         v = index(hex, substr(c, 1, 1)) - 1
         v = v * 16 + index(hex, substr(c, 2, 1)) - 1
+        RGB[name, i] = v
         s = s v " "
     }
     P[name] = s
 }
 
-function glyph(c, rows) { F[c] = rows }
-
-# 5 x 7 bitmaps, rows joined by "/", "#" a lit pixel
-function font() {
-    glyph(" ", "...../...../...../...../...../...../.....")
-    glyph("0", ".###./#...#/#..##/#.#.#/##..#/#...#/.###.")
-    glyph("1", "..#../.##../..#../..#../..#../..#../.###.")
-    glyph("2", ".###./#...#/....#/...#./..#../.#.../#####")
-    glyph("3", ".###./#...#/....#/..##./....#/#...#/.###.")
-    glyph("4", "...#./..##./.#.#./#..#./#####/...#./...#.")
-    glyph("5", "#####/#..../####./....#/....#/#...#/.###.")
-    glyph("6", "..##./.#.../#..../####./#...#/#...#/.###.")
-    glyph("7", "#####/....#/...#./..#../.#.../.#.../.#...")
-    glyph("8", ".###./#...#/#...#/.###./#...#/#...#/.###.")
-    glyph("9", ".###./#...#/#...#/.####/....#/...#./.##..")
-    glyph("A", ".###./#...#/#...#/#####/#...#/#...#/#...#")
-    glyph("D", "####./#...#/#...#/#...#/#...#/#...#/####.")
-    glyph("F", "#####/#..../#..../####./#..../#..../#....")
-    glyph("J", "..###/...#./...#./...#./...#./#..#./.##..")
-    glyph("M", "#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#")
-    glyph("N", "#...#/##..#/#.#.#/#..##/#...#/#...#/#...#")
-    glyph("O", ".###./#...#/#...#/#...#/#...#/#...#/.###.")
-    glyph("S", ".####/#..../#..../.###./....#/....#/####.")
-    glyph("T", "#####/..#../..#../..#../..#../..#../..#..")
-    glyph("W", "#...#/#...#/#...#/#.#.#/#.#.#/##.##/#...#")
-    glyph("a", "...../...../.###./....#/.####/#...#/.####")
-    glyph("b", "#..../#..../#.##./##..#/#...#/##..#/#.##.")
-    glyph("c", "...../...../.###./#...#/#..../#...#/.###.")
-    glyph("d", "....#/....#/.##.#/#..##/#...#/#..##/.##.#")
-    glyph("e", "...../...../.###./#...#/#####/#..../.###.")
-    glyph("g", "...../.####/#...#/#...#/.####/....#/.###.")
-    glyph("h", "#..../#..../#.##./##..#/#...#/#...#/#...#")
-    glyph("i", "..#../...../.##../..#../..#../..#../.###.")
-    glyph("j", "...#./...../..##./...#./...#./#..#./.##..")
-    glyph("k", "#..../#..../#..#./#.#../##.../#.#../#..#.")
-    glyph("l", ".##../..#../..#../..#../..#../..#../.###.")
-    glyph("m", "...../...../##.#./#.#.#/#.#.#/#...#/#...#")
-    glyph("n", "...../...../#.##./##..#/#...#/#...#/#...#")
-    glyph("o", "...../...../.###./#...#/#...#/#...#/.###.")
-    glyph("p", "...../####./#...#/#...#/####./#..../#....")
-    glyph("r", "...../...../#.##./##..#/#..../#..../#....")
-    glyph("s", "...../...../.####/#..../.###./....#/####.")
-    glyph("t", ".#.../.#.../###../.#.../.#.../.#..#/..##.")
-    glyph("u", "...../...../#...#/#...#/#...#/#..##/.##.#")
-    glyph("v", "...../...../#...#/#...#/#...#/.#.#./..#..")
-    glyph("w", "...../...../#...#/#...#/#.#.#/#.#.#/.#.#.")
-    glyph("y", "...../#...#/#...#/#...#/.####/....#/.###.")
-    glyph("z", "...../...../#####/...#./..#../.#.../#####")
-    glyph("ś", "...#./..#../.####/#..../.###./....#/####.")
-    glyph("ź", "...#./..#../#####/...#./..#../.#.../#####")
+# the atlas: "@ face line baseline capitals" and "face char advance x0 y0 rows", tab separated
+function load(    r, line, f, n, g) {
+    while ((r = getline line < atlas) > 0) {
+        if (line == "" || substr(line, 1, 1) == "#") continue
+        n = split(line, f, "\t")
+        if (f[1] == "@" && n == 5) { LH[f[2]] = f[3] + 0; ASC[f[2]] = f[4] + 0; CAP[f[2]] = f[5] + 0 }
+        else if (n == 6) {
+            g = f[1] SUBSEP f[2]
+            GA[g] = f[3] + 0; GX[g] = f[4] + 0; GY[g] = f[5] + 0; GR[g] = f[6]
+        } else NOATLAS = 1
+        LOADED = 1
+    }
+    close(atlas)
+    if (r < 0 || !LOADED || !(F21 in LH) || !(F17 in LH) || !(F16 in LH)) NOATLAS = 1
 }
 
-# the bytes of a text as glyph keys: a two-byte key first (ś, ź), else one byte. TN[s] counts them,
-# TK[s, i] is the key; a byte without a glyph sets MISS.
-function tparse(s,    i, n, k) {
-    if (s in TN) return
+# the rows of a glyph, split once: GN[g] of them in GRW[g, 1..]
+function gparse(g,    n, a, i) {
+    if (g in GN) return
+    if (GR[g] == "-") GN[g] = 0
+    else {
+        n = split(GR[g], a, "/")
+        GN[g] = n
+        for (i = 1; i <= n; i++) GRW[g, i] = a[i]
+    }
+}
+
+function cap1(s) { return toupper(substr(s, 1, 1)) substr(s, 2) }
+
+# the bytes of a text as glyph keys of a face: three bytes first (the en dash), then two (ś, ź), else
+# one. TN[f, s] counts them, TK[f, s, i] is the key, TW[f, s] the width; a byte without a glyph sets MISS.
+function tparse(s, f,    k0, i, n, k, x) {
+    k0 = f SUBSEP s
+    if (k0 in TN) return
     n = 0
+    x = 0
     i = 1
     while (i <= length(s)) {
-        k = substr(s, i, 2)
-        if (length(k) == 2 && (k in F)) i += 2
+        k = substr(s, i, 3)
+        if (length(k) == 3 && ((f SUBSEP k) in GA)) i += 3
         else {
-            k = substr(s, i, 1)
-            if (!(k in F)) MISS = 1
-            i++
+            k = substr(s, i, 2)
+            if (length(k) == 2 && ((f SUBSEP k) in GA)) i += 2
+            else {
+                k = substr(s, i, 1)
+                if (!((f SUBSEP k) in GA)) MISS = 1
+                i++
+            }
         }
-        TK[s, ++n] = k
+        TK[k0, ++n] = k
+        if ((f SUBSEP k) in GA) x += GA[f SUBSEP k]
     }
-    TN[s] = n
+    TN[k0] = n
+    TW[k0] = x
 }
 
-function twidth(s) { tparse(s); return TN[s] ? TN[s] * ADV - SC : 0 }
+function twidth(s, f) { tparse(s, f); return TW[f SUBSEP s] }
+
+# a text that must fit w pixels
+function need(s, f, w) { if (twidth(s, f) > w) TOOWIDE = 1 }
 
 # run(c, n): n pixels of the colour c as PNM text
 function run(c, n,    k, s, t, m) {
@@ -139,39 +143,6 @@ function run(c, n,    k, s, t, m) {
     return s
 }
 
-# one glyph row (0 to 6) of a key, GW pixels wide, in the colours fg on bg
-function grow(ch, r, fg, bg,    k, bits, i, s) {
-    k = ch SUBSEP r SUBSEP fg SUBSEP bg
-    if (k in GC) return GC[k]
-    split(F[ch], bits, "/")
-    s = ""
-    for (i = 1; i <= 5; i++) s = s run(substr(bits[r + 1], i, 1) == "#" ? fg : bg, SC)
-    GC[k] = s
-    return s
-}
-
-# the pixels of glyph row r of the text s
-function tseg(s, r, fg, bg,    k, i, o) {
-    k = s SUBSEP r SUBSEP fg SUBSEP bg
-    if (k in SGC) return SGC[k]
-    tparse(s)
-    o = ""
-    for (i = 1; i <= TN[s]; i++) o = o (i > 1 ? run(bg, SC) : "") grow(TK[s, i], r, fg, bg)
-    SGC[k] = o
-    return o
-}
-
-# the scanline dy of a text tile w pixels wide and h high: the text starts ty pixels below its top,
-# aligned l, r or c
-function txtline(s, dy, w, ty, fg, bg, al,    r, tw, left) {
-    r = int((dy - ty) / SC)
-    if (dy < ty || r > 6 || s == "") return run(bg, w)
-    tw = twidth(s)
-    left = (al == "r") ? w - tw : (al == "c") ? int((w - tw) / 2) : 0
-    if (left < 0) left = 0
-    return run(bg, left) tseg(s, r, fg, bg) run(bg, w - left - tw)
-}
-
 # n pixels of stripes, the first one at column off of a tile, on the scanline dy
 function hatch(n, off, dy,    k, s, i) {
     k = n SUBSEP off % 6 SUBSEP dy % 6
@@ -182,19 +153,90 @@ function hatch(n, off, dy,    k, s, i) {
     return s
 }
 
+# n pixels of the background bg; "hatch" is the stripes, pos the column of the first pixel plus the scanline
+function bgrun(bg, n, pos) { return (bg == "hatch") ? hatch(n, pos, 0) : run(bg, n) }
+
+# one pixel of the text colour fg over the background bg in l/15: the colour is blended once
+function pxl(fg, bg, l, pos,    b, k, s, i, v) {
+    b = bg
+    if (bg == "hatch") b = (pos % 6 < 2) ? "hd" : "hl"
+    if (l == 0) return P[b]
+    if (l == 15) return P[fg]
+    k = fg SUBSEP b SUBSEP l
+    if (k in BL) return BL[k]
+    s = ""
+    for (i = 0; i < 3; i++) {
+        v = int(RGB[b, i] + (RGB[fg, i] - RGB[b, i]) * l / 15 + 0.5)
+        s = s v " "
+    }
+    BL[k] = s
+    return s
+}
+
+# row r (0 is the top of the line box) of a glyph, its advance wide, fg on bg; ph is the stripes' phase at
+# the glyph's left edge (only for bg "hatch")
+function grow(f, ch, r, fg, bg, ph,    g, k, adv, x0, w, row, s, i, ri) {
+    if (bg != "hatch") ph = 0
+    g = f SUBSEP ch
+    k = g SUBSEP r SUBSEP fg SUBSEP bg SUBSEP ph
+    if (k in GC) return GC[k]
+    gparse(g)
+    adv = GA[g]
+    ri = r - GY[g] + 1
+    if (ri < 1 || ri > GN[g]) s = bgrun(bg, adv, ph)
+    else {
+        row = GRW[g, ri]
+        x0 = GX[g]
+        w = length(row)
+        s = bgrun(bg, x0, ph)
+        for (i = 1; i <= w; i++) s = s pxl(fg, bg, HV[substr(row, i, 1)], ph + x0 + i - 1)
+        s = s bgrun(bg, adv - x0 - w, ph + x0 + w)
+    }
+    GC[k] = s
+    return s
+}
+
+# the pixels of row r of the text s in the face f
+function tseg(s, f, r, fg, bg, ph,    k, k0, i, o, x, key) {
+    if (bg != "hatch") ph = 0
+    ph = ph % 6
+    k = s SUBSEP f SUBSEP r SUBSEP fg SUBSEP bg SUBSEP ph
+    if (k in SGC) return SGC[k]
+    tparse(s, f)
+    k0 = f SUBSEP s
+    o = ""
+    x = 0
+    for (i = 1; i <= TN[k0]; i++) {
+        key = TK[k0, i]
+        o = o grow(f, key, r, fg, bg, (ph + x) % 6)
+        x += GA[f SUBSEP key]
+    }
+    SGC[k] = o
+    return o
+}
+
+# the scanline dy of a text tile w pixels wide: the line box of the text starts ty pixels below the top
+# of the tile, the text is aligned l, r or c
+function txtline(s, f, dy, w, ty, fg, bg, al,    r, tw, left) {
+    r = dy - ty
+    if (r < 0 || r >= LH[f] || s == "") return run(bg, w)
+    tw = twidth(s, f)
+    left = (al == "r") ? w - tw : (al == "c") ? int((w - tw) / 2) : 0
+    if (left < 0) left = 0
+    return run(bg, left) tseg(s, f, r, fg, bg, 0) run(bg, w - left - tw)
+}
+
 # one cell of a calendar: w x h, filled (a colour name or "hatch"), a border of bw pixels, a number
 # at (tx, ty); today's border is thicker and dark (D227)
-function cellline(w, h, dy, fill, bc, bw, txt, fg, tx, ty,    iw, r, pre, tw, inner, chip) {
+function cellline(w, h, dy, fill, bc, bw, txt, fg, tx, ty,    iw, r, pre, tw, inner) {
     if (dy < bw || dy >= h - bw) return run(bc, w)
     iw = w - 2 * bw
-    r = int((dy - ty) / SC)
-    if (txt == "" || dy < ty || r > 6) inner = (fill == "hatch") ? hatch(iw, 0, dy) : run(fill, iw)
+    r = dy - ty
+    if (txt == "" || r < 0 || r >= LH[F21]) inner = bgrun(fill, iw, dy)
     else {
         pre = tx - bw
-        tw = twidth(txt)
-        chip = (fill == "hatch") ? "hl" : fill
-        inner = ((fill == "hatch") ? hatch(pre, 0, dy) : run(fill, pre)) tseg(txt, r, fg, chip) \
-            ((fill == "hatch") ? hatch(iw - pre - tw, pre + tw, dy) : run(fill, iw - pre - tw))
+        tw = twidth(txt, F21)
+        inner = bgrun(fill, pre, dy) tseg(txt, F21, r, fg, fill, pre + dy) bgrun(fill, iw - pre - tw, pre + tw + dy)
     }
     return run(bc, bw) inner run(bc, bw)
 }
@@ -219,10 +261,29 @@ function cellsline(chars, dy,    k, ph, i, c, o) {
     return o
 }
 
+# a legend swatch, 18 pixels high; the ramp is the five blues of the hour levels
+function swatch(kind, dy,    k, s, fill, bc) {
+    k = kind SUBSEP dy
+    if (k in SWC) return SWC[k]
+    if (kind == "ramp") s = run("q", 18) run("1", 18) run("2", 18) run("3", 18) run("4", 18)
+    else {
+        fill = kind
+        bc = "line"
+        if (kind == "stay" || kind == "visit") bc = kind
+        else if (kind == "empty") fill = "bg"
+        if (dy == 0 || dy == 17) s = run(bc, 18)
+        else if (kind == "hatch") s = run(bc, 1) hatch(16, 1, dy) run(bc, 1)
+        else s = run(bc, 1) run(fill, 16) run(bc, 1)
+    }
+    SWC[k] = s
+    return s
+}
+
 function dow(y, m, d,    t) {    # 0 = Monday
     split("0 3 2 5 0 3 5 1 4 6 2 4", t, " ")
     if (m < 3) y--
-    return (int(y + y / 4 - y / 100 + y / 400 + t[m] + d) + 6) % 7
+    # each division is cut by itself: the sum of the cut-off parts is one day off in some leap years
+    return (y + int(y / 4) - int(y / 100) + int(y / 400) + t[m] + d + 6) % 7
 }
 
 function dim(y, m) {
@@ -230,18 +291,59 @@ function dim(y, m) {
     return (m == 4 || m == 6 || m == 9 || m == 11) ? 30 : 31
 }
 
+# s is a date YYYY-MM-DD that exists
+function okdate(s,    m, d) {
+    if (s !~ /^[0-9][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]$/) return 0
+    m = substr(s, 6, 2) + 0
+    d = substr(s, 9, 2) + 0
+    return (m >= 1 && m <= 12 && d >= 1 && d <= dim(substr(s, 1, 4) + 0, m))
+}
+
 # a stripe: height, type and its arguments
 function stripe(h, type, a, b) { n++; SH[n] = h; STY[n] = type; SA[n] = a; SB[n] = b }
 
-function layout_cal(    y, m, i, d, wk, off, nd, c, st, k, row, today, td) {
+function title(s) {
+    tparse(s, F17)
+    need(s, F17, W - 20)
+    stripe(26, "title", s)
+}
+
+# the legend of the picture's kind under a rule: swatch:text pairs, wrapped to the width (R86f)
+function layout_legend(    items, cnt, it, i, p, lab, sw, iw, x, row) {
+    if (KIND == "cal") items = "stay:stay visit:visit empty:empty hatch:nodata"
+    else if (KIND == "hours") items = "e:nobody ramp:some hatch:nodata"
+    else items = "e:notin ramp:some hatch:nodata"
+    cnt = split(items, it, " ")
+    stripe(1, "sep")
+    stripe(9, "blank")
+    x = 12
+    row = ""
+    for (i = 1; i <= cnt; i++) {
+        split(it[i], p, ":")
+        lab = LGT[p[2]]
+        if (lab == "") bad = 1
+        sw = (p[1] == "ramp") ? 90 : 18
+        iw = sw + 8 + twidth(lab, F16) + 22
+        if (x + iw > W - 8 && row != "") { stripe(26, "legend", row); row = ""; x = 12 }
+        if (x + iw - 22 > W - 8) TOOWIDE = 1
+        row = row p[1] ":" x ":" p[2] " "
+        x += iw
+    }
+    stripe(26, "legend", row)
+    stripe(4, "blank")
+}
+
+function layout_cal(    y, m, i, d, wk, off, nd, k, row, td) {
     y = substr(CY, 1, 4) + 0
     m = substr(CY, 6, 2) + 0
+    if (m < 1 || m > 12) { bad = 1; return }
     nd = dim(y, m)
     off = dow(y, m, 1)
     td = (substr(TODAY, 1, 7) == CY) ? substr(TODAY, 9, 2) + 0 : 0
     W = 8 + 7 * 92 + 6 * 4 + 8
     stripe(8, "blank")
-    for (i = 1; i <= 7; i++) { tparse(WDN[i]); }
+    title(cap1(MONF[m]) " " y)
+    for (i = 1; i <= 7; i++) need(WDN[i], F16, 92)
     stripe(25, "calhead")
     wk = int((off + nd - 1) / 7) + 1
     for (k = 0; k < wk; k++) {
@@ -253,35 +355,58 @@ function layout_cal(    y, m, i, d, wk, off, nd, c, st, k, row, today, td) {
         stripe(72, "calweek", row)
         stripe(4, "blank")
     }
-    stripe(4, "blank")
+    stripe(8, "blank")
+    layout_legend()
 }
 
-function layout_grid(kind,    i, d, y, m, lab, cnt) {
+# the title of an hours or day picture: its date range or its date
+function grid_title(kind,    d1, d2, m1, m2, y, m, d) {
+    if (kind == "hours") {
+        d1 = RL[1]; d2 = RL[NR2]
+        m1 = substr(d1, 6, 2) + 0; m2 = substr(d2, 6, 2) + 0
+        if (m1 < 1 || m1 > 12 || m2 < 1 || m2 > 12) { bad = 1; return }
+        return (substr(d1, 9, 2) + 0) " " MONN[m1] " " NDASH " " (substr(d2, 9, 2) + 0) " " MONN[m2]
+    }
+    if (!okdate(DATE)) { bad = 1; return }
+    y = substr(DATE, 1, 4) + 0; m = substr(DATE, 6, 2) + 0; d = substr(DATE, 9, 2) + 0
+    return WDN[dow(y, m, d) + 1] " " d " " MONN[m] " " y
+}
+
+function layout_grid(kind,    i, d, m, lab) {
     if (kind == "hours") { LABW = 108; LGAP = 8; CW = 22; CH = 22; GAP = 1; ROWH = 23 }
     else { LABW = 30; LGAP = 12; CW = 26; CH = 30; GAP = 1; ROWH = 34 }
     W = 8 + LABW + LGAP + 24 * (CW + GAP) + 8
+    # the label's line box is set so that its capitals sit in the middle of the cell's height
+    LTY = int((CH + CAP[F16]) / 2) - ASC[F16]
+    if (NR2 == 0) { bad = 1; return }
     stripe(8, "blank")
+    lab = grid_title(kind)
+    if (bad) return
+    title(lab)
     stripe(25, "ghead")
     for (i = 1; i <= NR2; i++) {
         lab = RL[i]
         if (kind == "hours") {
-            y = substr(lab, 1, 4) + 0
             m = substr(lab, 6, 2) + 0
             d = substr(lab, 9, 2) + 0
+            if (m < 1 || m > 12) { bad = 1; return }
             lab = (i == 1 || d == 1) ? d " " MONN[m] : d
         }
-        tparse(lab)
+        need(lab, F16, LABW)
         stripe(ROWH, "grow", lab, RC2[i])
     }
     stripe(8, "blank")
+    layout_legend()
 }
 
-function stripeline(k, dy,    t, o, i, a, p, d, st, tx, fill, bc, bw, fg, c, hh) {
+function stripeline(k, dy,    t, o, i, a, p, d, st, fill, bc, bw, fg, cur, cnt, sw, lab, tw) {
     t = STY[k]
     if (t == "blank") return run("bg", W)
+    if (t == "sep") return run("bg", 12) run("e", W - 24) run("bg", 12)
+    if (t == "title") return run("bg", 12) txtline(SA[k], F17, dy, W - 20, 0, "dark", "bg", "l") run("bg", 8)
     if (t == "calhead") {
         o = run("bg", 8)
-        for (i = 1; i <= 7; i++) o = o txtline(WDN[i], dy, 92, 0, "lab", "bg", "c") run("bg", i < 7 ? 4 : 0)
+        for (i = 1; i <= 7; i++) o = o txtline(WDN[i], F16, dy, 92, 2, "lab", "bg", "c") run("bg", i < 7 ? 4 : 0)
         return o run("bg", 8)
     }
     if (t == "calweek") {
@@ -299,7 +424,7 @@ function stripeline(k, dy,    t, o, i, a, p, d, st, tx, fill, bc, bw, fg, c, hh)
                 else if (st == "nodata") fill = "hatch"
                 else if (st == "future") { fill = "fut"; bc = "futline"; fg = "grey" }
                 if (p[2] == 1) { bc = "dark"; bw = 2 }
-                o = o cellline(92, 72, dy, fill, bc, bw, d "", fg, 6, 6)
+                o = o cellline(92, 72, dy, fill, bc, bw, d "", fg, 8, 5)
             }
             o = o run("bg", i < 7 ? 4 : 0)
         }
@@ -307,35 +432,89 @@ function stripeline(k, dy,    t, o, i, a, p, d, st, tx, fill, bc, bw, fg, c, hh)
     }
     if (t == "ghead") {
         o = run("bg", 8 + LABW + LGAP)
-        for (i = 0; i < 4; i++) o = o txtline(sprintf("%02d", i * 6), dy, 6 * (CW + GAP), 0, "lab", "bg", "l")
+        for (i = 0; i < 4; i++) o = o txtline(sprintf("%02d", i * 6), F16, dy, 6 * (CW + GAP), 2, "lab", "bg", "l")
         return o run("bg", 8)
     }
+    if (t == "legend") {
+        cnt = split(SA[k], a, " ")
+        o = ""
+        cur = 0
+        for (i = 1; i <= cnt; i++) {
+            split(a[i], p, ":")
+            sw = (p[1] == "ramp") ? 90 : 18
+            lab = LGT[p[3]]
+            tw = twidth(lab, F16)
+            o = o run("bg", p[2] - cur) (dy < 18 ? swatch(p[1], dy) : run("bg", sw)) run("bg", 8) \
+                txtline(lab, F16, dy, tw, 0, "mid", "bg", "l")
+            cur = p[2] + sw + 8 + tw
+        }
+        return o run("bg", W - cur)
+    }
     # grow: a label and the 24 cells of a row
-    hh = (CH - GH) / 2
-    return run("bg", 8) txtline(SA[k], dy, LABW, int(hh), "mid", "bg", "r") run("bg", LGAP) \
+    return run("bg", 8) txtline(SA[k], F16, dy, LABW, LTY, "mid", "bg", "r") run("bg", LGAP) \
         cellsline(SB[k], dy) run("bg", 8)
 }
 
 {
     if ($1 == "KIND") KIND = $2
-    else if ($1 == "MON") for (i = 1; i <= 12; i++) { MONN[i] = $(i + 1); tparse(MONN[i]) }
-    else if ($1 == "WD") for (i = 1; i <= 7; i++) { WDN[i] = $(i + 1); tparse(WDN[i]) }
-    else if ($1 == "CAL") { CY = $2; TODAY = $3 }
-    else if ($1 == "D") DSTATE[substr($2, 9, 2) + 0] = $3
-    else if ($1 == "H" || $1 == "R") {
+    else if ($1 == "MON" && NF == 13) {
+        GOTMON = 1
+        for (i = 1; i <= 12; i++) { MONN[i] = $(i + 1); tparse(MONN[i], F16); tparse(MONN[i], F17) }
+    } else if ($1 == "MONF" && NF == 13) {
+        GOTMONF = 1
+        for (i = 1; i <= 12; i++) { MONF[i] = $(i + 1); tparse(cap1(MONF[i]), F17) }
+    } else if ($1 == "WD" && NF == 8) {
+        GOTWD = 1
+        for (i = 1; i <= 7; i++) { WDN[i] = $(i + 1); tparse(WDN[i], F16); tparse(WDN[i], F17) }
+    } else if ($1 == "LG" && NF >= 3) {
+        lab = $0
+        sub(/^LG[ \t]+[^ \t]+[ \t]+/, "", lab)
+        LGT[$2] = lab
+        tparse(lab, F16)
+    } else if ($1 == "CAL") { NCAL++; CY = $2; TODAY = $3 }
+    else if ($1 == "DATE") { NDATE++; DATE = $2 }
+    else if ($1 == "D") {
+        if (!okdate($2) || $3 !~ /^(stay|visit|empty|nodata|future)$/) bad = 1
+        ND++
+        DDATE[ND] = $2
+        DSTATE[substr($2, 9, 2) + 0] = $3
+    } else if ($1 == "H" || $1 == "R") {
         NR2++
+        RK[NR2] = $1
         RL[NR2] = $2
         RC2[NR2] = $3
-        if (length($3) != 24) bad = 1
+        # the documented levels of an hour (R80, R80b)
+        if (length($3) != 24 || $3 !~ /^[neq1234-]*$/) bad = 1
     } else bad = 1
 }
 
-END {
-    if (bad || (KIND != "cal" && KIND != "hours" && KIND != "day")) exit 2
+# the records of a picture: its labels, and only the records and rows that belong to its kind (CAL and
+# D for the calendar, H for Hours, DATE and R for a day)
+function inputs_ok(    i) {
+    if (!GOTMON || !GOTMONF || !GOTWD) return 0
+    if (KIND == "cal" && NDATE) return 0
+    if (KIND == "hours" && (NCAL || ND || NDATE)) return 0
+    if (KIND == "day" && (NCAL || ND)) return 0
+    for (i = 1; i <= NR2; i++) {
+        if (RK[i] != (KIND == "hours" ? "H" : "R")) return 0
+        if (KIND == "hours" && !okdate(RL[i])) return 0
+        if (KIND == "day" && RL[i] !~ /^[0-9][0-9]*$/) return 0
+    }
     if (KIND == "cal") {
-        if (CY !~ /^[0-9][0-9][0-9][0-9]-[01][0-9]$/) exit 2
+        if (NR2 > 0 || CY !~ /^[0-9][0-9][0-9][0-9]-[01][0-9]$/) return 0
+        if (TODAY != "-" && !okdate(TODAY)) return 0
+        for (i = 1; i <= ND; i++) if (substr(DDATE[i], 1, 7) != CY) return 0
+    }
+    return 1
+}
+
+END {
+    if (NOATLAS || bad || (KIND != "cal" && KIND != "hours" && KIND != "day")) exit 2
+    if (!inputs_ok()) exit 2
+    if (KIND == "cal") {
         layout_cal()
     } else layout_grid(KIND)
+    if (bad || TOOWIDE) exit 2
     if (MISS) exit 3
     if (check) exit 0
     h = 0

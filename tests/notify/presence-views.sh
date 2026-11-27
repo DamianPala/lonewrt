@@ -12,7 +12,6 @@
 . /fw/tests/notify/presence.inc
 
 CAL_EN='🏠 8 nights in November, across 8 stays
-Dark: someone there · light: short visit · white: empty · stripes: no data
 <pre>23 Nov – 24 Nov  1 night  1 phone
 20 Nov – 21 Nov  1 night  1 phone
 17 Nov – 18 Nov  1 night  1 phone
@@ -55,33 +54,47 @@ pb_ask '🏠 Presence'
 photo_ok "$PB_M" "$CAL_EN"
 expect_all_html
 
-# --- the picture: a colour P3 of 684 x 493 pixels (R86f); colours of the day states (R82): the cell
-# of day d is at column (d + 5) % 7 and row (d + 5) / 7 for a month that starts on a Sunday
-lw_expect_eq "$(ppm_dim)" "684 493" "the calendar's size"
+# --- the picture: a colour P3 of 684 x 563 pixels (R86f); colours of the day states (R82): the cell
+# of day d is at column (d + 5) % 7 and row (d + 5) / 7 for a month that starts on a Sunday, below the
+# title (26 pixels) and the weekdays (25)
+lw_expect_eq "$(ppm_dim)" "684 563" "the calendar's size"
 lw_expect_eq "$(sed -n 1p "$T/qr/pic/last.ppm")" P3 "PNM kind"
 lw_expect_eq "$(sed -n 3p "$T/qr/pic/last.ppm")" 255 "PNM maxval"
 cell() { # cell DAY: the colour near the top left corner of the day's cell
     _i=$(($1 + 5))
-    ppm_px $((8 + (_i % 7) * 96 + 4)) $((33 + (_i / 7) * 76 + 4))
+    ppm_px $((8 + (_i % 7) * 96 + 4)) $((59 + (_i / 7) * 76 + 4))
 }
 lw_expect_eq "$(cell 2)" "31 95 153" "stay (2 Nov): #1f5f99"
 lw_expect_eq "$(cell 7)" "158 197 232" "short visit (7 Nov): #9ec5e8"
 lw_expect_eq "$(cell 19)" "255 255 255" "empty (19 Nov): white"
 [ "$(cell 1)" != "255 255 255" ] || lw_fail "no data (1 Nov) is drawn as an empty day"
 [ "$(cell 28)" != "255 255 255" ] && [ "$(cell 28)" != "31 95 153" ] || lw_fail "a future day (28 Nov) has the colour of a past one"
+# the text is anti-aliased DejaVu (D316): the title (month and year) has the text colour, white and grey
+# levels between them; the number of a stay is white on the stay blue with grey levels of its own; the
+# legend under the rule has a swatch for each state, the stripes of no data included
+ppm_has 12 8 200 28 "23 33 43" || lw_fail "no title in the calendar"
+[ "$(ppm_box 12 8 200 28 | wc -l)" -ge 6 ] || lw_fail "the title has no grey levels: $(ppm_box 12 8 200 28 | wc -l) colours"
+# 2 Nov (a stay) is the first cell of the second row: its corner is at (8, 59 + 76), its number 8 and 5
+# pixels in
+ppm_has 16 $((59 + 76 + 5)) 48 $((59 + 76 + 30)) "255 255 255" || lw_fail "the number of a stay is not white"
+[ "$(ppm_box 16 $((59 + 76 + 5)) 48 $((59 + 76 + 30)) | wc -l)" -ge 5 ] || lw_fail "the number of a stay has no grey levels"
+ly=$((563 - 4 - 26))
+ppm_has 12 "$ly" 29 $((ly + 17)) "31 95 153" || lw_fail "no swatch of a stay in the legend"
+ppm_has 12 "$ly" 600 $((ly + 17)) "158 197 232" || lw_fail "no swatch of a short visit in the legend"
+ppm_has 12 "$ly" 600 $((ly + 17)) "185 194 203" || lw_fail "no stripes (no data) in the legend"
+ppm_has 12 "$ly" 600 $((ly + 17)) "51 65 78" || lw_fail "no legend text"
 
 # --- the previous month by a button: a new photo, the old message stays as it was (R86b)
 e=$(edits)
 tg_tap "$TG_CHAT" 1 pr:m:2026-10
 pass
 photo_ok "$(sent)" '🏠 No stays in October
-Dark: someone there · light: short visit · white: empty · stripes: no data
 One day: /presence 31.10'
 lw_expect_eq "$(markup_of "$(sent)")" '{"inline_keyboard":[[{"text":"November ›","callback_data":"pr:m:2026-11"},{"text":"Hours","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}]]}' \
     "buttons of a past month: no older month, the newer one"
 lw_expect_eq "$(edits)" "$e" "the old message is not edited"
 lw_expect_eq "$(shown 1)" "$CAL_EN" "the old caption"
-lw_expect_eq "$(ppm_dim)" "684 417" "October's size (five weeks)"
+lw_expect_eq "$(ppm_dim)" "684 487" "October's size (five weeks)"
 # a month without data: a pop-up, no message (R86b)
 n=$(sent)
 a=$(answers)
@@ -116,11 +129,16 @@ pb_ask /presence
 tg_tap "$TG_CHAT" "$PB_M" pr:h
 pass
 photo_ok "$(sent)" '🏠 27 Oct – 25 Nov, hour by hour
-Grey: nobody here · blue: someone here, darker = longer activity (home devices such as the TV count too) · stripes: no data
 Empty since yesterday 09:55.
 No data: 16 Nov, 19 Nov 03–07, 22 Nov 22 – 23 Nov 07, +2 more.'
 lw_expect_eq "$(markup_of "$(sent)")" "" "Hours has no buttons"
-lw_expect_eq "$(ppm_dim)" "684 731" "Hours: 30 rows of 24 hours"
+lw_expect_eq "$(ppm_dim)" "684 797" "Hours: a title, 30 rows of 24 hours and a legend in one row"
+# the title (the date range) is drawn, and the legend has the grey of nobody and the five blues of the ramp
+ppm_has 12 8 200 28 "23 33 43" || lw_fail "no title in the Hours picture"
+ly=$((797 - 4 - 26))
+for c in "241 243 245" "207 225 242" "158 202 225" "107 174 214" "33 113 181" "8 48 107" "185 194 203"; do
+    ppm_has 12 "$ly" 683 $((ly + 17)) "$c" || lw_fail "no swatch of colour $c in the Hours legend"
+done
 no_leftovers
 # someone here now: a stay that goes on (the phone's second evening joins it: 9 nights, 8 stays)
 PB_EXTRA="on $GA 29 20:00 30 14:00"
@@ -143,18 +161,16 @@ pb_setup
 pb_fixture
 pb_ask '/presence 14.11'
 photo_ok "$PB_M" '🏠 Sat 14 Nov · stay 14 Nov – 15 Nov
-Grey: not here · blue: here, darker = longer activity · stripes: no data
 1 Whole flat · 2 iPhone-13 (…00:01) · 3 iPhone-13 (…00:02) · 4 TV-living-room'
-lw_expect_eq "$(ppm_dim)" "706 177" "a day with 4 rows"
+lw_expect_eq "$(ppm_dim)" "706 243" "a day with 4 rows"
+ppm_has 12 8 200 28 "23 33 43" || lw_fail "no title (the date) in the day picture"
 lw_expect_eq "$(markup_of "$PB_M")" "" "a day has no buttons"
 pb_ask '/presence 12.11'
 photo_ok "$PB_M" '🏠 Thu 12 Nov · stay 11 Nov – 12 Nov
 1 phone overnight.
-Grey: not here · blue: here, darker = longer activity · stripes: no data
 1 Whole flat · 2 iPhone-13 · 3 TV-living-room'
 pb_ask '/presence 07.11.2026'
 photo_ok "$PB_M" '🏠 Sat 7 Nov · short visit
-Grey: not here · blue: here, darker = longer activity · stripes: no data
 1 Whole flat · 2 Galaxy-A54 · 3 TV-living-room'
 # a day without a year is the latest such day that is not in the future: 30 Nov is 30 Nov 2025
 pb_ask '/presence 30.11'
@@ -180,7 +196,7 @@ pb_fixture
 pb_ask '/presence 19.11'
 PB_EXTRA=
 case $(last_text) in *'+2 more devices'*) ;; *) lw_fail "no '+2 more devices': $(last_text)" ;; esac
-lw_expect_eq "$(ppm_dim)" "706 245" "1 flat row and 5 devices"
+lw_expect_eq "$(ppm_dim)" "706 311" "1 flat row and 5 devices"
 no_leftovers
 
 # --- presence off: the same text for everything, no recorder work, no picture (R84a)
@@ -297,7 +313,6 @@ pb_setup pl
 pb_fixture
 pb_ask /presence
 photo_ok "$PB_M" '🏠 8 nocy w listopadzie, 8 pobytów
-Ciemny: ktoś był · jasny: krótka wizyta · biały: pusto · paski: brak danych
 <pre>23 lis – 24 lis  1 noc  1 telefon
 20 lis – 21 lis  1 noc  1 telefon
 17 lis – 18 lis  1 noc  1 telefon
@@ -309,7 +324,7 @@ Brak danych: 16 lis, 19 lis 03–07, 22 lis 22 – 23 lis 07, +2 więcej.
 Jeden dzień: /presence 25.11'
 lw_expect_eq "$(markup_of "$PB_M")" '{"inline_keyboard":[[{"text":"‹ październik","callback_data":"pr:m:2026-10"},{"text":"Godziny","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}]]}' \
     "Polish buttons"
-lw_expect_eq "$(ppm_dim)" "684 493" "Polish calendar"
+lw_expect_eq "$(ppm_dim)" "684 563" "Polish calendar"
 tg_tap "$TG_CHAT" "$PB_M" pr:m:2026-09
 pass
 lw_expect_eq "$(answer_text "$(answers)")" "Brak danych za wrzesień." "the Polish pop-up"
@@ -319,19 +334,17 @@ case $(last_text) in '🏠 Brak pobytów w październiku'*) ;; *) lw_fail "Polis
 tg_tap "$TG_CHAT" "$PB_M" pr:h
 pass
 photo_ok "$(sent)" '🏠 27 paź – 25 lis, godzina po godzinie
-Szary: nikogo · niebieski: ktoś jest, ciemniejszy = dłuższa aktywność (urządzenia domowe, np. TV, też się liczą) · paski: brak danych
 Pusto od wczoraj 09:55.
 Brak danych: 16 lis, 19 lis 03–07, 22 lis 22 – 23 lis 07, +2 więcej.'
-lw_expect_eq "$(ppm_dim)" "684 731" "Polish Hours"
+lw_expect_eq "$(ppm_dim)" "684 823" "Polish Hours: the legend wraps to a second row"
 pb_ask '/presence 12.11'
 photo_ok "$PB_M" '🏠 cz 12 lis · pobyt 11 lis – 12 lis
 Na noc został 1 telefon.
-Szary: nie ma · niebieski: jest, ciemniejszy = dłuższa aktywność · paski: brak danych
 1 Całe mieszkanie · 2 iPhone-13 · 3 TV-living-room'
 pb_ask '/presence 14.11'
 photo_ok "$PB_M" '🏠 sb 14 lis · pobyt 14 lis – 15 lis
-Szary: nie ma · niebieski: jest, ciemniejszy = dłuższa aktywność · paski: brak danych
 1 Całe mieszkanie · 2 iPhone-13 (…00:01) · 3 iPhone-13 (…00:02) · 4 TV-living-room'
+lw_expect_eq "$(ppm_dim)" "706 269" "Polish day: the legend wraps to a second row"
 pb_ask '/presence 12.11.x'
 lw_expect_eq "$(last_text)" '🏠 Podaj dzień jako /presence 7.11 lub /presence 7.11.2026.' "Polish hint"
 pb_ask '/presence 30.11'
@@ -339,26 +352,80 @@ lw_expect_eq "$(last_text)" '🏠 Brak danych za 30 lis 2025.' "Polish no data f
 echo ok >/dev/null
 rm -f "$T/qr/pic/last.ppm"
 
-# --- a letter the font lacks (R86f): the labels of the picture are English, the caption stays in the
-# chat's language; a made-up dictionary with a Cyrillic weekday
+# --- a letter the atlas lacks (R86f): the picture is drawn with English labels and the caption stays in the
+# chat's language. A made-up dictionary "xx" (English, with its own captions XXC, XXH and XXD) has, in turn,
+# one text that a picture draws end with a letter the atlas lacks; the atlas of this test is the real one
+# without that letter, a two-byte letter of the Polish words which the English words do not use. Every view
+# that draws the text is asked (the calendar, Hours, one day) and its picture must be the English one.
 pb_setup
 pb_fixture
-pb_ask /presence
-cp "$T/qr/pic/last.ppm" "$T/en.ppm"
-{
-    while IFS= read -r l; do
-        case $l in
-            time.wdays*) printf 'time.wdays\tПн Вт Ср Чт Пт Сб Нд\n' ;;
-            lang.name*) printf 'lang.name\tXX\n' ;;
-            *) printf '%s\n' "$l" ;;
-        esac
-    done </usr/share/lw/lang/en.txt
-} >/usr/share/lw/lang/xx.txt
-uci set lw_state.settings.lang=xx
+# the letter is picked against the English words (every value of the English dictionary, not its
+# comments), so the English pictures stay drawable whatever else the dictionaries hold
+lost=$(awk -F'\t' 'FNR == NR { if ($1 !~ /^#/) txt = txt $2 "\n"; next }
+    $1 == "R16" { r[$2] = 1 } $1 == "B17" { b[$2] = 1 }
+    END { for (c in b) if ((c in r) && length(c) == 2 && !index(txt, c)) { print c; exit } }' \
+    /usr/share/lw/lang/en.txt /usr/share/lw/presence/glyphs.txt)
+[ -n "$lost" ] || lw_fail "no two-byte letter of the atlas that the English words leave out"
+grep -v "^[A-Z0-9]*$(printf '\t')$lost$(printf '\t')" /usr/share/lw/presence/glyphs.txt >/tmp/glyphs.fixture
+cp /tmp/glyphs.fixture /usr/share/lw/presence/glyphs.txt
+ask_kind() { # ask_kind KIND: the view's answer; its message number in M
+    case $1 in
+        cal) pb_ask /presence; M=$PB_M ;;
+        hours) pb_ask /presence; tg_tap "$TG_CHAT" "$PB_M" pr:h; pass; M=$(sent) ;;
+        day) pb_ask '/presence 14.11'; M=$PB_M ;;
+    esac
+}
+for kind in cal hours day; do
+    ask_kind "$kind"
+    lw_expect_eq "$(cat "$G/sent/$M.photoname")" presence.jpg "the English $kind picture"
+    cp "$T/qr/pic/last.ppm" "$T/en-$kind.ppm"
+done
+tab=$(printf '\t')
+mkxx() { # mkxx KEY TEXT: xx is English with its own captions and the text of KEY replaced
+    awk -F'\t' -v OFS='\t' -v k="$1" -v t="$2" '
+        $1 == "lang.name" { print $1, "XX"; next }
+        $1 == "pres.head.some" { print $1, "XXC {1} in {2}, across {3}"; next }
+        $1 == "pres.hours.head" { print $1, "XXH {1} – {2}"; next }
+        $1 == "pres.day.head" { print $1, "XXD {1} · {2}"; next }
+        $1 == k { print $1, t; next }
+        { print }' /usr/share/lw/lang/en.txt >/usr/share/lw/lang/xx.txt
+    uci set lw_state.settings.lang=xx
+    uci commit lw_state
+}
+for variant in time.wdays:cal,hours,day time.months:cal,hours,day time.monthfull:cal,hours,day \
+    pres.lg.stay:cal pres.lg.nobody:hours pres.lg.notin:day pres.lg.some:hours,day pres.lg.nodata:cal,hours,day; do
+    key=${variant%%:*}
+    # the English text with its last word replaced by the letter the atlas lacks
+    text=$(awk -F'\t' -v k="$key" -v l="$lost" '$1 == k { n = split($2, w, " "); w[n] = l; o = w[1]; for (i = 2; i <= n; i++) o = o " " w[i]; print o; exit }' \
+        /usr/share/lw/lang/en.txt)
+    mkxx "$key" "$text"
+    for kind in $(echo "${variant#*:}" | tr , ' '); do
+        ask_kind "$kind"
+        lw_expect_eq "$(cat "$G/sent/$M.photoname")" presence.jpg "a photo of the $kind view with $lost in $key"
+        cmp "$T/qr/pic/last.ppm" "$T/en-$kind.ppm" || lw_fail "$kind view, letter missing in $key: the picture is not the English one"
+        case $kind in cal) pre=XXC ;; hours) pre=XXH ;; day) pre=XXD ;; esac
+        case $(sent_text "$M") in "$pre "*) ;; *) lw_fail "$kind view, letter missing in $key: the caption is not in the chat's language: $(sent_text "$M")" ;; esac
+    done
+done
+# the letter is in the atlas, the text is on a line of its own: a "\n" of the dictionary is a line break
+# after the lookup, which would split the record of the picture; the language is then one that cannot be
+# drawn, and the English labels are used
+mkxx pres.lg.some 'a\\nb'
+for kind in hours day; do
+    ask_kind "$kind"
+    lw_expect_eq "$(cat "$G/sent/$M.photoname")" presence.jpg "a photo of the $kind view with a line break in a label"
+    cmp "$T/qr/pic/last.ppm" "$T/en-$kind.ppm" || lw_fail "$kind view, line break in a label: the picture is not the English one"
+    case $(sent_text "$M") in "XX"*) ;; *) lw_fail "$kind view, line break in a label: the caption is not in the chat's language" ;; esac
+done
+# the English labels are broken too: no picture, the caption goes as text, one line in the log (R86f)
+awk -F'\t' -v OFS='\t' '$1 == "pres.lg.some" { $2 = "a\\nb" } { print }' /fw/src/files/usr/share/lw/lang/en.txt >/usr/share/lw/lang/en.txt
+uci set lw_state.settings.lang=en
 uci commit lw_state
-pb_ask /presence
-photo_ok "$PB_M" "$CAL_EN"
-cmp "$T/qr/pic/last.ppm" "$T/en.ppm" || lw_fail "the picture of a dictionary with a letter the font lacks is not the English one"
+ask_kind hours
+[ ! -f "$G/sent/$M.photo" ] || lw_fail "a photo was sent with labels of two lines"
+lw_expect_eq "$(mode_of "$M")" HTML "the caption of the Hours view goes as a text"
+lw_expect_eq "$(grep -c 'lw-notify: presence photo not sent: no picture could be made, sent as text' "$T/syslog")" 1 "the log line"
+cp /fw/src/files/usr/share/lw/lang/en.txt /usr/share/lw/lang/en.txt
 rm -f /usr/share/lw/lang/xx.txt
 no_leftovers
 echo ok

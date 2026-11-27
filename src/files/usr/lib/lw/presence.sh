@@ -9,8 +9,8 @@
 # in a cache that a write to flash or a class change makes again, about 30 s on the router; the bot never
 # waits for that (R86): `lw-presence ready` tells, and the answer then is one line, "being prepared".
 # Pictures: bot.awk and pic.awk (usr/share/lw/presence) make a colour PNM that `cjpeg` packs, in RAM, deleted
-# after the upload; the words of the labels come from the chat's dictionary, and a letter the font lacks
-# gives the English labels (R86f).
+# after the upload; the words of the labels come from the chat's dictionary, and a letter the glyph atlas
+# lacks gives the English labels (R86f, D316).
 
 NT_PR_BIN=${LW_NOTIFY_PRESENCE:-/usr/sbin/lw-presence}
 NT_PR_LIB=${LW_NOTIFY_PRESENCE_LIB:-/usr/share/lw/presence}
@@ -106,28 +106,63 @@ nt_pres_gate() {
 # nt_pres_clean: the files of the answer in RAM
 nt_pres_clean() { rm -f "$NT_RUN/pres.$$".* "$NT_RUN/pres.$$"; }
 
-# nt_pres_labels own|en: the MON and WD lines of a picture, in the chat's language or in English.
+# nt_pres_lg KIND: the LG lines of a picture's legend (the words of pres.lg.*, D316), in the current language.
+nt_pres_lg() {
+    case $1 in
+        cal) printf 'LG stay %s\nLG visit %s\nLG empty %s\n' "$(nt_t pres.lg.stay)" "$(nt_t pres.lg.visit)" \
+            "$(nt_t pres.lg.empty)" ;;
+        hours) printf 'LG nobody %s\nLG some %s\n' "$(nt_t pres.lg.nobody)" "$(nt_t pres.lg.some)" ;;
+        *) printf 'LG notin %s\nLG some %s\n' "$(nt_t pres.lg.notin)" "$(nt_t pres.lg.some)" ;;
+    esac
+    printf 'LG nodata %s\n' "$(nt_t pres.lg.nodata)"
+}
+
+# nt_pres_labels own|en KIND: the MON, MONF, WD and LG lines of a picture, in the chat's language or in
+# English.
 nt_pres_labels() {
     if [ "$1" = en ]; then
-        printf 'MON %s\nWD %s\n' "$( NT_LANG=en; nt_t time.months )" "$( NT_LANG=en; nt_t time.wdays )"
+        printf 'MON %s\nMONF %s\nWD %s\n' "$( NT_LANG=en; nt_t time.months )" "$( NT_LANG=en; nt_t time.monthfull )" \
+            "$( NT_LANG=en; nt_t time.wdays )"
+        ( NT_LANG=en; nt_pres_lg "$2" )
     else
-        printf 'MON %s\nWD %s\n' "$NT_PR_MON" "$NT_PR_WD"
+        printf 'MON %s\nMONF %s\nWD %s\n' "$NT_PR_MON" "$NT_PR_MFULL" "$NT_PR_WD"
+        nt_pres_lg "$2"
     fi
 }
 
+# nt_pres_spec own|en KIND BODYFILE: the input of pic.awk in $NT_RUN/pres.$$.spec. The labels are one
+# line each after the dictionary lookup (nt_t turns a \n of the dictionary into a line break, which would
+# split a record): a label with a line break or with no word at all fails, and the caller takes it as a language
+# that cannot be drawn (R86f).
+nt_pres_spec() {
+    nt_pres_labels "$1" "$2" >"$NT_RUN/pres.$$.lab"
+    _psn=7
+    [ "$2" = cal ] || _psn=6
+    [ "$(wc -l <"$NT_RUN/pres.$$.lab" | tr -d ' ')" = "$_psn" ] || return 1
+    # the fields the way pic.awk reads them (blanks between words, any number of them)
+    awk '$1 == "MON" || $1 == "MONF" { if (NF != 13) bad = 1; next }
+        $1 == "WD" { if (NF != 8) bad = 1; next }
+        $1 == "LG" { if (NF < 3) bad = 1; next }
+        { bad = 1 }
+        END { exit bad }' "$NT_RUN/pres.$$.lab" || return 1
+    { printf 'KIND %s\n' "$2"; cat "$NT_RUN/pres.$$.lab"; cat "$3"; } >"$NT_RUN/pres.$$.spec"
+}
+
 # nt_pres_image KIND BODYFILE: the picture in NT_IMG (a JPEG in RAM); fails, leaving no file, when it
-# cannot be made. The labels check comes first (exit 3: a letter the font lacks, R86f).
+# cannot be made. The labels check comes first (exit 3: a letter the atlas lacks, or labels that are not
+# one line each: the English ones, R86f).
 nt_pres_image() {
     NT_IMG=$NT_RUN/pres.$$.jpg
     rm -f "$NT_IMG"
     command -v cjpeg >/dev/null 2>&1 || return 1
     for _pil in own en; do
-        { printf 'KIND %s\n' "$1"; nt_pres_labels "$_pil"; cat "$2"; } >"$NT_RUN/pres.$$.spec"
+        nt_pres_spec "$_pil" "$1" "$2" || continue
         _pir=0
-        awk -f "$NT_PR_LIB/pic.awk" -v check=1 <"$NT_RUN/pres.$$.spec" >/dev/null 2>&1 || _pir=$?
+        awk -f "$NT_PR_LIB/pic.awk" -v atlas="$NT_PR_LIB/glyphs.txt" -v check=1 <"$NT_RUN/pres.$$.spec" \
+            >/dev/null 2>&1 || _pir=$?
         [ "$_pir" != 3 ] || continue
         [ "$_pir" = 0 ] || return 1
-        awk -f "$NT_PR_LIB/pic.awk" <"$NT_RUN/pres.$$.spec" |
+        awk -f "$NT_PR_LIB/pic.awk" -v atlas="$NT_PR_LIB/glyphs.txt" <"$NT_RUN/pres.$$.spec" |
             cjpeg -quality 90 -outfile "$NT_IMG" >/dev/null 2>&1
         if [ -s "$NT_IMG" ]; then return 0; fi
         rm -f "$NT_IMG"
@@ -253,8 +288,7 @@ nt_pres_month() {
         fi
         nt_answer "$NT_CB"
     fi
-    _pmc="$(nt_pres_heading)
-$(nt_t pres.legend.month)"
+    _pmc=$(nt_pres_heading)
     [ ! -s "$_pb.st" ] || _pmc="$_pmc
 <pre>$(nt_pres_block "$_pb.st")</pre>"
     [ "${_pmm:-0}" = 0 ] || _pmc="$_pmc
@@ -290,8 +324,7 @@ nt_pres_hours() {
         read -r _psi
         read -r _pne
     } <"$_pb.s"
-    _phc="$(nt_t pres.hours.head "$_pf1" "$_pf2")
-$(nt_t pres.legend.hours)"
+    _phc=$(nt_t pres.hours.head "$_pf1" "$_pf2")
     case $_pst in
         someone) _phc="$_phc
 $(nt_t pres.now.some "$(nt_when "$_psi")")" ;;
@@ -372,7 +405,6 @@ nt_pres_day() {
     [ "${_pdp:-0}" = 0 ] || _pdc="$_pdc
 $(nt_plural "$_pdp" pres.day.night.one pres.day.night.few pres.day.night.many)"
     _pdc="$_pdc
-$(nt_t pres.legend.day)
 $(nt_pres_rownames "$_pb.n")"
     [ "${_pdo:-0}" = 0 ] || _pdc="$_pdc
 $(nt_plural "$_pdo" pres.more.dev.one pres.more.dev.few pres.more.dev.many)"

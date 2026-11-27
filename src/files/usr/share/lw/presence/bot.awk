@@ -164,7 +164,8 @@ END {
         print nst; print nsince; print nnew
         exit 0
     }
-    # day: the rows of the picture, their names, the facts of the header
+    # day: the rows of the picture (after its date, the title, R86f), their names, the facts of the header
+    printf "DATE %s\n", ydate > (out ".r")
     nonempty = 0
     for (i = 1; i <= NR3; i++) if (RKIND[i] == "flat") nonempty = (RLEV[i] ~ /[^n-]/)
     shown = 0
