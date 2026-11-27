@@ -93,7 +93,7 @@ assert by_screen["help"]["text"].startswith("\u2753 <b>What the buttons do</b>")
 # the PPM that the real pic.awk made, as gzip in hex, and the chat ends with it
 presence = bots[-1]
 assert by_screen["presence"] is presence, "the chat does not end with the presence screen"
-assert presence["text"].startswith("\U0001f3e0 7 nights in February, across 2 stays\n<pre>"), presence["text"]
+assert presence["text"].startswith("\U0001f3e0 7 nights in February, across 2 stays:\n<b>"), presence["text"]
 assert presence["inline_keyboard"] == [["\u2039 January", "Hours", "CSV"], ["Year"]], presence
 assert len(presence["photo_ppm"]) > 100 and "photo" not in presence, "no picture in the presence message"
 assert sum("photo_ppm" in m for m in data["messages"]) == 1, "more than one presence picture"

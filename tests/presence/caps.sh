@@ -55,7 +55,7 @@ on $GA:a 9 10:00 11 00:00
 EOF
 pr_at 10 12 0
 pr_q csv stays /tmp/stays.csv >"$T/f.out"
-lw_expect_eq "$(cat /tmp/stays.csv)" "start,end,nights,phones
+lw_expect_eq "$(cat /tmp/stays.csv)" "start,end,nights,devices
 2026-03-04 10:00,2026-03-05 09:55,1,1
 2026-03-07 10:00,2026-03-09 09:55,2,2
 2026-03-11 10:00,,1,1" "the stays file"
@@ -64,7 +64,7 @@ lw_expect_eq "$(cat "$T/f.out")" "F	stays	$(wc -c </tmp/stays.csv | tr -d ' ')	2
 # the size cap: the newest lines that fit, the header always, and the first date they start with
 export LW_PRESENCE_CSV_CAP=70
 pr_q csv stays /tmp/stays.csv >"$T/f.out"
-lw_expect_eq "$(cat /tmp/stays.csv)" "start,end,nights,phones
+lw_expect_eq "$(cat /tmp/stays.csv)" "start,end,nights,devices
 2026-03-11 10:00,,1,1" "the newest line that fits"
 lw_expect_eq "$(cut -f1,4,5 "$T/f.out")" "F	2026-03-11	1" "the first date kept and the flag"
 [ "$(wc -c </tmp/stays.csv)" -le 70 ] || lw_fail "the stays file passes the cap"

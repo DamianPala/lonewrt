@@ -179,7 +179,7 @@ set.b.hd	🏠 Home devices
 pres.off	🏠 Presence is off on this router. Turn it on in LuCI: Status › Presence.
 pres.alerts.on	🏠 Presence alerts on: {1}, {2}.
 pres.alerts.off	🏠 Presence alerts off.
-pres.head.some	🏠 {1} in {2}, across {3}
+pres.head.some	🏠 {1} in {2}, across {3}:
 pres.head.none	🏠 No stays in {1}
 pres.head.nodata	🏠 No data for {1}
 pres.nights.one	{1} night
@@ -188,9 +188,11 @@ pres.nights.many	{1} nights
 pres.stays.one	{1} stay
 pres.stays.few	{1} stays
 pres.stays.many	{1} stays
-pres.phones.one	{1} phone
-pres.phones.few	{1} phones
-pres.phones.many	{1} phones
+pres.devices.one	{1} device
+pres.devices.few	{1} devices
+pres.devices.many	{1} devices
+pres.stay.counts	{1}, {2}
+pres.ongoing	since {1}, ongoing
 pres.now	now
 # the legend drawn in the pictures (R86f): every letter of these texts is in the glyph atlas
 pres.lg.stay	someone there
@@ -228,9 +230,9 @@ pres.day.stay	stay {1} – {2}
 pres.day.visit	short visit
 pres.day.empty	empty
 pres.day.nodata	no data
-pres.day.night.one	{1} phone overnight.
-pres.day.night.few	{1} phones overnight.
-pres.day.night.many	{1} phones overnight.
+pres.day.night.one	{1} device overnight.
+pres.day.night.few	{1} devices overnight.
+pres.day.night.many	{1} devices overnight.
 pres.flat	Whole flat
 pres.sep	·
 pres.dupname	{1} (…{2})
@@ -244,12 +246,12 @@ pres.csv.cut	🏠 The newest part, as CSV. {1}
 pres.csv.from.stays	Stays from {1}.
 pres.csv.from.hours	Hours from {1}.
 pres.csv.fail	⚠️ The CSV could not be sent, try again later.
-pres.al.arr.one	🏠 <b>Someone arrived</b>\n{1} new phone since {2}{3}.
-pres.al.arr.few	🏠 <b>Someone arrived</b>\n{1} new phones since {2}{3}.
-pres.al.arr.many	🏠 <b>Someone arrived</b>\n{1} new phones since {2}{3}.
+pres.al.arr.one	🏠 <b>Someone arrived</b>\n{1} new device since {2}{3}.
+pres.al.arr.few	🏠 <b>Someone arrived</b>\n{1} new devices since {2}{3}.
+pres.al.arr.many	🏠 <b>Someone arrived</b>\n{1} new devices since {2}{3}.
 pres.al.active	, {1} active
-pres.al.emp.at	🏠 <b>Flat empty again</b>\nThe last phone left at {1}.
-pres.al.emp.day	🏠 <b>Flat empty again</b>\nThe last phone left {1} at {2}.
+pres.al.emp.at	🏠 <b>Flat empty again</b>\nThe last device left at {1}.
+pres.al.emp.day	🏠 <b>Flat empty again</b>\nThe last device left {1} at {2}.
 hd.head	🏠 <b>Home devices</b>\nTap a device to change it: Auto, Home, Guest.
 hd.label	{1} · {2}
 hd.s.home	Home

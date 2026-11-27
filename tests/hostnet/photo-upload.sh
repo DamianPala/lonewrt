@@ -59,8 +59,8 @@ caps = [
 ]
 markup = ('{"inline_keyboard":[[{"text":"\u2039 October","callback_data":"pr:m:2026-10"},'
           '{"text":"Hours","callback_data":"pr:h"},{"text":"CSV","callback_data":"pr:csv"}]]}')
-csv = "start,end,nights,phones\n2026-11-02 20:00,2026-11-03 09:55,1,1\n".encode() + allbytes[32:127] + b"\n"
-presence_cap = "\U0001F3E0 8 nights in November, across 8 stays\n<pre>23 Nov \u2013 now  2 nights  1 phone</pre>"
+csv = "start,end,nights,devices\n2026-11-02 20:00,2026-11-03 09:55,1,1\n".encode() + allbytes[32:127] + b"\n"
+presence_cap = "\U0001F3E0 8 nights in November, across 8 stays:\n<b>since 23 Nov, ongoing</b>\n2 nights, 1 device"
 # (api method, field, data, content type, file name, caption or None, reply_markup or None, chat)
 cases = [("sendPhoto", "photo", png, "image/png", "wifi.png", caps[0], None, "-1001234567890"),
          ("sendPhoto", "photo", jpeg, "image/jpeg", "wifi.jpg", caps[1], None, "555000111"),

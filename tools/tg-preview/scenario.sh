@@ -227,7 +227,7 @@ pday() { echo $((($(date -u -d "$1" +%s) - $(date -u -d 2026-10-26 +%s)) / 86400
     # the router has samples since 1 Jan, a TV in the flat all the time and no gap
     echo "up $(pday 2027-01-01) 00:00 $(pday 2027-02-25) 08:00"
     echo "on $TV $(pday 2027-01-01) 00:00 $(pday 2027-02-25) 08:00"
-    # two stays of a guest phone: arrive at 20:00, leave at 10:00 (5 to 8 Feb, 19 to 23 Feb)
+    # two stays of a guest device: arrive at 20:00, leave at 10:00 (5 to 8 Feb, 19 to 23 Feb)
     echo "on $GA $(pday 2027-02-05) 20:00 $(pday 2027-02-08) 10:00"
     echo "on $GB $(pday 2027-02-19) 20:00 $(pday 2027-02-23) 10:00"
     # two short visits (2 and 12 Feb)

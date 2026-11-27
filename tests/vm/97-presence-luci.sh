@@ -132,15 +132,15 @@ check "the order of the sections (R87): switch, line, cards, stays, months, hour
     q("[data-lw=months]"), q("[data-lw=hours]").closest("section"), q("[data-lw=alerts]"), q("[data-lw=devices]"), q("[data-lw=csv]")];
     return o.every((e, i) => e && (i === 0 || (o[i - 1].compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))); })()'
 for t in 'Presence is on' \
-    'When someone was in the flat, from the devices on the network (Wi-Fi and cable): phones, the TV and the rest of the flat.' \
-    'Someone there' 'Now' 'so far' 'Last 12 months' 'busiest month:' 'Stays, last 30 days' 'From' 'To' 'Nights' 'Phones most at once' \
+    'When someone was in the flat, from the devices on the network (Wi-Fi and cable): guest devices, the TV and the rest of the flat.' \
+    'Someone there' 'Now' 'so far' 'Last 12 months' 'busiest month:' 'Stays, last 30 days' 'From' 'To' 'Nights' 'Devices most at once' \
     'A stay is the time someone lived in the flat, from arrival until everyone left.' 'The CSV has all stays and every hour.' \
     'someone there' 'short visit' 'no data' 'hour by hour' 'someone here: quiet' 'busy (darker = longer activity, the TV counts too)' \
     'Telegram messages' 'Someone arrived' 'Flat empty again' \
     'Devices, last 30 days' 'TV living room' 'iPhone 15' 'Data use per device: Services › Bandwidth Monitor.' 'Download CSV'; do
     check "text: $t" has_text "$t"
 done
-check "the now card: someone there since, two phones (R87a)" is '/^Now\nSomeone there\nsince .+ · 2 phones/.test(document.querySelector("[data-lw=card-now]").innerText)'
+check "the now card: someone there since, two devices (R87a)" is '/^Now\nSomeone there\nsince .+ · 2 devices/.test(document.querySelector("[data-lw=card-now]").innerText)'
 check "the stay that goes on: To says now, Nights says so far (R87b)" is '
   (() => { const r = [...document.querySelectorAll("[data-lw=stays] tbody tr")].map((x) => [...x.children].map((c) => c.innerText.trim()));
     return r.length === 2 && r[0][1] === "now" && /^\d+ so far$/.test(r[0][2]) && r[0][3] === "2" && /^\d+$/.test(r[1][2]) && r[1][3] === "2"; })()'
@@ -249,14 +249,14 @@ watch_class_change() {
     return 1
 }
 check "R83j: the select shows Guest at once and the old figures stay until the new ones come" watch_class_change
-check "the new figures: the TV is a phone now" wait_for '/· 3 phones/.test(document.querySelector("[data-lw=card-now]").innerText)' 20
-check "the stay that goes on counts the TV as a third phone, the select shows Guest" is '
+check "the new figures: the TV is a guest device now" wait_for '/· 3 devices/.test(document.querySelector("[data-lw=card-now]").innerText)' 20
+check "the stay that goes on counts the TV as a third device, the select shows Guest" is '
   document.querySelector("[data-lw=stays] tbody tr").children[3].innerText.trim() === "3" &&
   [...document.querySelectorAll(".lwp-dev[data-mac]")].find((x) => x.innerText.includes("TV living room")).querySelector("select").value === "guest"'
 shot 4-class-guest
 ab select '.lwp-dev[data-mac="00:11:22:00:00:01"] select' auto >/dev/null
 check "back to Auto: the classes file has no line for it" vm_wait_for '! grep -q "^001122000001" /etc/lw-presence/classes 2>/dev/null' 30
-check "and the stay has two phones again" wait_for 'document.querySelector("[data-lw=updating]") === null && /· 2 phones/.test(document.querySelector("[data-lw=card-now]").innerText)' 90
+check "and the stay has two devices again" wait_for 'document.querySelector("[data-lw=updating]") === null && /· 2 devices/.test(document.querySelector("[data-lw=card-now]").innerText)' 90
 
 # --- an alert switch (R87e, R87i) ----------------------------------------------------------------------------------
 ab click '[data-lw=alert-arrived]' >/dev/null

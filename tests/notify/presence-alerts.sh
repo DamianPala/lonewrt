@@ -20,9 +20,9 @@ pending() { lw-presence events | wc -l | tr -d ' '; }
 states() { cut -f2,4 /etc/lw-presence/events; }
 
 ARRIVED_EN='🏠 <b>Someone arrived</b>
-2 new phones since 10:00, TV-living-room active.'
+2 new devices since 10:00, TV-living-room active.'
 EMPTY_EN='🏠 <b>Flat empty again</b>
-The last phone left at 13:55.'
+The last device left at 13:55.'
 
 # the plan of a day with two guest phones and an active TV (as tests/presence/events.sh has it)
 day4() {
@@ -144,7 +144,7 @@ n=$(sent)
 pass
 lw_expect_eq "$(sent)" $((n + 1)) "one alert"
 lw_expect_eq "$(sent_text $((n + 1)))" '🏠 <b>Someone arrived</b>
-1 new phone since 10:00.' "one phone, no active device"
+1 new device since 10:00.' "one phone, no active device"
 
 # --- the night hold: the last phone leaves at 23:40, no guest device before 09:00 the next day: the
 # alert comes at 09:00 and names the day (R85b, R85f)
@@ -170,7 +170,7 @@ pb_clock '2026-11-01 09:20'
 pass
 lw_expect_eq "$(sent)" $((n + 1)) "the alert at 09:00"
 lw_expect_eq "$(sent_text $((n + 1)))" '🏠 <b>Flat empty again</b>
-The last phone left yesterday at 23:40.' "it names the day"
+The last device left yesterday at 23:40.' "it names the day"
 # a phone of the stay that came back before 09:00 cancels the alert (tests/presence/events.sh): none here
 
 # --- an older day is named by its date; Polish texts, days and plurals
@@ -178,9 +178,9 @@ alerts_setup pl
 n=$(sent)
 pass
 lw_expect_eq "$(sent_text $((n + 1)))" '🏠 <b>Ktoś przyjechał</b>
-2 nowe telefony od 10:00, aktywne: TV-living-room.' "Polish arrival"
+2 nowe urządzenia od 10:00, aktywne: TV-living-room.' "Polish arrival"
 lw_expect_eq "$(sent_text $((n + 2)))" '🏠 <b>Mieszkanie znów puste</b>
-Ostatni telefon wyszedł o 13:55.' "Polish departure"
+Ostatnie urządzenie rozłączyło się o 13:55.' "Polish departure"
 pb_setup pl
 sw 0 1
 lw-presence class "$TV" home
@@ -189,7 +189,7 @@ pb_clock '2026-11-03 10:00'
 n=$(sent)
 pass
 lw_expect_eq "$(sent_text $((n + 1)))" '🏠 <b>Mieszkanie znów puste</b>
-Ostatni telefon wyszedł 30 paź o 13:55.' "Polish departure on an older day"
+Ostatnie urządzenie rozłączyło się 30 paź o 13:55.' "Polish departure on an older day"
 pb_setup
 sw 0 1
 lw-presence class "$TV" home
@@ -197,8 +197,8 @@ day4
 pb_clock '2026-11-03 10:00'
 pass
 lw_expect_eq "$(last_text)" '🏠 <b>Flat empty again</b>
-The last phone left 30 Oct at 13:55.' "English departure on an older day"
-# plurals of Polish: 5 phones
+The last device left 30 Oct at 13:55.' "English departure on an older day"
+# plurals of Polish: 5 devices
 pb_setup pl
 sw 1 0
 lw-presence class "$TV" home
@@ -215,5 +215,5 @@ on $CLEAN 4 10:00 4 14:00
 EOF
 pb_clock '2026-10-30 18:00'
 pass
-expect_last '5 nowych telefonów od 10:00.'
+expect_last '5 nowych urządzeń od 10:00.'
 echo ok

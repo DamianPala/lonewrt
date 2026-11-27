@@ -12,13 +12,19 @@
 # shellcheck source=tests/notify/presence.inc
 . /fw/tests/notify/presence.inc
 
-CAP_EN='🏠 8 nights in the last 12 months, across 8 stays
-<pre>23 Nov – 24 Nov  1 night  1 phone
-20 Nov – 21 Nov  1 night  1 phone
-17 Nov – 18 Nov  1 night  1 phone
-14 Nov – 15 Nov  1 night  2 phones
-11 Nov – 12 Nov  1 night  1 phone</pre>
+CAP_EN='🏠 8 nights in the last 12 months, across 8 stays:
+<b>23–24 Nov</b>
+1 night, 1 device
+<b>20–21 Nov</b>
+1 night, 1 device
+<b>17–18 Nov</b>
+1 night, 1 device
+<b>14–15 Nov</b>
+1 night, 2 devices
+<b>11–12 Nov</b>
+1 night, 1 device
 +3 more stays (CSV)
+
 Short visits: 7 Nov, 10 Nov, 13 Nov, +1 more.
 No data: 16 Nov, 19 Nov 03–07, 22 Nov 22 – 23 Nov 07, +2 more.
 One day: /presence 25.11'
@@ -217,7 +223,7 @@ tg_tap "$TG_CHAT" "$PB_M" pr:y
 pass
 lw_expect_eq "$(grep '^query ' /tmp/pr-calls | tail -n 1)" "query multi calendar:2027-04:12 stays:366 gaps" "April 2027 is the first month"
 case $(last_text) in '🏠 4 nights in the last 12 months, across 1 stay'*) ;; *) lw_fail "the leap year's heading: $(last_text)" ;; esac
-case $(last_text) in *'<pre>27 Feb – 2 Mar'*) ;; *) lw_fail "the stay over the leap day: $(last_text)" ;; esac
+case $(last_text) in *'<b>27 Feb – 2 Mar</b>'*) ;; *) lw_fail "the stay over the leap day: $(last_text)" ;; esac
 lw_expect_eq "$(ppm_dim)" "688 368" "the leap year's size"
 # the February row is the 11th (April is the first), March the 12th
 lw_expect_eq "$(sq 10 28 5 5)" "31 95 153" "28 Feb 2028 is a stay"
@@ -229,7 +235,7 @@ lw_expect_eq "$(sq 11 31 0 0)" "225 230 235" "31 Mar 2028 has its square, a futu
 rm -f /tmp/pr-calls
 
 # --- the captions of the worst cases stay within the limit in every shipped dictionary (R86i, R86a,
-# D234): 5 stays of three-digit nights, 12 phones, a count of 3 digits, 3 short visits and 3 no-data
+# D234): 5 stays of three-digit nights, 22 devices, a count of 3 digits, 3 short visits and 3 no-data
 # entries of the longest form, each with its "+n more", in the longest month names
 cp -a /fw/src/files/. /
 NT_RUN=/tmp/lw-notify
@@ -239,6 +245,8 @@ mkdir -p "$NT_RUN"
 . /usr/lib/lw/common.sh
 # shellcheck source=src/files/usr/lib/lw/lang.sh
 . /usr/lib/lw/lang.sh
+# shellcheck source=src/files/usr/lib/lw/notify.sh
+. /usr/lib/lw/notify.sh
 # shellcheck source=src/files/usr/lib/lw/presence.sh
 . /usr/lib/lw/presence.sh
 nt_wall() { date +%s; }
@@ -251,8 +259,10 @@ NT_CB=
         printf 'D\t%s-01\tstay\n' "$m"
     done
     echo '## stays 366'
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-        printf 'S\tstay\t2026-%02d-20\t2026-%02d-21\t122\t12\t0\t0\n' "$i" "$i"
+    # the newest stay goes on, the others run across a month border: the longest ranges (D322)
+    printf 'S\tstay\t2026-11-29\t\t122\t22\t0\t0\n'
+    for i in 1 2 3 4 5 6 7 8 9 10 11; do
+        printf 'S\tstay\t2026-%02d-28\t2026-%02d-03\t122\t22\t0\t0\n' "$i" "$((i + 1))"
     done | sort -r
     for i in 1 2 3 4 5; do printf 'S\tvisit\t2026-%02d-29\t2026-%02d-29\t0\t1\t0\t0\n' "$i" "$i"; done | sort -r
     echo '## gaps'
@@ -261,15 +271,17 @@ NT_CB=
 nt_pq() { cat /tmp/fix.multi; }
 nt_btn() { printf "{%s,%s}" "$1" "$2"; }
 nt_pres_deliver() { CAP=$3; }
-for code in en pl; do
+for code in $(nt_lang_codes); do
     NT_LANG=$code
     nt_pres_reset
     nt_pres_load
     nt_pres_year
     [ -n "$CAP" ] || lw_fail "$code: no caption for the year"
-    [ "${#CAP}" -le "$NT_CAPTION_MAX" ] || lw_fail "$code: the year caption has ${#CAP} characters, the limit is $NT_CAPTION_MAX: $CAP"
+    # the limit counts bytes with the markup (R51), as busybox does
+    n=$(printf '%s' "$CAP" | wc -c | tr -d ' ')
+    [ "$n" -le "$NT_CAPTION_MAX" ] || lw_fail "$code: the year caption has $n bytes, the limit is $NT_CAPTION_MAX: $CAP"
     case $CAP in *'+7 '*) ;; *) lw_fail "$code: no '+7 more stays' in the worst case: $CAP" ;; esac
-    echo "$code: the worst-case year caption has ${#CAP} characters (limit $NT_CAPTION_MAX)" >&2
+    echo "$code: the worst-case year caption has $n bytes with markup (limit $NT_CAPTION_MAX)" >&2
     CAP=
 done
 
@@ -293,8 +305,10 @@ NT_LANG=en
 nt_pres_reset
 nt_pres_load
 nt_pres_year
-case $CAP in '🏠 5 nights in the last 12 months, across 1 stay
-<pre>30 Nov – now'*) ;; *) lw_fail "an open stay from before the window is not the year's: $CAP" ;; esac
+case $CAP in '🏠 5 nights in the last 12 months, across 1 stay:
+<b>since 30 Nov, ongoing</b>
+7 nights, 1 device
+'*) ;; *) lw_fail "an open stay from before the window is not the year's: $CAP" ;; esac
 CAP=
 # a stay that ended before the window is not
 mkfix 2025-11-20 2025-11-30 >/tmp/fix.multi
@@ -310,13 +324,19 @@ lw_expect_eq "$(markup_of "$PB_M")" '{"inline_keyboard":[[{"text":"‹ paździer
     "the Polish month buttons"
 tg_tap "$TG_CHAT" "$PB_M" pr:y
 pass
-photo_ok "$(sent)" '🏠 8 nocy w ostatnich 12 miesiącach, 8 pobytów
-<pre>23 lis – 24 lis  1 noc  1 telefon
-20 lis – 21 lis  1 noc  1 telefon
-17 lis – 18 lis  1 noc  1 telefon
-14 lis – 15 lis  1 noc  2 telefony
-11 lis – 12 lis  1 noc  1 telefon</pre>
+photo_ok "$(sent)" '🏠 8 nocy w ostatnich 12 miesiącach, 8 pobytów:
+<b>23–24 lis</b>
+1 noc, 1 urządzenie
+<b>20–21 lis</b>
+1 noc, 1 urządzenie
+<b>17–18 lis</b>
+1 noc, 1 urządzenie
+<b>14–15 lis</b>
+1 noc, 2 urządzenia
+<b>11–12 lis</b>
+1 noc, 1 urządzenie
 +3 pobyty więcej (CSV)
+
 Krótkie wizyty: 7 lis, 10 lis, 13 lis, +1 więcej.
 Brak danych: 16 lis, 19 lis 03–07, 22 lis 22 – 23 lis 07, +2 więcej.
 Jeden dzień: /presence 25.11'

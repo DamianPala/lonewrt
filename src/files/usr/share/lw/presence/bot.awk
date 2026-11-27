@@ -1,36 +1,15 @@
 # The text work of the bot's presence answers (SPEC R82a, R86 to R86h, D234, D263), called by
-# /usr/lib/lw/presence.sh with one of three modes. busybox awk, which counts bytes: the width of a text
-# in characters is worked out here (ulen). No Telegram text is written in this file: the words come in
-# through the variables below, from the dictionary of the chat's language.
+# /usr/lib/lw/presence.sh with one of four modes. No Telegram text is written in this file: the words
+# come in through the variables below, from the dictionary of the chat's language.
 #   -v mode=month   stdin: `lw-presence query multi calendar:YM stays:YM gaps` -> the lines for the
 #                   month caption and its picture (variables ym, mon, cap)
 #   -v mode=year    stdin: `query multi calendar:YM:12 stays:366 gaps` -> the lines for the year caption and
 #                   its picture (R86i): nights, stays, months with data, the lists of the month mode
 #   -v mode=hours   stdin: `query multi hours:30 gaps now` -> the lines for the Hours caption and picture
 #   -v mode=day     stdin: `query day DATE` -> the lines for the day caption and picture
-#   -v mode=block   stdin: start TAB end TAB nights TAB phones per line -> the aligned lines of the
-#                   stays block (a monospace block, R86a)
-# Variables: mon (12 abbreviations, time.months), unk (dev.unknown with {1}), dup (pres.dupname with {1}
-# and {2}), flat (pres.flat), max (entries of a list, D234), dmax (devices of a day, R86d).
-
-function ulen(s,    i, n, c) {
-    if (!CONT_DONE) {
-        for (i = 128; i < 192; i++) CONT[sprintf("%c", i)] = 1
-        CONT_DONE = 1
-    }
-    n = 0
-    for (i = 1; i <= length(s); i++) {
-        c = substr(s, i, 1)
-        if (!(c in CONT)) n++
-    }
-    return n
-}
-
-function spaces(n,    s) {
-    s = ""
-    while (n-- > 0) s = s " "
-    return s
-}
+# Variables: mon (12 abbreviations, time.months), ong (pres.ongoing with {1}), unk (dev.unknown with
+# {1}), dup (pres.dupname with {1} and {2}), flat (pres.flat), max (entries of a list, D234), dmax
+# (devices of a day, R86d).
 
 function dim(y, m) {
     if (m == 2) return (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28
@@ -51,6 +30,15 @@ function tpl(t, a, b,    o, i, c) {
         else { o = o substr(t, 1, i); t = substr(t, i + 1) }
     }
     return o t
+}
+
+# the range of a stay (R86a, D322): "14–18 Nov" within a month, "29 Oct – 3 Nov" across months (also
+# years, no year is written), "since 24 Nov, ongoing" for a stay with no end; s and e are dates
+function stayrange(s, e) {
+    if (e == "") return tpl(ong, fd(s))
+    if (substr(s, 1, 10) == substr(e, 1, 10)) return fd(s)
+    if (substr(s, 1, 7) == substr(e, 1, 7)) return (substr(s, 9, 2) + 0) "–" fd(e)
+    return fd(s) " – " fd(e)
 }
 
 # a run of hours without a sample (R82a): "4 Nov", "3-5 Nov", "16 Nov 03-07", "3 Nov 22 - 5 Nov 07";
@@ -94,15 +82,6 @@ BEGIN {
     if (dmax == "") dmax = 5
 }
 
-mode == "block" {
-    n++
-    s1[n] = $1; s2[n] = $2; s3[n] = $3; s4[n] = $4
-    if (ulen($1) > w1) w1 = ulen($1)
-    if (ulen($2) > w2) w2 = ulen($2)
-    if (ulen($3) > w3) w3 = ulen($3)
-    next
-}
-
 mode == "month" || mode == "year" || mode == "hours" || mode == "day" {
     if ($1 ~ /^## /) { sec = section($1); next }
     if (mode == "year") {
@@ -117,7 +96,7 @@ mode == "month" || mode == "year" || mode == "hours" || mode == "day" {
         if (sec == "calendar" && $1 == "M") { ym = $2; mn = $3; ms = $4; mh = $5; mp = $6; mx2 = $7 }
         else if (sec == "calendar" && $1 == "D") { ND++; DD[ND] = $2; DS[ND] = $3 }
         else if (sec == "stays" && $1 == "S") {
-            if ($2 == "stay") { NS++; ST[NS] = fd($3) "\t" ($4 == "" ? "-" : fd($4)) "\t" $5 "\t" $6 }
+            if ($2 == "stay") { NS++; ST[NS] = stayrange($3, $4) "\t" $5 "\t" $6 }
             else { v = fd($3); if (v != lastv) VIS[++NV] = v; lastv = v }
         }
         else if (sec == "gaps" && $1 == "G") GAPS[++NGR] = $2 "\t" $3
@@ -141,12 +120,6 @@ mode == "month" || mode == "year" || mode == "hours" || mode == "day" {
 }
 
 END {
-    if (mode == "block") {
-        for (i = 1; i <= n; i++)
-            printf "%s%s – %s%s  %s%s  %s\n", spaces(w1 - ulen(s1[i])), s1[i], s2[i], spaces(w2 - ulen(s2[i])), \
-                spaces(w3 - ulen(s3[i])), s3[i], s4[i]
-        exit 0
-    }
     # the other modes: one fact per line on stdout, in the order of the lines below; the lists go to
     # files next to `out`, for the picture and the caption
     if (mode == "month") {
@@ -177,7 +150,7 @@ END {
             split(YS[i], f, "\t")
             # a stay with no end goes on, so it overlaps the window whenever it began (R86i)
             if (f[4] != "" && f[4] < from) continue
-            if (f[2] == "stay") { NS++; ST[NS] = fd(f[3]) "\t" (f[4] == "" ? "-" : fd(f[4])) "\t" f[5] "\t" f[6] }
+            if (f[2] == "stay") { NS++; ST[NS] = stayrange(f[3], f[4]) "\t" f[5] "\t" f[6] }
             else { v = fd(f[3]); if (v != lastv) VIS[++NV] = v; lastv = v }
         }
         for (i = 1; i <= NS && i <= 5; i++) printf "%s\n", ST[i] > (out ".st")

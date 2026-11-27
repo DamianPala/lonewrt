@@ -131,11 +131,11 @@ fixture() {
     pb_ready
 }
 
-# --- the month and Hours: no name in them, valid HTML all the same, the stays block is a <pre>
+# --- the month and Hours: no name in them, valid HTML all the same, the stays are bold ranges
 fixture
 pb_ask /presence
 safe "$PB_M" "the month"
-has "$(sent_text "$PB_M")" '<pre>' "the stays block"
+has "$(sent_text "$PB_M")" '<b>23–24 Nov</b>' "the stays"
 case $(sent_text "$PB_M") in *'&'*) lw_fail "an entity in the month caption, which names nothing: $(sent_text "$PB_M")" ;; esac
 tg_tap "$TG_CHAT" "$PB_M" pr:h
 pass
@@ -209,9 +209,9 @@ EOF
     pass
     lw_expect_eq "$(sent)" $((_an + 2)) "alerts ($1 $2): both sent"
     lw_expect_eq "$(sent_text $((_an + 1)))" "🏠 <b>Someone arrived</b>
-2 new phones since 10:00, $3 active." "the arrival ($1 $2)"
+2 new devices since 10:00, $3 active." "the arrival ($1 $2)"
     lw_expect_eq "$(sent_text $((_an + 2)))" '🏠 <b>Flat empty again</b>
-The last phone left at 13:55.' "the departure ($1 $2)"
+The last device left at 13:55.' "the departure ($1 $2)"
     safe $((_an + 1)) "the arrival ($1 $2)"
     safe $((_an + 2)) "the departure ($1 $2)"
     nothing_refused "alerts ($1 $2)"

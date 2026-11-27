@@ -31,7 +31,7 @@ lw-presence query csv hours "$T/ref-hours.csv" >/dev/null
 cmp "$G/sent/$((n + 1)).document" "$T/ref-stays.csv" || lw_fail "the stays file is not the recorder's"
 cmp "$G/sent/$((n + 2)).document" "$T/ref-hours.csv" || lw_fail "the hours file is not the recorder's"
 # all 8 stays are in the file (the caption of the month shows 5), with the columns of R86e
-lw_expect_eq "$(head -n 1 "$G/sent/$((n + 1)).document")" "start,end,nights,phones" "stays header"
+lw_expect_eq "$(head -n 1 "$G/sent/$((n + 1)).document")" "start,end,nights,devices" "stays header"
 lw_expect_eq "$(grep -c . "$G/sent/$((n + 1)).document")" 9 "8 stays and a header"
 lw_expect_eq "$(head -n 1 "$G/sent/$((n + 2)).document")" "date,hour,level,guest_devices,home_devices_active" "hours header"
 # no names or MAC addresses in either

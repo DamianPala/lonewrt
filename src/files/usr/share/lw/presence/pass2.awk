@@ -413,7 +413,7 @@ function view_csvstays(   i, n, line, size, from, k, cap) {
         line = fdt(Ss[i] * 300) "," ((ongoing && i == ns) ? "" : fdt(Se[i] * 300)) "," Sn[i] "," Sp[i]
         L[++n] = line
     }
-    csvout("start,end,nights,phones", n)
+    csvout("start,end,nights,devices", n)
 }
 function view_csvhours(   hb, h0, h1, n, line, lv, g) {
     if (mins < 0) { csvout("date,hour,level,guest_devices,home_devices_active", 0); return }

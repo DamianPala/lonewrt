@@ -146,7 +146,7 @@ function nowCard(n) {
 	if (n.state === 'someone') {
 		value = 'Someone there';
 		cls += ' lwp-on';
-		sub = 'since ' + dmHm(n.since) + ' · ' + plural(n.phones, 'phone');
+		sub = 'since ' + dmHm(n.since) + ' · ' + plural(n.phones, 'device');
 		if (n.active.length)
 			sub += ', ' + n.active.join(', ') + ' active';
 	} else if (n.state === 'empty') {
@@ -185,7 +185,7 @@ function staysSection(d) {
 			E('td', { 'data-label': 'From' }, [dmHm(s.start)]),
 			E('td', { 'data-label': 'To' }, [s.ongoing ? 'now' : dmHm(s.end)]),
 			E('td', { 'data-label': 'Nights' }, [s.ongoing ? s.nights + ' so far' : String(s.nights)]),
-			E('td', { 'data-label': 'Phones most at once' }, [String(s.phones)])
+			E('td', { 'data-label': 'Devices most at once' }, [String(s.phones)])
 		]);
 	});
 	if (!rows.length)
@@ -193,7 +193,7 @@ function staysSection(d) {
 	return E('section', { 'class': 'lwp-sec', 'data-lw': 'stays' }, [
 		E('h3', {}, 'Stays, last 30 days'),
 		E('table', { 'class': 'lwp-stays' }, [
-			E('thead', {}, E('tr', {}, ['From', 'To', 'Nights', 'Phones most at once'].map(function(t) { return E('th', {}, t); }))),
+			E('thead', {}, E('tr', {}, ['From', 'To', 'Nights', 'Devices most at once'].map(function(t) { return E('th', {}, t); }))),
 			E('tbody', {}, rows)
 		]),
 		E('p', { 'class': 'lwp-note' }, 'A stay is the time someone lived in the flat, from arrival until everyone left. A day out doesn\'t end it; new guests start a new one. The CSV has all stays and every hour.')
@@ -521,7 +521,7 @@ function paint(ctx) {
 				parts.push(E('p', { 'class': 'lwp-note', 'data-lw': 'updating' }, ctx.tries > RETRY_MAX
 					? 'The figures are still being updated. Reload this page in a minute.'
 					: 'Updating the figures…'));
-			parts.push(E('p', { 'class': 'lwp-lede' }, 'When someone was in the flat, from the devices on the network (Wi-Fi and cable): phones, the TV and the rest of the flat.'));
+			parts.push(E('p', { 'class': 'lwp-lede' }, 'When someone was in the flat, from the devices on the network (Wi-Fi and cable): guest devices, the TV and the rest of the flat.'));
 			parts.push(E('div', { 'class': 'lwp-cards' }, [nowCard(d.now)].concat(nightCards(d))));
 			parts.push(staysSection(d), monthsSection(d), hoursSection(d), alertsSection(ctx, d), devicesSection(ctx, d), csvSection());
 		}

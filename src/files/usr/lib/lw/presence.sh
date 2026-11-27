@@ -36,6 +36,7 @@ nt_pres_reset() { NT_PR_LOADED=; }
 nt_pres_load() {
     [ -z "$NT_PR_LOADED" ] || return 0
     NT_PR_MON=$(nt_t time.months)
+    NT_PR_ONG=$(nt_traw pres.ongoing)
     NT_PR_MFULL=$(nt_t time.monthfull)
     NT_PR_MIN=$(nt_t time.monthin)
     NT_PR_WD=$(nt_t time.wdays)
@@ -76,11 +77,11 @@ nt_pres_ymname() {
 # nt_pq ARGS: one read of the recorder, within the limit.
 nt_pq() { timeout "$NT_PR_LIMIT" "$NT_PR_BIN" query "$@" 2>/dev/null; }
 
-# nt_pres_awk MODE ARGS: bot.awk with the month names and the limits (D234).
+# nt_pres_awk MODE ARGS: bot.awk with the month names, the "ongoing" text and the limits (D234).
 nt_pres_awk() {
     _pam=$1
     shift
-    awk -f "$NT_PR_LIB/bot.awk" -v mode="$_pam" -v mon="$NT_PR_MON" -v max=3 -v dmax=5 "$@"
+    awk -f "$NT_PR_LIB/bot.awk" -v mode="$_pam" -v mon="$NT_PR_MON" -v ong="$NT_PR_ONG" -v max=3 -v dmax=5 "$@"
 }
 
 # nt_pres_log_failed (R83i): one syslog line per failed build, not one per answer. The recorder numbers
@@ -227,12 +228,12 @@ nt_pres_deliver() {
 # has data of the month _pm.
 nt_pres_heading() {
     if [ "$_pmh" = 0 ]; then
-        nt_t pres.head.nodata "$(nt_pres_ymname "$_pm" full)"
+        nt_h "$(nt_t pres.head.nodata "$(nt_pres_ymname "$_pm" full)")"
     elif [ "$_pms" = 0 ]; then
-        nt_t pres.head.none "$(nt_pres_ymname "$_pm" in)"
+        nt_h "$(nt_t pres.head.none "$(nt_pres_ymname "$_pm" in)")"
     else
-        nt_t pres.head.some "$(nt_plural "$_pmn" pres.nights.one pres.nights.few pres.nights.many)" \
-            "$(nt_pres_ymname "$_pm" in)" "$(nt_plural "$_pms" pres.stays.one pres.stays.few pres.stays.many)"
+        nt_h "$(nt_t pres.head.some "$(nt_plural "$_pmn" pres.nights.one pres.nights.few pres.nights.many)" \
+            "$(nt_pres_ymname "$_pm" in)" "$(nt_plural "$_pms" pres.stays.one pres.stays.few pres.stays.many)")"
     fi
 }
 
@@ -242,15 +243,15 @@ nt_pres_more() {
     printf ', %s' "$(nt_t pres.more "$1")"
 }
 
-# nt_pres_block FILE: the stays of FILE (start, end, nights, phones, tab separated) as the lines of the
-# monospace block, the columns aligned (R86a)
+# nt_pres_block FILE: the stays of FILE (range, nights, devices, tab separated) as two lines each, the
+# range in bold and the counts under it, no <pre> block that a phone would wrap mid-column (R86a, D322).
+# Both lines are dictionary text, so they are escaped before the tags go around them (R37g).
 nt_pres_block() {
-    while IFS=$NT_TAB read -r _pa1 _pa2 _pa3 _pa4; do
-        [ "$_pa2" != - ] || _pa2=$(nt_t pres.now)
-        printf '%s\t%s\t%s\t%s\n' "$_pa1" "$_pa2" \
-            "$(nt_plural "$_pa3" pres.nights.one pres.nights.few pres.nights.many)" \
-            "$(nt_plural "$_pa4" pres.phones.one pres.phones.few pres.phones.many)"
-    done <"$1" | nt_pres_awk block
+    while IFS=$NT_TAB read -r _pa1 _pa2 _pa3; do
+        printf '<b>%s</b>\n%s\n' "$(nt_h "$_pa1")" "$(nt_h "$(nt_t pres.stay.counts \
+            "$(nt_plural "$_pa2" pres.nights.one pres.nights.few pres.nights.many)" \
+            "$(nt_plural "$_pa3" pres.devices.one pres.devices.few pres.devices.many)")")"
+    done <"$1"
 }
 
 # nt_pres_month_buttons: the inline buttons of a month: the older month, the newer one (only in a past
@@ -265,18 +266,25 @@ nt_pres_month_buttons() {
 }
 
 # nt_pres_lists: the rest of a month or year caption in _pmc, from the facts the awk printed: the stays
-# block, "+n more stays (CSV)", the short visits, the no-data line and the hint (R86a, D234)
+# (two lines each), "+n more stays (CSV)", an empty line when more follows, then the short visits, the
+# no-data line and the hint (R86a, D234, D322)
 nt_pres_lists() {
-    [ ! -s "$_pb.st" ] || _pmc="$_pmc
-<pre>$(nt_pres_block "$_pb.st")</pre>"
-    [ "${_pmm:-0}" = 0 ] || _pmc="$_pmc
-$(nt_plural "$_pmm" pres.stays.more.one pres.stays.more.few pres.stays.more.many)"
-    [ -z "$_pvl" ] || _pmc="$_pmc
-$(nt_t pres.visits "$_pvl$(nt_pres_more "${_pvm:-0}")")"
-    [ -z "$_pgl" ] || _pmc="$_pmc
-$(nt_t pres.nd "$_pgl$(nt_pres_more "${_pgm:-0}")")"
-    [ -z "$_pmd" ] || _pmc="$_pmc
-$(nt_t pres.hint.day "$_pmd")"
+    _plr=
+    [ -z "$_pvl" ] || _plr="$_plr
+$(nt_h "$(nt_t pres.visits "$_pvl$(nt_pres_more "${_pvm:-0}")")")"
+    [ -z "$_pgl" ] || _plr="$_plr
+$(nt_h "$(nt_t pres.nd "$_pgl$(nt_pres_more "${_pgm:-0}")")")"
+    [ -z "$_pmd" ] || _plr="$_plr
+$(nt_h "$(nt_t pres.hint.day "$_pmd")")"
+    if [ -s "$_pb.st" ]; then
+        _pmc="$_pmc
+$(nt_pres_block "$_pb.st")"
+        [ "${_pmm:-0}" = 0 ] || _pmc="$_pmc
+$(nt_h "$(nt_plural "$_pmm" pres.stays.more.one pres.stays.more.few pres.stays.more.many)")"
+        [ -z "$_plr" ] || _pmc="$_pmc
+"
+    fi
+    _pmc="$_pmc$_plr"
 }
 
 # nt_pres_month [YYYY-MM] (R86): the answer for the month, the present one by default. A tap on a
@@ -387,10 +395,10 @@ nt_pres_year() {
     [ -z "$NT_CB" ] || nt_answer "$NT_CB"
     # the heading is the month's, with the last 12 months where the month's has its name (R86a)
     if [ "${_pms:-0}" = 0 ]; then
-        _pmc=$(nt_t pres.head.none "$(nt_t pres.year.in)")
+        _pmc=$(nt_h "$(nt_t pres.head.none "$(nt_t pres.year.in)")")
     else
-        _pmc=$(nt_t pres.head.some "$(nt_plural "$_pmn" pres.nights.one pres.nights.few pres.nights.many)" \
-            "$(nt_t pres.year.in)" "$(nt_plural "$_pms" pres.stays.one pres.stays.few pres.stays.many)")
+        _pmc=$(nt_h "$(nt_t pres.head.some "$(nt_plural "$_pmn" pres.nights.one pres.nights.few pres.nights.many)" \
+            "$(nt_t pres.year.in)" "$(nt_plural "$_pms" pres.stays.one pres.stays.few pres.stays.many)")")
     fi
     nt_pres_lists
     { printf 'YEAR %s %s\n' "$_pyf" "$NT_PR_TODAY"; cat "$_pb.d"; } >"$_pb.body"

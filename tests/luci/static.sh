@@ -60,9 +60,9 @@ grep -q "ACTION = '$ACT'" "$JS" || lw_fail "the page does not run $ACT"
 ! grep -qE '@[A-Z][A-Z0-9_]*@' "$JS" "$ACL" "$MENU" "$PROG" || lw_fail "a build placeholder in the page files"
 ! grep -qE '\{\{|sc-for|sc-if' "$JS" || lw_fail "mockup template syntax in the page"
 # the texts that R87 gives word for word
-for t in 'Presence is on' 'When someone was in the flat, from the devices on the network (Wi-Fi and cable): phones, the TV and the rest of the flat.' \
+for t in 'Presence is on' 'When someone was in the flat, from the devices on the network (Wi-Fi and cable): guest devices, the TV and the rest of the flat.' \
     'Someone there' 'Telegram is not set up in this image.' 'Off by default. In the bot: ⚙️ Settings.' 'Data use per device: Services › Bandwidth Monitor.' \
-    'Presence data cannot be read.' 'Phones most at once' 'someone here: quiet' 'busy (darker = longer activity, the TV counts too)' \
+    'Presence data cannot be read.' 'Devices most at once' 'someone here: quiet' 'busy (darker = longer activity, the TV counts too)' \
     'A stay is the time someone lived in the flat, from arrival until everyone left. A day out doesn' 'The CSV has all stays and every hour.' \
     'No stays' 'No data' 'Download CSV' 'Auto (' 'Turn presence off?'; do
     grep -qF -- "$t" "$JS" || lw_fail "the page lacks the text: $t"

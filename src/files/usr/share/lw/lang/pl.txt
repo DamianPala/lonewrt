@@ -176,7 +176,7 @@ set.b.hd	🏠 Urządzenia domowe
 pres.off	🏠 Obecność jest wyłączona na tym routerze. Włącz ją w LuCI: Status › Presence.
 pres.alerts.on	🏠 Alerty obecności włączone: {1}, {2}.
 pres.alerts.off	🏠 Alerty obecności wyłączone.
-pres.head.some	🏠 {1} w {2}, {3}
+pres.head.some	🏠 {1} w {2}, {3}:
 pres.head.none	🏠 Brak pobytów w {1}
 pres.head.nodata	🏠 Brak danych za {1}
 pres.nights.one	{1} noc
@@ -185,9 +185,11 @@ pres.nights.many	{1} nocy
 pres.stays.one	{1} pobyt
 pres.stays.few	{1} pobyty
 pres.stays.many	{1} pobytów
-pres.phones.one	{1} telefon
-pres.phones.few	{1} telefony
-pres.phones.many	{1} telefonów
+pres.devices.one	{1} urządzenie
+pres.devices.few	{1} urządzenia
+pres.devices.many	{1} urządzeń
+pres.stay.counts	{1}, {2}
+pres.ongoing	od {1}, trwa
 pres.now	teraz
 # the legend drawn in the pictures (R86f): every letter of these texts is in the glyph atlas
 pres.lg.stay	ktoś był
@@ -225,9 +227,9 @@ pres.day.stay	pobyt {1} – {2}
 pres.day.visit	krótka wizyta
 pres.day.empty	pusto
 pres.day.nodata	brak danych
-pres.day.night.one	Na noc został {1} telefon.
-pres.day.night.few	Na noc zostały {1} telefony.
-pres.day.night.many	Na noc zostało {1} telefonów.
+pres.day.night.one	{1} urządzenie przez noc.
+pres.day.night.few	{1} urządzenia przez noc.
+pres.day.night.many	{1} urządzeń przez noc.
 pres.flat	Całe mieszkanie
 pres.sep	·
 pres.dupname	{1} (…{2})
@@ -241,12 +243,12 @@ pres.csv.cut	🏠 Najnowsza część, jako CSV. {1}
 pres.csv.from.stays	Pobyty od {1}.
 pres.csv.from.hours	Godziny od {1}.
 pres.csv.fail	⚠️ Nie udało się wysłać CSV, spróbuj później.
-pres.al.arr.one	🏠 <b>Ktoś przyjechał</b>\n{1} nowy telefon od {2}{3}.
-pres.al.arr.few	🏠 <b>Ktoś przyjechał</b>\n{1} nowe telefony od {2}{3}.
-pres.al.arr.many	🏠 <b>Ktoś przyjechał</b>\n{1} nowych telefonów od {2}{3}.
+pres.al.arr.one	🏠 <b>Ktoś przyjechał</b>\n{1} nowe urządzenie od {2}{3}.
+pres.al.arr.few	🏠 <b>Ktoś przyjechał</b>\n{1} nowe urządzenia od {2}{3}.
+pres.al.arr.many	🏠 <b>Ktoś przyjechał</b>\n{1} nowych urządzeń od {2}{3}.
 pres.al.active	, aktywne: {1}
-pres.al.emp.at	🏠 <b>Mieszkanie znów puste</b>\nOstatni telefon wyszedł o {1}.
-pres.al.emp.day	🏠 <b>Mieszkanie znów puste</b>\nOstatni telefon wyszedł {1} o {2}.
+pres.al.emp.at	🏠 <b>Mieszkanie znów puste</b>\nOstatnie urządzenie rozłączyło się o {1}.
+pres.al.emp.day	🏠 <b>Mieszkanie znów puste</b>\nOstatnie urządzenie rozłączyło się {1} o {2}.
 hd.head	🏠 <b>Urządzenia domowe</b>\nDotknij urządzenia, żeby zmienić: Auto, Dom, Gość.
 hd.label	{1} · {2}
 hd.s.home	Dom
