@@ -64,4 +64,8 @@ fb_expect_lan_ipv4_only() {
     [ -f /etc/sysctl.d/20-lw-netlink.conf ] || lw_fail "no /etc/sysctl.d/20-lw-netlink.conf"
     lw_expect_eq "$(grep -v '^#' /etc/sysctl.d/20-lw-netlink.conf)" "net.core.rmem_max=524288" \
         "the setting in /etc/sysctl.d/20-lw-netlink.conf"
+    # R51a, D312: the send buffer that lets a TLS upload of more than 33 KB through
+    [ -f /etc/sysctl.d/21-lw-tcp-wmem.conf ] || lw_fail "no /etc/sysctl.d/21-lw-tcp-wmem.conf"
+    lw_expect_eq "$(grep -v '^#' /etc/sysctl.d/21-lw-tcp-wmem.conf)" "net.ipv4.tcp_wmem=4096 1048576 1936960" \
+        "the setting in /etc/sysctl.d/21-lw-tcp-wmem.conf"
 }

@@ -281,13 +281,15 @@ pb_ask /presence
 lw_expect_eq "$(last_text)" "$CAL_EN" "Telegram refused the photo: the caption as text"
 lw_expect_eq "$(grep -c 'lw-notify: presence photo not sent: Telegram refused it (HTTP 400), sent as text' "$T/syslog")" 1 "the log line for a refusal"
 rm -f "$G/reject_photo"
-# the network fails during the upload: the answer to a command is not repeated
+# the network fails during the upload: the caption goes as text, once, and is not repeated (D312; the
+# full cases are in presence-upload-fail.sh)
 echo net >"$G/photo_fail"
 s0=$(sent)
 pb_ask /presence
 rm -f "$G/photo_fail"
 pass
-lw_expect_eq "$(sent)" "$s0" "a failed upload is not repeated or answered as text"
+lw_expect_eq "$(sent)" $((s0 + 1)) "a failed upload is answered as text once and not repeated"
+lw_expect_eq "$(last_text)" "$CAL_EN" "the caption as text after a failed upload"
 no_leftovers
 
 # --- Polish (R91): every text, the buttons, the pop-up; the pictures are made all the same

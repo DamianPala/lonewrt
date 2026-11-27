@@ -138,8 +138,9 @@ nt_pres_image() {
 
 # nt_pres_deliver KIND BODYFILE CAPTION BUTTONS (R86f): the answer as a photo, with the buttons (a JSON
 # object or empty); a picture that cannot be made, a caption over the limit or a photo Telegram refuses
-# send the caption as text and leave one ASCII line in the log. Returns 1 only when the network failed
-# (an answer to a command is not repeated).
+# send the caption as text and leave one ASCII line in the log. A photo that failed on the network or at
+# Telegram is no different (D312: the presence answer is not lost in silence); the line says whether the
+# text went out. The text is not queued or repeated, so it returns what nt_send returns.
 nt_pres_deliver() {
     _pvc=$(nt_resolve "$3")
     _pvm=
@@ -153,12 +154,22 @@ nt_pres_deliver() {
         _pvr=0
         nt_photo "$NT_IMG" image/jpeg "$_pvc" "$4" presence.jpg || _pvr=$?
         rm -f "$NT_IMG"
-        [ "$_pvr" != 1 ] || return 1
         [ "$_pvr" = 0 ] && return 0
-        _pvw="Telegram refused it (HTTP 400)"
+        if [ "$_pvr" = 1 ]; then
+            _pvw="the upload failed"
+        else
+            _pvw="Telegram refused it (HTTP 400)"
+        fi
     fi
-    lw_log "$NT_TAG" "presence photo not sent: $_pvw, sent as text"
-    nt_send "$_pvc" "$_pvm"
+    # the line says what happened to the text, so it is written after the try (D312)
+    _pvs=0
+    nt_send "$_pvc" "$_pvm" || _pvs=$?
+    if [ "$_pvs" = 0 ]; then
+        lw_log "$NT_TAG" "presence photo not sent: $_pvw, sent as text"
+    else
+        lw_log "$NT_TAG" "presence photo not sent: $_pvw, the text failed too"
+    fi
+    return "$_pvs"
 }
 
 # --- the month (R86, R86a, R86b) -----------------------------------------------------------------
@@ -475,7 +486,15 @@ nt_pres_csv() {
     nt_document "$_pb.stays.csv" presence-stays.csv text/csv "" || _pcr=$?
     [ "$_pcr" != 0 ] || nt_document "$_pb.hours.csv" presence-hours.csv text/csv "$_pcc" || _pcr=$?
     nt_pres_clean
-    [ "$_pcr" = 0 ] || nt_send "$(nt_t pres.csv.fail)" || :
+    [ "$_pcr" = 0 ] && return 0
+    # D312: the answer to the tap says so and the log keeps the outcome (no name, no token); the status
+    # stays 0 as before, an answer to a tap is not repeated
+    if nt_send "$(nt_t pres.csv.fail)"; then
+        lw_log "$NT_TAG" "presence csv not sent: the upload failed, an error text was sent"
+    else
+        lw_log "$NT_TAG" "presence csv not sent: the upload failed, the error text failed too"
+    fi
+    return 0
 }
 
 # --- the alerts (R85, R85a to R85f) --------------------------------------------------------------
