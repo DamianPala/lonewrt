@@ -1,6 +1,7 @@
 # Słownik polski bota Telegrama (SPEC R91a). Format i klucze jak w en.txt: <klucz><TAB><tekst>,
 # {1}, {2}... to wartości wstawiane przez kod, \n to koniec wiersza, wiersz od # to komentarz.
 lang.name	Polski
+lang.changed	✅ Język: polski
 # słowa i jednostki
 w.unknown	brak danych
 w.someone	ktoś
@@ -70,6 +71,18 @@ help.f.back	powrót internetu
 help.f.2g	łącze zapasowe 2G
 help.f.arr	ktoś przyjechał
 help.f.emp	mieszkanie znów puste
+# lista komend, którą bot ustawia dla czatu (R37i): zwykły tekst, krótko, bez emoji
+cmd.status	Czy internet działa
+cmd.wifi	Nazwa Wi-Fi, hasło i kod QR
+cmd.devices	Kto jest połączony
+cmd.presence	Kiedy ktoś był w mieszkaniu
+cmd.speedtest	Zmierz prędkość
+cmd.balance	Zapytaj o saldo karty SIM
+cmd.sms	Najnowsze SMS-y
+cmd.tailscale	Zdalny dostęp
+cmd.settings	Język i wiadomości automatyczne
+cmd.restart	Uruchom router ponownie
+cmd.help	Co robią przyciski
 # /status
 st.signal	📶 Sygnał: {1}
 st.signal.net	📶 Sygnał: {1} ({2})

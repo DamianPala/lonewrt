@@ -68,8 +68,9 @@ nt_settings_edit() { nt_edit "$NT_CBMSG" "$(nt_settings_text)" "$(nt_settings_ma
 
 # nt_settings_lang CODE: the language tap (R91c, R91e). A tap on the language already chosen only
 # redraws. A new one is stored (flash is written only now), the message is edited in it, and the
-# greeting goes out with the keyboard in it, which is also marked as sent so R37h does not send it
-# a second time. A code that is no shipped dictionary is ignored.
+# short confirmation goes out with the keyboard in it (not the greeting, which stays for a new
+# keyboard after an upgrade), which is also marked as sent so R37h does not send it a second time.
+# A code that is no shipped dictionary is ignored.
 nt_settings_lang() {
     nt_answer "$NT_CB"
     nt_lang_code_ok "$1" || return 0
@@ -80,7 +81,16 @@ nt_settings_lang() {
     nt_ls_set lang "$1" "$NT_LANG" || :
     nt_lang_load
     nt_settings_edit
-    [ "$NT_LANG" != "$1" ] || nt_greet || :
+    [ "$NT_LANG" != "$1" ] || nt_lang_confirm
+}
+
+# nt_lang_confirm (R91e): the short confirmation with the keyboard of the new language. It is noted
+# first (lang_note, in RAM, with the keyboard's fingerprint) so that a send that fails is repeated as
+# the confirmation by nt_kb_tick and never as the greeting; a failed send is not an error here.
+nt_lang_confirm() {
+    nt_kb_sig_get
+    printf '%s\n' "$NT_KB_SIG" >"$NT_RUN/lang_note"
+    nt_greet "$(nt_t lang.changed)" || :
 }
 
 # nt_pa_one OPTION on|off: one presence alert.

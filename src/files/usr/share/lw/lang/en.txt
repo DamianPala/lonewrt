@@ -4,6 +4,7 @@
 # the code before it is put into a text. A text has no line break at either end.
 # A new language is one new file of this name pattern with the same keys and the same placeholders.
 lang.name	English
+lang.changed	✅ Language: English
 # words and units
 w.unknown	unknown
 w.someone	someone
@@ -73,6 +74,18 @@ help.f.back	internet back
 help.f.2g	2G backup
 help.f.arr	someone arrived
 help.f.emp	flat empty again
+# the command list the bot sets for the chat (R37i): plain text, short, no emoji
+cmd.status	Is the internet OK
+cmd.wifi	Wi-Fi name, password and QR code
+cmd.devices	Who is connected
+cmd.presence	When someone was in the flat
+cmd.speedtest	Measure the speed
+cmd.balance	Ask the SIM balance
+cmd.sms	Newest SMS
+cmd.tailscale	Remote access
+cmd.settings	Language and automatic messages
+cmd.restart	Restart the router
+cmd.help	What the buttons do
 # /status
 st.signal	📶 Signal: {1}
 st.signal.net	📶 Signal: {1} ({2})

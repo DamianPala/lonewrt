@@ -450,13 +450,22 @@ nt_post() {
         fi
     ) || NT_RC=$?
     _http=$(sed -n 's/^HTTP error \([0-9][0-9]*\).*/\1/p' "$_err" | head -n 1)
+    # R37i: the setup calls (botsetup.sh) name the status in their one syslog entry
+    NT_HTTP=$_http
     rm -f "$_err"
     _ok=$(printf '%s\n' "$NT_RESP" | jsonfilter -e '@.ok' 2>/dev/null)
     if [ "$NT_RC" = 0 ] && [ "$_ok" = true ]; then
         nt_link_ok
         return 0
     fi
-    if [ "$NT_RC" = 8 ] && [ "$_http" = 400 ]; then
+    # R37i: a 403 is a refusal too for the calls of the setup (NT_BS_ON), which are not worth a
+    # lost-link entry; for the messages it stays a link failure as before
+    _ref=0
+    case $_http in
+        400) _ref=1 ;;
+        403) [ -z "${NT_BS_ON-}" ] || _ref=1 ;;
+    esac
+    if [ "$NT_RC" = 8 ] && [ "$_ref" = 1 ]; then
         NT_REJECT=1
         nt_link_ok
         return 1
@@ -522,7 +531,12 @@ nt_upload() {
     _upb=$NT_RUN/upload.$$
     _upd=lw-$(nt_now)-$$
     {
-        nt_form_field chat_id "$NT_CHAT" "$_upd"
+        # R37i: setMyProfilePhoto has no chat; its caller names the one text field it takes instead
+        if [ -n "${NT_UP_FIELD-}" ]; then
+            nt_form_field "$NT_UP_FIELD" "$NT_UP_VALUE" "$_upd"
+        else
+            nt_form_field chat_id "$NT_CHAT" "$_upd"
+        fi
         if [ -n "$6" ]; then
             nt_form_field parse_mode HTML "$_upd"
             nt_form_field caption "$6" "$_upd"
@@ -681,8 +695,17 @@ nt_reset_note_due() {
 # pass.
 nt_kb_tick() {
     nt_kb_sig_get
-    [ "$(head -n 1 "$NT_KB_FLAG" 2>/dev/null)" != "$NT_KB_SIG" ] &&
-        [ "$(head -n 1 "$NT_RUN/keyboard" 2>/dev/null)" != "$NT_KB_SIG" ] || return 0
+    # R91e: a confirmation of the current keyboard that was not delivered yet wins over "this keyboard
+    # was sent": the chat may be back on the language it last got a keyboard for (PL, then EN, while
+    # Telegram was down), and still has not seen the confirmation it was promised
+    _kn=
+    [ "$(head -n 1 "$NT_RUN/lang_note" 2>/dev/null)" != "$NT_KB_SIG" ] || _kn=1
+    if [ -z "$_kn" ] && { [ "$(head -n 1 "$NT_KB_FLAG" 2>/dev/null)" = "$NT_KB_SIG" ] ||
+        [ "$(head -n 1 "$NT_RUN/keyboard" 2>/dev/null)" = "$NT_KB_SIG" ]; }; then
+        # a note for another keyboard is stale: a later change of language wrote its own
+        rm -f "$NT_RUN/lang_note"
+        return 0
+    fi
     if nt_reset_note_due; then
         _kr=0
         nt_send "$(nt_t reset.note)" || _kr=$?
@@ -692,20 +715,29 @@ nt_kb_tick() {
             lw_log "$NT_TAG" "Telegram rejected the reset note (HTTP 400), not sent again"
         echo sent | lw_write_atomic "$NT_KB_RESET" || :
     fi
-    nt_greet
+    # a keyboard that a change of language asked for gets the short confirmation again, not the
+    # greeting, when the first one could not be sent (lang_note holds the keyboard it was for);
+    # nt_greet clears the note when the message is delivered
+    if [ -n "$_kn" ]; then
+        nt_greet "$(nt_t lang.changed)"
+    else
+        nt_greet
+    fi
 }
 
-# nt_greet: the greeting with the keyboard, and the mark that this keyboard was sent (R37e, R37h).
-# Returns 1 when Telegram could not be reached, so the caller tries again. The mark on flash holds
+# nt_greet [TEXT]: the greeting with the keyboard, and the mark that this keyboard was sent (R37e,
+# R37h); TEXT is the greeting unless the caller has a shorter message for the keyboard (the language
+# change, R91e). Returns 1 when Telegram could not be reached, so the caller tries again. The mark on flash holds
 # the fingerprint of the keyboard of this image and language, so a new keyboard or a new language
 # sends the greeting again, once; a RAM copy keeps a full flash from turning one send into one per
 # pass.
 nt_greet() {
     nt_kb_sig_get
     _kr=0
-    nt_send "$(nt_t kb.greeting)" "$(nt_kb_markup)" || _kr=$?
+    nt_send "${1:-$(nt_t kb.greeting)}" "$(nt_kb_markup)" || _kr=$?
     [ "$_kr" != 1 ] || return 1
     printf '%s\n' "$NT_KB_SIG" >"$NT_RUN/keyboard"
+    rm -f "$NT_RUN/lang_note"
     [ "$_kr" = 0 ] ||
         lw_log "$NT_TAG" "Telegram rejected the keyboard message (HTTP 400), not sent again"
     mkdir -p "$NT_DIR"

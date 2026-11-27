@@ -1,6 +1,6 @@
 # R90, R91 to R91e, R37e, R37h, R85, D240, D253, D254: the bot's Settings message and its language.
-# English by default; a tap on Polski edits Settings in Polish and sends the greeting with the Polish
-# keyboard, once; the choice is stored and kept over a restart, and a button reset gives the profile's
+# English by default; a tap on Polski edits Settings in Polish and sends a short confirmation with the
+# Polish keyboard, once; the choice is stored and kept over a restart, and a button reset gives the profile's
 # language again; a Polish label and an old English one both run their command; Polish plurals come
 # from one rule; a value with & and \ goes into a text as it is; SMS replies stay English; the
 # switches of the presence alerts write the stored settings, and only when they change.
@@ -125,14 +125,14 @@ pass
 lw_expect_eq "$(answers)" "$a" "answers to a tap of another chat"
 lw_expect_eq "$(stored lang)" '<unset>' "language after a tap of another chat"
 
-# --- the language: a tap on Polski edits Settings in Polish and sends the greeting with the Polish
-# keyboard; the choice is stored; no second greeting later (R37h)
+# --- the language: a tap on Polski edits Settings in Polish and sends a short confirmation with the
+# Polish keyboard (not the greeting, R91e); the choice is stored; no second message later (R37h)
 presence_set 1
 before_sent=$(sent)
 tg_tap "$TG_CHAT" "$SET" st:lang:pl Alice
 pass
 lw_expect_eq "$(stored lang)" pl "stored language"
-lw_expect_eq "$(sent)" $((before_sent + 1)) "the greeting after the tap"
+lw_expect_eq "$(sent)" $((before_sent + 1)) "the confirmation after the tap"
 lw_expect_eq "$(edit_text "$(edits)")" '⚙️ <b>Ustawienia</b>
 🌐 Język: Polski
 🔔 Alert o łączu 2G: włączony
@@ -141,15 +141,14 @@ lw_expect_eq "$(edit_text "$(edits)")" '⚙️ <b>Ustawienia</b>
 lw_expect_eq "$(edit_texts "$(edits)")" \
     'English|Polski ✓|Alert 2G: wyłącz|Ktoś przyjechał: wyłącz|Mieszkanie puste: wyłącz|🏠 Urządzenia domowe|' "buttons in Polish"
 GREET=$(sent)
-lw_expect_eq "$(last_text)" '🤖 Bot routera jest gotowy. Dotknij przycisku poniżej albo wyślij /help, żeby zobaczyć, co robi każdy z nich.' \
-    "greeting in Polish"
+lw_expect_eq "$(last_text)" '✅ Język: polski' "confirmation in Polish, not the greeting"
 KB=$(markup_of "$GREET")
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.keyboard[*][*].text' | tr '\n' '|')" \
     "🟢 Stan|📶 Wi-Fi|📱 Urządzenia|🏠 Obecność|⚡ Prędkość|💶 Saldo|✉$FE SMS|⚙$FE Ustawienia|🔄 Restart|❓ Pomoc|" \
     "Polish keyboard"
 lw_expect_eq "$(printf '%s\n' "$KB" | jsonfilter -e '@.keyboard[*]' | wc -l | tr -d ' ')" 3 "rows"
 passes 3
-lw_expect_eq "$(sent)" "$GREET" "messages after more passes (no second greeting)"
+lw_expect_eq "$(sent)" "$GREET" "messages after more passes (no greeting after the confirmation)"
 # a tap on the language already chosen changes nothing and sends nothing
 before=$(flash_state)
 tg_tap "$TG_CHAT" "$SET" st:lang:pl

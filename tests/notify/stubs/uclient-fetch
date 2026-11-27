@@ -41,6 +41,14 @@
 # tg/reject_document does the same for sendDocument.
 # tg/photo_fail: only sendPhoto fails, after the update that asked for it was read: "net" is a
 # connection error (exit 4), a number such as 500 or 429 that HTTP status (exit 8).
+# The bot's setup (R37i): setMyCommands (checked like Telegram: at most 100 commands, names of
+# lower case letters, digits and underscore up to 32, descriptions 1 to 256 characters, a chat scope;
+# recorded in tg/commands/K.{json,scope,body}, the body being the whole form as sent), getUserProfilePhotos (tg/botphoto: how many photos the bot
+# has, default 1), setMyProfilePhoto and setChatPhoto (multipart, a JPEG; recorded in
+# tg/setphoto/K.{method,bytes,name,type,chat,json}; setChatPhoto only for a group or supergroup, see
+# tg/chattype, and an administrator with can_change_info, see tg/member), getChat (tg/chattype, default
+# supergroup; tg/chatphoto "none": no photo), getChatMember (tg/member: admin, noinfo or member).
+# The fake bot's id is the number before the colon of its token. tg/refuse: lines "METHOD STATUS" answer that method with that HTTP status.
 # Buttons: tg_tap (helpers.inc) writes callback_query updates. sendMessage with a reply_markup keeps
 # it in tg/sent/N.markup (anything but a valid inline_keyboard, force_reply or reply keyboard is a 400). editMessageText with an
 # unknown message_id or the text the message already shows is a 400 like Telegram's; it records
@@ -246,11 +254,11 @@ caption_chars() {
         awk '$1 !~ /^[89AB]/ { n++ } END { print n - 1 }'
 }
 
-# photo_request FIELD: the sendPhoto (FIELD photo) or sendDocument (FIELD document) in $body: parses
-# it, checks it like Telegram would, records it as message N; exit 1 for a request Telegram answers
-# with HTTP 400.
-photo_request() {
-    field=$1
+# mp_open: the multipart body in $body, parsed into the new directory $d (NAME.val, NAME.fn and NAME.ty
+# for each part), its Content-Type in $ctype; exit 1 for a request Telegram answers with HTTP 400 (not
+# exactly one Content-Type header, not multipart/form-data with a boundary, a body that is not well
+# formed).
+mp_open() {
     [ "$(printf '%s' "$ctypes" | grep -c .)" = 1 ] || return 1
     ctype=$(printf '%s' "$ctypes" | sed 's/^[^:]*: *//')
     case $ctype in
@@ -267,6 +275,14 @@ photo_request() {
         printf '%s' "$fn" >"$d/$name.fn"
         printf '%s' "$ty" >"$d/$name.ty"
     done <"$d/parts"
+}
+
+# photo_request FIELD: the sendPhoto (FIELD photo) or sendDocument (FIELD document) in $body: parses
+# it, checks it like Telegram would, records it as message N; exit 1 for a request Telegram answers
+# with HTTP 400.
+photo_request() {
+    field=$1
+    mp_open || return 1
     if [ ! -s "$d/chat_id.val" ] || [ ! -f "$d/$field.val" ] || [ -z "$(cat "$d/$field.fn")" ]; then
         rm -r -f "$d"
         return 1
@@ -306,12 +322,89 @@ photo_request() {
     rm -r -f "$d"
 }
 
+# setphoto_request METHOD (R37i): setMyProfilePhoto has a text field photo, the JSON of an
+# InputProfilePhoto {"type":"static","photo":"attach://NAME"}, and a file part NAME; setChatPhoto a
+# chat_id of a group or supergroup and a file part photo, and the bot must be an administrator who may
+# change the info (tg/member) or Telegram answers 400. The file must be a JPEG (starts with FF D8).
+# Records tg/setphoto/K.{method,bytes,name,type,chat,json}; exit 1 for a request Telegram answers with
+# HTTP 400.
+setphoto_request() {
+    mp_open || return 1
+    chat=$(cat "$d/chat_id.val" 2>/dev/null)
+    json=$(cat "$d/photo.val" 2>/dev/null)
+    if [ "$1" = setMyProfilePhoto ]; then
+        [ "$(printf '%s\n' "$json" | jsonfilter -e '@.type' 2>/dev/null)" = static ] || { rm -r -f "$d"; return 1; }
+        att=$(printf '%s\n' "$json" | jsonfilter -e '@.photo' 2>/dev/null)
+        case $att in attach://?*) file=${att#attach://} ;; *) rm -r -f "$d"; return 1 ;; esac
+    else
+        file=photo
+        [ -n "$chat" ] || { rm -r -f "$d"; return 1; }
+        case $(cat "$G/chattype" 2>/dev/null || echo supergroup) in group | supergroup) ;; *) rm -r -f "$d"; return 1 ;; esac
+        [ "$(cat "$G/member" 2>/dev/null || echo admin)" = admin ] || { rm -r -f "$d"; return 1; }
+        json=
+    fi
+    if [ ! -f "$d/$file.val" ] || [ -z "$(cat "$d/$file.fn")" ] ||
+        [ "$(head -c 2 "$d/$file.val" | hexdump -v -e '/1 "%02X"')" != FFD8 ]; then
+        rm -r -f "$d"
+        return 1
+    fi
+    mkdir -p "$G/setphoto"
+    k=$(($(find "$G/setphoto" -name '*.method' | wc -l) + 1))
+    printf '%s' "$1" >"$G/setphoto/$k.method"
+    cp "$d/$file.val" "$G/setphoto/$k.bytes"
+    cp "$d/$file.fn" "$G/setphoto/$k.name"
+    cp "$d/$file.ty" "$G/setphoto/$k.type"
+    printf '%s' "$chat" >"$G/setphoto/$k.chat"
+    printf '%s' "$json" >"$G/setphoto/$k.json"
+    rm -r -f "$d"
+}
+
+# commands_request (R37i): setMyCommands as Telegram takes it: commands is a JSON list of at most 100
+# objects with a command of 1 to 32 characters (lower case letters, digits, underscore) and a
+# description of 1 to 256 characters, scope an object of type chat with a chat_id. Records
+# tg/commands/K.{json,scope}; exit 1 for a request Telegram answers with HTTP 400.
+commands_request() {
+    list=$(param commands)
+    scope=$(param scope)
+    n=$(printf '%s\n' "$list" | jsonfilter -e '@[*].command' 2>/dev/null | wc -l)
+    [ "$n" -ge 1 ] && [ "$n" -le 100 ] || return 1
+    i=0
+    while [ "$i" -lt "$n" ]; do
+        c=$(printf '%s\n' "$list" | jsonfilter -e "@[$i].command" 2>/dev/null)
+        t=$(printf '%s\n' "$list" | jsonfilter -e "@[$i].description" 2>/dev/null)
+        printf '%s' "$c" | grep -qE '^[a-z0-9_]{1,32}$' || return 1
+        [ -n "$t" ] && [ "${#t}" -le 256 ] || return 1
+        i=$((i + 1))
+    done
+    [ "$(printf '%s\n' "$scope" | jsonfilter -e '@.type' 2>/dev/null)" = chat ] || return 1
+    [ -n "$(printf '%s\n' "$scope" | jsonfilter -e '@.chat_id' 2>/dev/null)" ] || return 1
+    mkdir -p "$G/commands"
+    k=$(($(find "$G/commands" -name '*.json' | wc -l) + 1))
+    cp "$body" "$G/commands/$k.body"
+    printf '%s' "$list" >"$G/commands/$k.json"
+    printf '%s' "$scope" >"$G/commands/$k.scope"
+}
+
 ids() { for f in "$G"/updates/*.json; do [ -f "$f" ] && basename "$f" .json; done | sort -n; }
 
 if [ -n "$(cat "$G/status" 2>/dev/null)" ]; then
     echo "HTTP error $(cat "$G/status")" >&2
     exit 8
 fi
+
+# tg/refuse: lines "METHOD STATUS": that method is answered with that HTTP status (400, 403 ...) and
+# nothing else is touched, so a test refuses one call of the bot's setup (R37i)
+refused=$(sed -n "s/^$method //p" "$G/refuse" 2>/dev/null | head -n 1)
+if [ -n "$refused" ]; then
+    echo x >>"$G/rejected"
+    echo "HTTP error $refused" >&2
+    exit 8
+fi
+
+# tg/hold: lines "METHOD SECONDS": that method answers after that many seconds (the call is recorded
+# at once), so a test holds a response of the bot's setup open (R37i)
+held=$(sed -n "s/^$method //p" "$G/hold" 2>/dev/null | head -n 1)
+[ -z "$held" ] || sleep "$held"
 
 case $method in
     getUpdates)
@@ -424,6 +517,44 @@ case $method in
     getMe)
         printf '{"ok":true,"result":{"id":7,"is_bot":true,"first_name":"Router","username":"%s"}}\n' \
             "$(cat "$G/username" 2>/dev/null || echo TestBot)"
+        ;;
+    setMyCommands)
+        commands_request || { echo "HTTP error 400" >&2; exit 8; }
+        printf '{"ok":true,"result":true}\n'
+        ;;
+    getUserProfilePhotos)
+        # the fake bot is the number before the colon of its token; tg/botphoto is how many photos it has (default 1)
+        [ "$(param user_id)" = "${token%%:*}" ] || { echo "HTTP error 400" >&2; exit 8; }
+        printf '{"ok":true,"result":{"total_count":%s,"photos":[]}}\n' "$(cat "$G/botphoto" 2>/dev/null || echo 1)"
+        ;;
+    setMyProfilePhoto)
+        setphoto_request setMyProfilePhoto || { echo "HTTP error 400" >&2; exit 8; }
+        echo 1 >"$G/botphoto"
+        printf '{"ok":true,"result":true}\n'
+        ;;
+    getChat)
+        # tg/chattype (default supergroup) and tg/chatphoto ("none": the chat has no photo; any other
+        # content or no file: it has one, so only the tests of the setup start without one)
+        id=$(param chat_id)
+        printf '{"ok":true,"result":{"id":%s,"type":"%s","title":"Home"' "$id" \
+            "$(cat "$G/chattype" 2>/dev/null || echo supergroup)"
+        [ "$(cat "$G/chatphoto" 2>/dev/null)" = none ] || printf ',"photo":{"small_file_id":"s","small_file_unique_id":"su","big_file_id":"b","big_file_unique_id":"bu"}'
+        printf '}}\n'
+        ;;
+    getChatMember)
+        # tg/member: admin (default: administrator who may change the info), noinfo (administrator
+        # without can_change_info) or member
+        [ "$(param user_id)" = "${token%%:*}" ] || { echo "HTTP error 400" >&2; exit 8; }
+        case $(cat "$G/member" 2>/dev/null || echo admin) in
+            admin) printf '{"ok":true,"result":{"status":"administrator","user":{"id":7,"is_bot":true},"can_be_edited":false,"can_change_info":true,"can_delete_messages":true}}\n' ;;
+            noinfo) printf '{"ok":true,"result":{"status":"administrator","user":{"id":7,"is_bot":true},"can_be_edited":false,"can_change_info":false,"can_delete_messages":true}}\n' ;;
+            *) printf '{"ok":true,"result":{"status":"member","user":{"id":7,"is_bot":true}}}\n' ;;
+        esac
+        ;;
+    setChatPhoto)
+        setphoto_request setChatPhoto || { echo "HTTP error 400" >&2; exit 8; }
+        echo set >"$G/chatphoto"
+        printf '{"ok":true,"result":true}\n'
         ;;
     answerCallbackQuery)
         mkdir -p "$G/answers"

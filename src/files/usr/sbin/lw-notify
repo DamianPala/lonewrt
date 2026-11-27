@@ -4,7 +4,8 @@
 # /sms, /alerts, /presence, /settings, /reboot, /help) that changes only its own switches (the 2G
 # backup message, the presence messages, the language: R37c, R85, R90) and, after a tap on a button,
 # restarts the router (R37a, R45). In an image with Tailscale it also queues the
-# service's one-time messages and answers /tailscale (R65 to R69d, R72).
+# service's one-time messages and answers /tailscale (R65 to R69d, R72). After the first contact it
+# also sets the bot's command list and, when they have none, the bot's and the group's photo (R37i).
 # Nothing runs without a bot token and chat in uci lonewrt.notify (the default image, D43).
 #
 #   lw-notify run     the procd service: poll the modem every 15 s, long-poll the bot in between
@@ -44,6 +45,8 @@ umask 077
 . /usr/lib/lw/smsctl.sh
 # shellcheck source=src/files/usr/lib/lw/presence.sh
 . /usr/lib/lw/presence.sh
+# shellcheck source=src/files/usr/lib/lw/botsetup.sh
+. /usr/lib/lw/botsetup.sh
 
 # nt_ping_try: the "online" of the recovery script (R77, probe.sh): a cellular answer for one of the
 # families of the session. It serves the verdict of /status, the SMS status reply, the 2G message and
@@ -563,6 +566,14 @@ nt_pass() {
     [ "$_failed" = 1 ] || nt_rb_back_tick || _failed=1
     [ "$_failed" = 1 ] || nt_kb_tick || _failed=1
     [ "$_failed" = 1 ] || nt_pres_tick || _failed=1
+    # R37i: the command list and the photos, behind everything that is queued or due
+    NT_BS_RAN=
+    [ "$_failed" = 1 ] || nt_bs_tick
+    # R37i: the setup calls may have used the time up to the next look at the modem: that look comes
+    # first, before another Telegram request, so an SMS reply keeps its 60 s (R46)
+    if [ "$1" != 0 ] && [ -n "$NT_BS_RAN" ] && [ "$(nt_now)" -ge "$(nt_get "$NT_RUN/next_inbox" 0)" ]; then
+        return 0
+    fi
     if [ "$1" = 0 ]; then
         nt_updates 0 || :
         return 0
@@ -599,7 +610,7 @@ nt_run() {
     NT_ST_WATCH=$$
     rm -f "$NT_RUN/offset" "$NT_RUN/next_inbox" "$NT_RUN/need_recv" "$NT_RUN/count" \
         "$NT_RUN/sc_todo" "$NT_RUN/sc_scanned" "$NT_RUN/botname" "$NT_RUN/mccmnc" \
-        "$NT_RUN/mccmnc_try" "$NT_RUN/preset_bad" "$NT_RUN/mp_due"
+        "$NT_RUN/mccmnc_try" "$NT_RUN/preset_bad" "$NT_RUN/mp_due" "$NT_RUN"/bs_*
     rm -rf "$NT_RUN/mp_first" "$NT_RUN/langmiss"
     # a restart question of the previous run has no buttons that work any more
     [ "$NT_TG" != 1 ] || nt_rb_expire

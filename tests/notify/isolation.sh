@@ -64,7 +64,7 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/usr/lib/lw/speedtest.sh /fw/src/files/usr/lib/lw/devices.sh
 /fw/src/files/usr/lib/lw/reboot.sh /fw/src/files/usr/lib/lw/names.sh /fw/src/files/usr/lib/lw/smsctl.sh
 /fw/src/files/usr/lib/lw/operators.sh /fw/src/files/usr/lib/lw/multipart.sh
-/fw/src/files/usr/lib/lw/presence.sh
+/fw/src/files/usr/lib/lw/presence.sh /fw/src/files/usr/lib/lw/botsetup.sh
 /fw/src/files/usr/sbin/lw-heartbeat"
 # (the hotplug's test of "$ACTION" = ifup is the only allowed mention of ifup)
 # shellcheck disable=SC2016  # literal $ACTION and $LW_AT_PORT in the patterns below
@@ -73,7 +73,7 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
     grep -v '"\$ACTION" = ifup' || lw_fail "the notification code changes the router or the modem"
 # shellcheck disable=SC2086
 restarts=$(grep -nE '^[^#]*\b(reboot|poweroff|halt)\b' $N |
-    grep -vE ':[0-9]+:.*(/reboot|nt_reboot|reboot\.sh|reboot_req|NT_DIR/reboot|nt_rb_|SC_OPENINGS=|commands: status, reboot|: reboot not done)|:[0-9]+: *reboot\)|= reboot \]' || :)
+    grep -vE ':[0-9]+:.*(/reboot|nt_reboot|reboot\.sh|reboot_req|NT_DIR/reboot|nt_rb_|nt_bs_add reboot |SC_OPENINGS=|commands: status, reboot|: reboot not done)|:[0-9]+: *reboot\)|= reboot \]' || :)
 case $restarts in
     /fw/src/files/usr/lib/lw/reboot.sh:*:'    reboot') ;;
     *) lw_fail "restart commands in the notification code: $restarts" ;;
