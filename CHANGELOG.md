@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.0] - 2026-11-28
+
+### Added
+
+- Presence: with it on, the router notes every 5 minutes which devices are in the flat and whether they are in use, and keeps a year of it, so you can see on which days and at which hours someone was there. It tells guest devices (phones, laptops and the like) from home devices (the TV and the like) by itself. Off by default: the profile key `PRESENCE` sets it for the first start, and the switch on the LuCI page changes it afterwards
+- `🏠 Presence` in the Telegram bot: a month calendar of the days someone was there, with the stays and their nights listed under it, the last 12 months in one picture (**Year**), the hours of the last 30 days (**Hours**) and one day with a row per device (`/presence 7.11`), each picture with a title and a legend, plus the stays and hours as CSV files
+- LuCI page **Status › Presence**: who is there now, the nights of the month and of the last 12 months, the stays, the calendars and the hours, with the stays and hours as CSV downloads. It follows LuCI's dark mode, applies every change at once and shows `✓ Saved` next to it. Turning presence off there asks first, because it deletes the recorded history from the router
+- Two presence alerts in Telegram, both off by default: **Someone arrived** and **Flat empty again**. Turn them on in the bot's Settings, on the LuCI page, or with `/presence alerts on`
+- Each device can be set to Auto, Home or Guest, in the bot (`⚙️ Settings`, then **Home devices**) or on the LuCI page, for the cases where the router's own guess is wrong
+- The bot speaks English and Polish. `⚙️ Settings` picks the language and the light or dark look of the presence pictures, and switches the 2G backup alert and the two presence alerts. The profile keys `BOT_LANG` and `BOT_THEME` set the first start; a flash that keeps settings keeps what you chose in the chat. SMS replies and the LuCI page stay in English. Another language is one dictionary file, see `docs/development.md`
+- The bot sets its own command list, its photo and the photo of its group, so BotFather needs no `/setcommands` and no picture. For the group photo the bot must be an administrator with "Change group info"; a photo you set yourself is never replaced
+- Agent skill: the flash that keeps Tailscale signed in also keeps the presence history and the stored settings, and before a flash that would erase the history the skill says so in the one question it asks
+- Docs: `docs/profile.md` ("The offline alarm") shows how to set up the healthchecks.io check behind `HC_PING_URL`, in a project of its own so that a check of another machine cannot post "router offline" into the router's chat
+
+### Changed
+
+- **BREAKING:** a profile made for 0.7.0 lacks three keys, and the build stops with the name of the first one. Migration: add `PRESENCE='off'`, `BOT_LANG='en'` and `BOT_THEME='light'` (copy them from `profiles/generic.conf`), or load the profile into the configurator and download it again
+- The bot's keyboard has the buttons `🏠 Presence` (while presence is on) and `⚙️ Settings`. Settings takes the place of the `🔔 Alerts` button; `/alerts` still lists the automatic messages. The keyboard is sent again once when its buttons or the language change
+- Every backup of the settings (`sysupgrade -b`, LuCI's backup) now holds the presence history, so it tells when guests' devices were in the flat. A flash without keeping settings, or a button reset, starts without the history
+- Uploads from the router over the mobile connection no longer stall above about 33 KB: the image raises the initial TCP send buffer (`net.ipv4.tcp_wmem`), which the presence pictures and CSV files need
+- The new parts take about 100 KB of the router's free space; with Tailscale and presence on about 4.1 MiB stay free, measured on a router
+
+### Fixed
+
+- `/devices` no longer lists a cable device as connected after its cable was pulled: a device on the cable counts as connected only while the router has seen it on a LAN port in the last 5 minutes
+
 ## [0.7.0] - 2026-11-25
 
 ### Added
@@ -144,6 +170,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.8.0]: https://github.com/DamianPala/lonewrt/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/DamianPala/lonewrt/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/DamianPala/lonewrt/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/DamianPala/lonewrt/compare/v0.5.0...v0.5.1
