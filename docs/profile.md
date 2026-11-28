@@ -34,7 +34,7 @@ A missing key, an unknown key, a key given twice, an empty value where none is a
 | `BOT_LANG` | the bot's first language: the code of a dictionary of the image, `en` or `pl` (the files in `src/files/usr/share/lw/lang/`; a new language is one new file there). The first start stores it, and the chat changes it in the bot's Settings afterwards; a flash that keeps settings keeps the chat's choice. Any other value stops the build | not allowed |
 | `BOT_THEME` | the look of the bot's presence pictures (month, Year, Hours, one day): `light` or `dark`, exactly. Telegram does not tell the bot which theme the chat uses, so you choose; `dark` suits a chat in a dark theme. The first start stores it, and the chat changes it in the bot's Settings (under the presence entries, so while presence is on); a flash that keeps settings keeps the chat's choice. A profile from before this key stops the build with `key BOT_THEME is missing`: add the line `BOT_THEME='light'` | not allowed |
 | `PRESENCE` | `on` or `off`, exactly: whether the router records when the devices of the flat are home (SPEC R84). The first start stores it as the router's own switch, which LuCI changes afterwards; a flash that keeps settings keeps the router's switch. Every backup of the settings (`sysupgrade -b`, LuCI's backup) holds the presence history (SPEC R92); `sysupgrade -n` and a button reset start without it | not allowed |
-| `HC_PING_URL` | `https` ping address of a healthchecks.io check, called every 5 minutes | no heartbeat |
+| `HC_PING_URL` | `https` ping address of a healthchecks.io check, called every 5 minutes; set up the check and its alarm as in [The offline alarm](#the-offline-alarm) | no heartbeat |
 | `OP_MCCMNC`, `OP_NAME`, `OP_CURRENCY`, `OP_BALANCE_QUERY_NUMBER`, `OP_BALANCE_QUERY_TEXT`, `OP_BALANCE_REPLY_FROM`, `OP_BALANCE_REPLY_PATTERN`, `OP_SHORT_CODES` | a balance check for an operator the image has no preset for: the first 5 digits of the SIM's IMSI, and the operator's balance query and reply. Set all of them or none; only `OP_SHORT_CODES` may stay empty. The values and the build's check are in [operators.md](operators.md) | only the image's preset (`29702`, Telekom Montenegro) |
 | `SMS_ADMINS` | phone numbers that may control the router by SMS (`status`, `reboot`, `help`), comma list in international form, e.g. `+15550100123,15550100456`, see [SMS control](#sms-control) | no SMS control |
 | `SMS_REBOOT_MAX_AGE_MIN` | an SMS `reboot` older than this many minutes is refused, see [SMS control](#sms-control); `1` to `9999`, `generic.conf` has `10` | not allowed |
@@ -56,6 +56,17 @@ Once a card exists, every build rewrites it from what the image holds, so a pass
 When the profile gives only `ROOT_PASSWORD_HASH`, the card has no `root=` line and says that root uses the hash from the profile.
 Every build hashes the root password with a new salt, so the hash in the image changes between builds while the password stays.
 A build on GitHub writes no card: it refuses a profile with an empty `WIFI_KEY` or with both root keys empty, so that every run gives the same passwords; the configurator can draw them for you.
+
+## The offline alarm
+
+When the router is offline, the bot cannot say so; healthchecks.io does, from the outside, when the router's calls to `HC_PING_URL` stop (SPEC R42, R42a).
+
+1. Make a **project of its own** for the router in healthchecks.io.
+   A new check gets every integration of its project, so a check of another machine in the same project would post into the router's chat as if the router were down.
+2. In that project, add a check with period 5 minutes and grace 25 minutes; its ping URL is `HC_PING_URL`.
+3. Add a Webhook integration for the "down" event only: `POST` to `https://api.telegram.org/bot<TG_BOT_TOKEN>/sendMessage`, header `Content-Type: application/json`, body `{"chat_id": "<TG_CHAT_ID>", "text": "🔴 $NAME offline for 30 min"}`.
+   healthchecks.io puts the check's name in place of `$NAME`, so the message names the check that went down.
+4. Send the integration's test message, and check on the integration's page that it is assigned to this one check.
 
 ## SSH keys
 
