@@ -896,41 +896,45 @@ pr_wipe() {
 # an interrupted delete (R84c): the mark is there, so the switch goes off and the data go
 pr_finish_off() {
     [ -e "$PR_OFFMARK" ] || return 0
-    pr_set_presence 0
+    pr_set_presence 0 || return 1
     pr_cron_sync
     pr_wipe && rm -f "$PR_OFFMARK"
 }
 
-pr_set_presence() {
-    [ -f /etc/config/lw_state ] || : >/etc/config/lw_state
-    uci -q get lw_state.settings >/dev/null || uci set lw_state.settings=settings
-    uci set "lw_state.settings.presence=$1"
-    uci commit lw_state
-}
+pr_set_presence() { LW_STATE_TAG=lw-presence lw_state_set presence "$1" 2>/dev/null; }
 
 pr_on() {
-    pr_finish_off
-    pr_set_presence 1
+    pr_finish_off || return 1
+    pr_set_presence 1 || return 1
     pr_mkdir "$PR_FLASH"
     pr_dirs
     pr_cron_sync
 }
 
 # R84c: under the class lock, so a change of a class setting is either finished before the delete or
-# sees presence off after it; a writer that cannot get the lock in time does not stop a confirmed off
+# sees presence off after it; a writer that cannot get the lock in time does not stop a confirmed off.
+# When the switch itself cannot be stored (the state lock, D328) the request is dropped before anything
+# is deleted: the mark this call made is removed, the switch stays on and the history stays (R84c). A
+# mark that was there before (an earlier, interrupted off) stays, for the next start to finish.
 pr_off() {
     pr_mkdir "$PR_RUN" || return 1
     (
         timeout "$PR_CLASS_WAIT" flock -x 5 || :
+        _had=0
+        [ ! -e "$PR_OFFMARK" ] || _had=1
         : >"$PR_OFFMARK"
-        pr_set_presence 0
+        pr_set_presence 0 || {
+            [ "$_had" = 1 ] || rm -f "$PR_OFFMARK" ||
+                lw_log lw-presence "the delete mark of a failed off could not be removed"
+            exit 1
+        }
         pr_cron_sync
         pr_wipe && rm -f "$PR_OFFMARK"
     ) 5>"$PR_RUN/class.lock"
 }
 
 pr_start() {
-    pr_finish_off
+    pr_finish_off || return 1
     pr_dirs
     pr_cron_sync
 }

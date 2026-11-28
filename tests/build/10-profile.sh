@@ -391,6 +391,32 @@ done
 build --render-only generic "$SCRATCH/generic-lang" 2>/dev/null || fail "the generic profile was rejected"
 grep -qxF "P_$key='en'" "$SCRATCH/generic-lang/etc/uci-defaults/zz-lw-config" ||
     fail "the generic image does not start in English"
+# D327: BOT_THEME is exactly `light` or `dark` and, like the two keys above, one every profile must have; the
+# generic image draws light pictures
+key=BOT_THEME
+allowed="use light or dark"
+variant "no-$key" "/^$key=/d"
+expect_fail_with "key $key is missing; copy it from generic.conf" build "no-$key"
+variant "empty-$key" "s/^$key=.*/$key=''/"
+expect_fail_with "key $key is empty; $allowed" build "empty-$key"
+i=0
+for bad in Light DARK blue 'dark ' ' light' 'light,dark' 1 'dаrk'; do
+    i=$((i + 1))
+    variant "bad-$key-$i" "s|^$key=.*|$key='$bad'|"
+    expect_fail_with "key $key has an invalid value; $allowed" build "bad-$key-$i"
+    err=$(build "bad-$key-$i" 2>&1 || true)
+    ! grep -qF -- "'$bad'" <<<"$err" || fail "error message echoes the $key value '$bad'"
+done
+for good in light dark; do
+    variant "good-$key-$good" "s|^$key=.*|$key='$good'|"
+    build --render-only "good-$key-$good" "$SCRATCH/good-$key-$good" 2>/dev/null || fail "$key '$good' was rejected"
+    grep -qxF "P_$key='$good'" "$SCRATCH/good-$key-$good/etc/uci-defaults/zz-lw-config" ||
+        fail "$key '$good' not written verbatim"
+done
+build --render-only generic "$SCRATCH/generic-theme" 2>/dev/null || fail "the generic profile was rejected"
+grep -qxF "P_$key='light'" "$SCRATCH/generic-theme/etc/uci-defaults/zz-lw-config" ||
+    fail "the generic image does not draw light pictures"
+key=BOT_LANG
 # a new language is a new file and nothing else: with src/ holding one more dictionary the code of it
 # passes, and the list in the error of another code names it
 S=$SCRATCH/src-lang

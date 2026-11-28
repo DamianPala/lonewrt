@@ -335,15 +335,15 @@ lw_expect_eq "$(ysq 10 29 17 17)" "31 95 153" "the last pixel of the square of 2
 lw_expect_eq "$(ysq 10 30 0 0)" "255 255 255" "30 Feb is no square"
 lw_expect_eq "$(ysq 10 31 8 8)" "255 255 255" "31 Feb is no square"
 lw_expect_eq "$(ysq 11 1 4 5)" "158 197 232" "1 Mar 2028 is a short visit"
-lw_expect_eq "$(ysq 11 31 0 0)" "201 210 219" "31 Mar has a square (a day without a record is empty)"
+lw_expect_eq "$(ysq 11 31 0 0)" "232 236 240" "31 Mar has a square (a day without a record is empty)"
 lw_expect_eq "$(ysq 11 15 0 0)" "23 33 43" "today, 15 Mar, is framed dark"
 lw_expect_eq "$(ysq 11 15 1 1)" "23 33 43" "the frame of today is 2 pixels"
-lw_expect_eq "$(ysq 11 15 2 2)" "255 255 255" "inside the frame of today"
-lw_expect_eq "$(ysq 11 16 0 0)" "201 210 219" "16 Mar, the day after today, has no frame"
+lw_expect_eq "$(ysq 11 15 2 2)" "232 236 240" "inside the frame of today (an empty day)"
+lw_expect_eq "$(ysq 11 16 0 0)" "232 236 240" "16 Mar, the day after today, has no frame"
 # the same row in the year before is a February of 28 days
 sed 's/^YEAR .*/YEAR 2026-04 2027-03-15/; /^D /d' "$T/y.spec" >"$T/y2.spec"
 awk -f "$P/pic.awk" -v atlas="$P/glyphs.txt" <"$T/y2.spec" >"$T/y.ppm"
-lw_expect_eq "$(ysq 10 28 0 0)" "201 210 219" "28 Feb 2027 has its square"
+lw_expect_eq "$(ysq 10 28 0 0)" "232 236 240" "28 Feb 2027 has its square"
 lw_expect_eq "$(ysq 10 29 0 0)" "255 255 255" "29 Feb 2027 is no square"
 
 # a picture of every kind is a PNM of the width R86g asks for (640 to 800) with as many pixels as it says

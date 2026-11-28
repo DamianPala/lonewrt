@@ -168,7 +168,12 @@ FORMATS = {
 # for a failure already there at boot.
 RANGES = {"LINK_RESTART_AFTER_S": (120, 900)}
 # Keys that take one of a few words (SPEC R3, R29c); an exact match, so DEBUG is refused.
-CHOICES = {"LOG_LEVEL": ("info", "debug"), "PRESENCE": ("on", "off")}
+# BOT_THEME: the bot's presence pictures, light or dark (SPEC R86c, R91c, D327)
+CHOICES = {
+    "LOG_LEVEL": ("info", "debug"),
+    "PRESENCE": ("on", "off"),
+    "BOT_THEME": ("light", "dark"),
+}
 # The dictionaries of the bot, one <code>.txt each (SPEC R91a)
 LANG_DIR = "files/usr/share/lw/lang"
 LINE = re.compile(r"([A-Z][A-Z0-9_]*)='([^']*)'")

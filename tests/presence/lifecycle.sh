@@ -165,6 +165,88 @@ pr_at 0 0 5
 lw-presence sample
 [ ! -e /etc/lw-presence ] && [ ! -s /tmp/lw-presence/raw ] || lw_fail "a sample after off"
 
+# an off whose switch cannot be stored (another writer holds the state lock, D328) is dropped before
+# anything is deleted (R84c): it fails, the switch stays on, the history stays, no mark is left, and the
+# next start deletes nothing
+pr_setup 1
+lw-presence on
+pr_ap wlan0 "$TV:100"
+pr_at 0 0 0
+lw-presence sample
+lw-presence flush
+LW_STATE_LOCK=/tmp/lw-state.lock
+LW_STATE_WAIT=1
+export LW_STATE_LOCK LW_STATE_WAIT
+( flock -x 4; sleep 3 ) 4>"$LW_STATE_LOCK" &
+holder=$!
+sleep 1
+rc=0
+lw-presence off || rc=$?
+lw_expect_eq "$rc" 1 "an off that cannot store the switch fails"
+wait "$holder"
+lw_expect_eq "$(uci -q get lw_state.settings.presence)" 1 "the switch stays on"
+[ -f /etc/lw-presence/202603.gz ] || lw_fail "the history was deleted by an off that failed"
+[ ! -e /etc/lw-presence.deleting ] || lw_fail "the failed off left its mark"
+unset LW_STATE_WAIT
+lw-presence start
+lw_expect_eq "$(uci -q get lw_state.settings.presence)" 1 "the next start keeps presence on"
+[ -f /etc/lw-presence/202603.gz ] || lw_fail "the next start deleted the history"
+lw_expect_eq "$(cron_count)" 1 "and the cron line"
+# a start that cannot finish an interrupted delete says so, and the mark stays for the next one
+: >/etc/lw-presence.deleting
+LW_STATE_WAIT=1
+export LW_STATE_WAIT
+( flock -x 4; sleep 3 ) 4>"$LW_STATE_LOCK" &
+holder=$!
+sleep 1
+rc=0
+lw-presence start || rc=$?
+lw_expect_eq "$rc" 1 "a start that cannot store the switch fails"
+wait "$holder"
+[ -e /etc/lw-presence.deleting ] || lw_fail "the mark of an interrupted delete went with a failed start"
+[ -f /etc/lw-presence/202603.gz ] || lw_fail "a failed start deleted before the switch was stored"
+unset LW_STATE_WAIT LW_STATE_LOCK
+rm -f /etc/lw-presence.deleting
+
+# failed off with an already existing marker: the marker is kept (R84c, an earlier confirmed delete still
+# has to finish), the switch stays on and the history stays
+LW_STATE_LOCK=/tmp/lw-state.lock
+LW_STATE_WAIT=1
+export LW_STATE_LOCK LW_STATE_WAIT
+: >/etc/lw-presence.deleting
+( flock -x 4; sleep 3 ) 4>"$LW_STATE_LOCK" &
+holder=$!
+sleep 1
+rc=0
+lw-presence off || rc=$?
+lw_expect_eq "$rc" 1 "an off that cannot store the switch fails, with a marker already there"
+wait "$holder"
+[ -e /etc/lw-presence.deleting ] || lw_fail "a failed off removed a marker that was there before it"
+[ -f /etc/lw-presence/202603.gz ] || lw_fail "a failed off with an old marker deleted the history"
+lw_expect_eq "$(uci -q get lw_state.settings.presence)" 1 "the switch stays on after a failed off with an old marker"
+rm -f /etc/lw-presence.deleting
+
+# a failed off that cannot remove the marker it made says so in the syslog (R84c, accepted residual risk:
+# the marker stays and a later start acts on it); the result is still the ordinary off failure
+mkdir -p /tmp/rmbin
+cat >/tmp/rmbin/rm <<'EOF'
+#!/bin/sh
+case " $* " in *lw-presence.deleting*) exit 1 ;; esac
+exec /bin/rm "$@"
+EOF
+chmod +x /tmp/rmbin/rm
+: >"$T/syslog"
+( flock -x 4; sleep 3 ) 4>"$LW_STATE_LOCK" &
+holder=$!
+sleep 1
+rc=0
+PATH=/tmp/rmbin:$PATH lw-presence off || rc=$?
+lw_expect_eq "$rc" 1 "an off that cannot store the switch nor remove its marker fails as usual"
+wait "$holder"
+grep -q 'delete mark of a failed off could not be removed' "$T/syslog" || lw_fail "no syslog line for the marker that stayed"
+rm -f /tmp/rmbin/rm /etc/lw-presence.deleting
+unset LW_STATE_WAIT LW_STATE_LOCK
+
 # an interrupted delete finishes at the next start (R84c): the mark is there, the data are there
 pr_setup 1
 lw-presence on

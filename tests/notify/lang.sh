@@ -60,11 +60,12 @@ lw_expect_eq "$(last_text)" '⚙️ <b>Settings</b>
 🌐 Language: English
 🔔 2G backup alert: on
 🏠 Someone arrived: off
-🏠 Flat empty again: off' "Settings, presence on"
+🏠 Flat empty again: off
+🎨 Theme: Light' "Settings, presence on"
 lw_expect_eq "$(texts_of "$SET")" \
-    'English ✓|Polski|2G backup alert: turn off|Someone arrived: turn on|Flat empty again: turn on|🏠 Home devices|' \
+    'English ✓|Polski|2G backup alert: turn off|Someone arrived: turn on|Flat empty again: turn on|Light ✓|Dark|🏠 Home devices|' \
     "buttons, presence on"
-lw_expect_eq "$(data_of "$SET")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:on|st:emp:on|hd:new|' "button data"
+lw_expect_eq "$(data_of "$SET")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:on|st:emp:on|st:theme:light|st:theme:dark|hd:new|' "button data"
 e=$(edits)
 tg_tap "$TG_CHAT" "$SET" st:arr:on Alice
 pass
@@ -75,8 +76,9 @@ lw_expect_eq "$(edit_text "$(edits)")" '⚙️ <b>Settings</b>
 🌐 Language: English
 🔔 2G backup alert: on
 🏠 Someone arrived: on
-🏠 Flat empty again: off' "text after the tap"
-lw_expect_eq "$(edit_data "$(edits)")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:off|st:emp:on|hd:new|' "data after the tap"
+🏠 Flat empty again: off
+🎨 Theme: Light' "text after the tap"
+lw_expect_eq "$(edit_data "$(edits)")" 'st:lang:en|st:lang:pl|st:2g:off|st:arr:off|st:emp:on|st:theme:light|st:theme:dark|hd:new|' "data after the tap"
 # the same old button again: nothing is written
 before=$(flash_state)
 tg_tap "$TG_CHAT" "$SET" st:arr:on
@@ -137,9 +139,10 @@ lw_expect_eq "$(edit_text "$(edits)")" '⚙️ <b>Ustawienia</b>
 🌐 Język: Polski
 🔔 Alert o łączu 2G: włączony
 🏠 Alert „Ktoś przyjechał”: włączony
-🏠 Alert „Mieszkanie znów puste”: włączony' "Settings in Polish"
+🏠 Alert „Mieszkanie znów puste”: włączony
+🎨 Motyw: Jasny' "Settings in Polish"
 lw_expect_eq "$(edit_texts "$(edits)")" \
-    'English|Polski ✓|Alert 2G: wyłącz|Ktoś przyjechał: wyłącz|Mieszkanie puste: wyłącz|🏠 Urządzenia domowe|' "buttons in Polish"
+    'English|Polski ✓|Alert 2G: wyłącz|Ktoś przyjechał: wyłącz|Mieszkanie puste: wyłącz|Jasny ✓|Ciemny|🏠 Urządzenia domowe|' "buttons in Polish"
 GREET=$(sent)
 lw_expect_eq "$(last_text)" '✅ Język: polski' "confirmation in Polish, not the greeting"
 KB=$(markup_of "$GREET")

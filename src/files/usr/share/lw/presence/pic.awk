@@ -28,8 +28,11 @@
 # Exit 0 and the picture; with -v check=1 exit 0 and nothing; 3 when a text has a letter the atlas does
 # not hold (the bot then asks again with the English labels, R86f); 2 for an input it cannot read, a
 # text that does not fit its place or an atlas it cannot read. -v atlas=FILE names the atlas.
-# Colours (D227): day states stay #1f5f99, visit #9ec5e8, empty white, no data stripes; hour cells
-# #f1f3f5 empty, #cfe1f2 quiet, #9ecae1 #6baed6 #2171b5 #08306b by activity.
+# -v theme=light|dark (D327, default light) picks the palette; any other value is an input it cannot read.
+# Colours (D227, D325), light: day states stay #1f5f99, visit #9ec5e8, empty #e8ecf0; no data and a day to
+# come are holes (the background, a 1 pixel #cad2da frame); hour cells #f1f3f5 empty, #cfe1f2 quiet,
+# #9ecae1 #6baed6 #2171b5 #08306b by activity. Dark: background #282828, text #f0f0f0, holes #4a4a4a, the
+# activity ramp runs dim to bright (#2a3f52 quiet, #2c5d8a #3b7cc0 #6aa8e0 #b0d6f5).
 
 BEGIN {
     F21 = "B21"                  # day numbers
@@ -39,9 +42,15 @@ BEGIN {
     NDASH = "\342\200\223"
     col("bg", "ffffff"); col("dark", "17212b"); col("mid", "33414e"); col("lab", "5b6b7a")
     col("grey", "8a97a3"); col("stay", "1f5f99"); col("visit", "9ec5e8"); col("line", "c9d2db")
-    col("fut", "f4f6f8"); col("futline", "e1e6eb"); col("hd", "b9c2cb"); col("hl", "eef1f4")
+    col("hole", "cad2da"); col("emp", "e8ecf0")
     col("e", "f1f3f5"); col("q", "cfe1f2"); col("1", "9ecae1"); col("2", "6baed6")
     col("3", "2171b5"); col("4", "08306b"); col("-", "ffffff"); col("white", "ffffff")
+    if (theme == "dark") {
+        col("bg", "282828"); col("dark", "f0f0f0"); col("mid", "d0d0d0"); col("lab", "a8a8a8")
+        col("grey", "8c8c8c"); col("stay", "4a90d0"); col("visit", "2c5578"); col("line", "4a4a4a")
+        col("e", "3a3a3a"); col("q", "2a3f52"); col("1", "2c5d8a"); col("2", "3b7cc0")
+        col("3", "6aa8e0"); col("4", "b0d6f5"); col("-", "282828"); col("hole", "4a4a4a"); col("emp", "3a3a3a")
+    } else if (theme != "" && theme != "light") bad = 1
     # the hex digits are written in two pieces: the build test (tests/build) greps the image for a made-up
     # password that is a run of them
     hex = "0123" "456789abcdef"
@@ -145,73 +154,52 @@ function run(c, n,    k, s, t, m) {
     return s
 }
 
-# n pixels of stripes, the first one at column off of a tile, on the scanline dy
-function hatch(n, off, dy,    k, s, i) {
-    k = n SUBSEP off % 6 SUBSEP dy % 6
-    if (k in HC) return HC[k]
-    s = ""
-    for (i = 0; i < n; i++) s = s P[((off + i + dy) % 6 < 2) ? "hd" : "hl"]
-    HC[k] = s
-    return s
-}
-
-# n pixels of the background bg; "hatch" is the stripes, pos the column of the first pixel plus the scanline
-function bgrun(bg, n, pos) { return (bg == "hatch") ? hatch(n, pos, 0) : run(bg, n) }
-
 # one pixel of the text colour fg over the background bg in l/15: the colour is blended once
-function pxl(fg, bg, l, pos,    b, k, s, i, v) {
-    b = bg
-    if (bg == "hatch") b = (pos % 6 < 2) ? "hd" : "hl"
-    if (l == 0) return P[b]
+function pxl(fg, bg, l,    k, s, i, v) {
+    if (l == 0) return P[bg]
     if (l == 15) return P[fg]
-    k = fg SUBSEP b SUBSEP l
+    k = fg SUBSEP bg SUBSEP l
     if (k in BL) return BL[k]
     s = ""
     for (i = 0; i < 3; i++) {
-        v = int(RGB[b, i] + (RGB[fg, i] - RGB[b, i]) * l / 15 + 0.5)
+        v = int(RGB[bg, i] + (RGB[fg, i] - RGB[bg, i]) * l / 15 + 0.5)
         s = s v " "
     }
     BL[k] = s
     return s
 }
 
-# row r (0 is the top of the line box) of a glyph, its advance wide, fg on bg; ph is the stripes' phase at
-# the glyph's left edge (only for bg "hatch")
-function grow(f, ch, r, fg, bg, ph,    g, k, adv, x0, w, row, s, i, ri) {
-    if (bg != "hatch") ph = 0
+# row r (0 is the top of the line box) of a glyph, its advance wide, fg on bg
+function grow(f, ch, r, fg, bg,    g, k, adv, x0, w, row, s, i, ri) {
     g = f SUBSEP ch
-    k = g SUBSEP r SUBSEP fg SUBSEP bg SUBSEP ph
+    k = g SUBSEP r SUBSEP fg SUBSEP bg
     if (k in GC) return GC[k]
     gparse(g)
     adv = GA[g]
     ri = r - GY[g] + 1
-    if (ri < 1 || ri > GN[g]) s = bgrun(bg, adv, ph)
+    if (ri < 1 || ri > GN[g]) s = run(bg, adv)
     else {
         row = GRW[g, ri]
         x0 = GX[g]
         w = length(row)
-        s = bgrun(bg, x0, ph)
-        for (i = 1; i <= w; i++) s = s pxl(fg, bg, HV[substr(row, i, 1)], ph + x0 + i - 1)
-        s = s bgrun(bg, adv - x0 - w, ph + x0 + w)
+        s = run(bg, x0)
+        for (i = 1; i <= w; i++) s = s pxl(fg, bg, HV[substr(row, i, 1)])
+        s = s run(bg, adv - x0 - w)
     }
     GC[k] = s
     return s
 }
 
 # the pixels of row r of the text s in the face f
-function tseg(s, f, r, fg, bg, ph,    k, k0, i, o, x, key) {
-    if (bg != "hatch") ph = 0
-    ph = ph % 6
-    k = s SUBSEP f SUBSEP r SUBSEP fg SUBSEP bg SUBSEP ph
+function tseg(s, f, r, fg, bg,    k, k0, i, o, key) {
+    k = s SUBSEP f SUBSEP r SUBSEP fg SUBSEP bg
     if (k in SGC) return SGC[k]
     tparse(s, f)
     k0 = f SUBSEP s
     o = ""
-    x = 0
     for (i = 1; i <= TN[k0]; i++) {
         key = TK[k0, i]
-        o = o grow(f, key, r, fg, bg, (ph + x) % 6)
-        x += GA[f SUBSEP key]
+        o = o grow(f, key, r, fg, bg)
     }
     SGC[k] = o
     return o
@@ -225,36 +213,35 @@ function txtline(s, f, dy, w, ty, fg, bg, al,    r, tw, left) {
     tw = twidth(s, f)
     left = (al == "r") ? w - tw : (al == "c") ? int((w - tw) / 2) : 0
     if (left < 0) left = 0
-    return run(bg, left) tseg(s, f, r, fg, bg, 0) run(bg, w - left - tw)
+    return run(bg, left) tseg(s, f, r, fg, bg) run(bg, w - left - tw)
 }
 
-# one cell of a calendar: w x h, filled (a colour name or "hatch"), a border of bw pixels, a number
-# at (tx, ty); today's border is thicker and dark (D227)
+# one cell of a calendar: w x h, filled (a colour name), a border of bw pixels, a number
+# at (tx, ty); today's border is thicker and in the text colour (D227)
 function cellline(w, h, dy, fill, bc, bw, txt, fg, tx, ty,    iw, r, pre, tw, inner) {
     if (dy < bw || dy >= h - bw) return run(bc, w)
     iw = w - 2 * bw
     r = dy - ty
-    if (txt == "" || r < 0 || r >= LH[F21]) inner = bgrun(fill, iw, dy)
+    if (txt == "" || r < 0 || r >= LH[F21]) inner = run(fill, iw)
     else {
         pre = tx - bw
         tw = twidth(txt, F21)
-        inner = bgrun(fill, pre, dy) tseg(txt, F21, r, fg, fill, pre + dy) bgrun(fill, iw - pre - tw, pre + tw + dy)
+        inner = run(fill, pre) tseg(txt, F21, r, fg, fill) run(fill, iw - pre - tw)
     }
     return run(bc, bw) inner run(bc, bw)
 }
 
 # the cells of one row of the hours and day pictures on the scanline dy of its stripe; below the cells
 # (dy >= CH) a gap
-function cellsline(chars, dy,    k, ph, i, c, o) {
-    ph = (index(chars, "n") > 0) ? dy % 6 : 0
-    k = chars SUBSEP (dy >= CH) SUBSEP ph
+function cellsline(chars, dy,    k, i, c, o) {
+    k = chars SUBSEP ((dy >= CH) ? -1 : dy)
     if (k in CLC) return CLC[k]
     if (dy >= CH) o = run("bg", 24 * (CW + GAP))
     else {
         o = ""
         for (i = 1; i <= 24; i++) {
             c = substr(chars, i, 1)
-            if (c == "n") o = o hatch(CW, 0, dy)
+            if (c == "n") o = o ((dy == 0 || dy == CH - 1) ? run("hole", CW) : run("hole", 1) run("bg", CW - 2) run("hole", 1))
             else o = o run((c in P) ? c : "bg", CW)
             o = o run("bg", GAP)
         }
@@ -272,9 +259,9 @@ function swatch(kind, dy,    k, s, fill, bc) {
         fill = kind
         bc = "line"
         if (kind == "stay" || kind == "visit") bc = kind
-        else if (kind == "empty") fill = "bg"
+        else if (kind == "empty") { fill = "emp"; bc = "emp" }
+        else if (kind == "hole") { fill = "bg"; bc = "hole" }
         if (dy == 0 || dy == 17) s = run(bc, 18)
-        else if (kind == "hatch") s = run(bc, 1) hatch(16, 1, dy) run(bc, 1)
         else s = run(bc, 1) run(fill, 16) run(bc, 1)
     }
     SWC[k] = s
@@ -312,9 +299,9 @@ function title(s) {
 
 # the legend of the picture's kind under a rule: swatch:text pairs, wrapped to the width (R86f)
 function layout_legend(    items, cnt, it, i, p, lab, sw, iw, x, row) {
-    if (KIND == "cal" || KIND == "year") items = "stay:stay visit:visit empty:empty hatch:nodata"
-    else if (KIND == "hours") items = "e:nobody ramp:some hatch:nodata"
-    else items = "e:notin ramp:some hatch:nodata"
+    if (KIND == "cal" || KIND == "year") items = "stay:stay visit:visit empty:empty hole:nodata"
+    else if (KIND == "hours") items = "e:nobody ramp:some hole:nodata"
+    else items = "e:notin ramp:some hole:nodata"
     cnt = split(items, it, " ")
     stripe(1, "sep")
     stripe(9, "blank")
@@ -401,11 +388,10 @@ function ysquare(c, dy,    k, l, fill, bc, bw) {
     k = c SUBSEP dy
     if (k in YC) return YC[k]
     l = tolower(c)
-    fill = "bg"; bc = "line"; bw = 1
+    fill = "emp"; bc = "emp"; bw = 1
     if (l == "s") { fill = "stay"; bc = "stay" }
     else if (l == "v") { fill = "visit"; bc = "visit" }
-    else if (l == "n") fill = "hatch"
-    else if (l == "f") { fill = "fut"; bc = "futline" }
+    else if (l == "n" || l == "f") { fill = "bg"; bc = "hole" }
     if (c != l) { bc = "dark"; bw = 2 }
     YC[k] = cellline(18, 18, dy, fill, bc, bw, "", "dark", 0, 0)
     return YC[k]
@@ -502,11 +488,11 @@ function stripeline(k, dy,    t, o, i, a, p, d, st, fill, bc, bw, fg, cur, cnt, 
             if (d == 0) o = o run("bg", 92)
             else {
                 st = DSTATE[d]
-                fg = "dark"; fill = "bg"; bc = "line"; bw = 1
+                fg = "dark"; fill = "emp"; bc = "emp"; bw = 1
                 if (st == "stay") { fill = "stay"; bc = "stay"; fg = "white" }
                 else if (st == "visit") { fill = "visit"; bc = "visit" }
-                else if (st == "nodata") fill = "hatch"
-                else if (st == "future") { fill = "fut"; bc = "futline"; fg = "grey" }
+                else if (st == "nodata") { fill = "bg"; bc = "hole"; fg = "grey" }
+                else if (st == "future") { fill = "bg"; bc = "hole"; fg = "grey" }
                 if (p[2] == 1) { bc = "dark"; bw = 2 }
                 o = o cellline(92, 72, dy, fill, bc, bw, d "", fg, 8, 5)
             }

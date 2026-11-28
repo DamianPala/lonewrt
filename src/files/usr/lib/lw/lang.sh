@@ -1,5 +1,5 @@
 # The bot's dictionaries and the settings the router stores (SPEC R84d, R91 to R91e, D237, D238,
-# D254, D261, D262). Sourced by /usr/sbin/lw-notify after common.sh; POSIX sh for busybox ash.
+# D254, D261, D262, D327). Sourced by /usr/sbin/lw-notify after common.sh; POSIX sh for busybox ash.
 # shellcheck disable=SC2034,SC2153  # NT_* are read by the files that follow
 #
 # Every Telegram text is a line of /usr/share/lw/lang/<code>.txt, "<key><TAB><text>", with {1}..{9}
@@ -22,16 +22,16 @@ nt_ls_get() {
 }
 
 # nt_ls_set OPTION VALUE [DEFAULT]: stores a setting; flash is written only when the value changes,
-# an option that is not there counting as DEFAULT (R84d). The file is made on the first write when
-# the first start did not (mode 0600, the umask of the service).
-nt_ls_set() {
-    [ "$(nt_ls_get "$1" "${3-}")" != "$2" ] || return 0
-    if [ ! -f "$NT_STATE_FILE" ]; then
-        (umask 077 && : >"$NT_STATE_FILE") || return 1
-    fi
-    uci -q set "$NT_STATE_PKG.settings=settings" &&
-        uci -q set "$NT_STATE_PKG.settings.$1=$2" &&
-        uci -q commit "$NT_STATE_PKG"
+# an option that is not there counting as DEFAULT (R84d). It returns 1 when it cannot store the
+# value, with nothing left staged; lw_state_set (common.sh, D328) holds the one lock of every writer.
+nt_ls_set() { lw_state_set "$@"; }
+
+# nt_theme: the look of the presence pictures, light or dark (R86c, R91c, D327); light when it is not
+# stored or holds anything else. The Bot API does not tell the bot the chat's theme, so the owner picks.
+nt_theme() {
+    _lth=$(nt_ls_get theme light)
+    case $_lth in light | dark) ;; *) _lth=light ;; esac
+    printf '%s\n' "$_lth"
 }
 
 # nt_presence_on: presence is switched on (R84): the LuCI switch or the profile set it, no command of

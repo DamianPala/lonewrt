@@ -46,6 +46,7 @@ P_ROUTER_NAME='@ROUTER_NAME@'
 P_LOG_LEVEL='@LOG_LEVEL@'
 P_PRESENCE='@PRESENCE@'
 P_BOT_LANG='@BOT_LANG@'
+P_BOT_THEME='@BOT_THEME@'
 
 # set_or_delete OPTION VALUE: empty profile values remove the option instead of storing ''.
 set_or_delete() {
@@ -397,11 +398,12 @@ if uci -q get watchcat.wwan_soft >/dev/null && ! uci -q get watchcat.wwan_soft.l
     uci commit watchcat
 fi
 
-# The settings the router stores (SPEC R84d, R91c, D261, D262): the presence switch, the two presence
-# alerts and the chat's language, in their own file because /etc/config/lonewrt is written again
-# from the profile at every first start. Each option is set only while it is absent: a flash that
-# keeps settings keeps the router's values, and -n, a button reset and a kept flash from before this
-# file give the profile's (presence, language) and both alerts off (R85). The file is private to
+# The settings the router stores (SPEC R84d, R91c, D261, D262, D327): the presence switch, the two
+# presence alerts, the chat's language and the theme of the pictures, in their own file because
+# /etc/config/lonewrt is written again from the profile at every first start. Each option is set only
+# while it is absent: a flash that keeps settings keeps the router's values, and -n, a button reset and
+# a kept flash from before this file give the profile's (presence, language, theme) and both alerts
+# off (R85). The file is private to
 # root like the other one with the bot's data; uci keeps its mode.
 [ -e /etc/config/lw_state ] || (umask 077 && : >/etc/config/lw_state)
 chmod 0600 /etc/config/lw_state
@@ -412,6 +414,7 @@ state_default() {
 }
 if [ "$P_PRESENCE" = on ]; then state_default presence 1; else state_default presence 0; fi
 state_default lang "$P_BOT_LANG"
+state_default theme "$P_BOT_THEME"
 state_default alert_arrived 0
 state_default alert_empty 0
 uci commit lw_state

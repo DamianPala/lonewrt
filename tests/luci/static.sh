@@ -48,7 +48,7 @@ done
 
 # the page: the calls it makes are the calls of the ACL
 calls=$(grep -o "call(\[[^]]*\]" "$JS" | sed "s/call(\[//; s/\]//; s/'//g; s/, / /g" | sort -u | tr '\n' '|')
-lw_expect_eq "$calls" "alert key box.checked ? on : off|class dev.mac sel.value|csv kind|presence off confirm|presence on|summary|" "the calls of the page"
+lw_expect_eq "$calls" "alert key want ? on : off|class dev.mac want|csv kind|presence off confirm|presence on|summary|" "the calls of the page"
 grep -q "ACTION = '$ACT'" "$JS" || lw_fail "the page does not run $ACT"
 # no way out of the page but fs.exec_direct to its program; nothing kept in the browser
 ! grep -qE 'XMLHttpRequest|fetch\(|WebSocket|sendBeacon|request\.(get|post)|rpc\.declare' "$JS" || lw_fail "the page reaches out another way than its program (R89)"
@@ -61,8 +61,8 @@ grep -q "ACTION = '$ACT'" "$JS" || lw_fail "the page does not run $ACT"
 ! grep -qE '\{\{|sc-for|sc-if' "$JS" || lw_fail "mockup template syntax in the page"
 # the texts that R87 gives word for word
 for t in 'Presence is on' 'When someone was in the flat, from the devices on the network (Wi-Fi and cable): guest devices, the TV and the rest of the flat.' \
-    'Someone there' 'Telegram is not set up in this image.' 'Off by default. In the bot: ⚙️ Settings.' 'Data use per device: Services › Bandwidth Monitor.' \
-    'Presence data cannot be read.' 'Devices most at once' 'someone here: quiet' 'busy (darker = longer activity, the TV counts too)' \
+    'Someone there' 'Telegram is not set up in this image.' 'Off by default. Saved as soon as you tick a box; the bot has the same switches in ⚙️ Settings.' 'Data use per device: Services › Bandwidth Monitor.' \
+    'Presence data cannot be read.' 'Devices most at once' 'someone here: quiet' 'busy (stronger colour = longer activity, the TV counts too)' \
     'A stay is the time someone lived in the flat, from arrival until everyone left. A day out doesn' 'The CSV has all stays and every hour.' \
     'No stays' 'No data' 'Download CSV' 'Auto (' 'Turn presence off?'; do
     grep -qF -- "$t" "$JS" || lw_fail "the page lacks the text: $t"

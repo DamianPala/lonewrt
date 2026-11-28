@@ -170,14 +170,15 @@ nt_pres_image() {
     NT_IMG=$NT_RUN/pres.$$.jpg
     rm -f "$NT_IMG"
     command -v cjpeg >/dev/null 2>&1 || return 1
+    _pit=$(nt_theme)
     for _pil in own en; do
         nt_pres_spec "$_pil" "$1" "$2" || continue
         _pir=0
-        awk -f "$NT_PR_LIB/pic.awk" -v atlas="$NT_PR_LIB/glyphs.txt" -v check=1 <"$NT_RUN/pres.$$.spec" \
-            >/dev/null 2>&1 || _pir=$?
+        awk -f "$NT_PR_LIB/pic.awk" -v atlas="$NT_PR_LIB/glyphs.txt" -v theme="$_pit" -v check=1 \
+            <"$NT_RUN/pres.$$.spec" >/dev/null 2>&1 || _pir=$?
         [ "$_pir" != 3 ] || continue
         [ "$_pir" = 0 ] || return 1
-        awk -f "$NT_PR_LIB/pic.awk" -v atlas="$NT_PR_LIB/glyphs.txt" <"$NT_RUN/pres.$$.spec" |
+        awk -f "$NT_PR_LIB/pic.awk" -v atlas="$NT_PR_LIB/glyphs.txt" -v theme="$_pit" <"$NT_RUN/pres.$$.spec" |
             cjpeg -quality 90 -outfile "$NT_IMG" >/dev/null 2>&1
         if [ -s "$NT_IMG" ]; then return 0; fi
         rm -f "$NT_IMG"
@@ -545,8 +546,13 @@ nt_presence_cmd() {
         alerts)
             case $2 in
                 on | off)
-                    nt_pa_set "$2"
-                    nt_send "$(nt_t "pres.alerts.$2" "$(nt_t alerts.l.arr)" "$(nt_t alerts.l.emp)")"
+                    # a write that failed is not reported as done, and no state line is shown: a staged value
+                    # must not pass for a stored one (D328)
+                    if nt_pa_set "$2"; then
+                        nt_send "$(nt_t "pres.alerts.$2" "$(nt_t alerts.l.arr)" "$(nt_t alerts.l.emp)")"
+                    else
+                        nt_send "$(nt_t pres.alerts.fail)"
+                    fi
                     return 0
                     ;;
             esac

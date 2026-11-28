@@ -135,7 +135,7 @@ for t in 'Presence is on' \
     'When someone was in the flat, from the devices on the network (Wi-Fi and cable): guest devices, the TV and the rest of the flat.' \
     'Someone there' 'Now' 'so far' 'Last 12 months' 'busiest month:' 'Stays, last 30 days' 'From' 'To' 'Nights' 'Devices most at once' \
     'A stay is the time someone lived in the flat, from arrival until everyone left.' 'The CSV has all stays and every hour.' \
-    'someone there' 'short visit' 'no data' 'hour by hour' 'someone here: quiet' 'busy (darker = longer activity, the TV counts too)' \
+    'someone there' 'short visit' 'no data' 'hour by hour' 'someone here: quiet' 'busy (stronger colour = longer activity, the TV counts too)' \
     'Telegram messages' 'Someone arrived' 'Flat empty again' \
     'Devices, last 30 days' 'TV living room' 'iPhone 15' 'Data use per device: Services › Bandwidth Monitor.' 'Download CSV'; do
     check "text: $t" has_text "$t"
@@ -148,10 +148,10 @@ check "12 calendars with the weekday initials M T W T F S S (R87c)" is '
   document.querySelectorAll(".lwp-month").length === 12 &&
   [...document.querySelectorAll(".lwp-wd")].every((w) => w.innerText.replace(/\s/g, "") === "MTWTFSS")'
 check "a day cell has its date for the tooltip and today is marked" is 'document.querySelectorAll(".lwp-day[title]").length >= 300 && document.querySelectorAll(".lwp-today").length === 1'
-check "the calendars show stay, visit, empty and no-data days with the colours of the mockup" is '
+check "the calendars show stay, visit, empty and no-data days with the colours of the mockup (no data is a hole, R87c)" is '
   (() => { const c = (s) => document.querySelector(".lwp-day[data-state=" + s + "]"); const bg = (e) => e && getComputedStyle(e).backgroundColor;
-    return bg(c("stay")) === "rgb(31, 95, 153)" && bg(c("visit")) === "rgb(158, 197, 232)" && bg(c("empty")) === "rgb(255, 255, 255)" &&
-      !!c("nodata") && /repeating-linear-gradient/.test(getComputedStyle(c("nodata")).backgroundImage); })()'
+    return bg(c("stay")) === "rgb(31, 95, 153)" && bg(c("visit")) === "rgb(158, 197, 232)" && bg(c("empty")) === "rgb(232, 236, 240)" &&
+      !!c("nodata") && bg(c("nodata")) === "rgba(0, 0, 0, 0)" && getComputedStyle(c("nodata")).backgroundImage === "none"; })()'
 check "a month summary: nights, or No stays, or No data (R87c)" is '
   [...document.querySelectorAll(".lwp-msum")].every((e) => /^(\d+ nights?|No stays|No data)$/.test(e.innerText)) &&
   [...document.querySelectorAll(".lwp-msum")].some((e) => /nights?$/.test(e.innerText))'
@@ -162,7 +162,7 @@ check "the hour grid: 30 days of 24 hours, titled with its date range (R87d)" is
 check "the hour grid uses the colours of the levels (empty, active, no data)" is '
   (() => { const l = (c) => document.querySelector(".lwp-cell[data-level=\"" + c + "\"]"); const bg = (e) => e && getComputedStyle(e).backgroundColor;
     return bg(l("e")) === "rgb(241, 243, 245)" && bg(l("1")) === "rgb(158, 202, 225)" && bg(l("2")) === "rgb(107, 174, 214)" &&
-      !!l("n") && /repeating-linear-gradient/.test(getComputedStyle(l("n")).backgroundImage); })()'
+      !!l("n") && bg(l("n")) === "rgba(0, 0, 0, 0)" && getComputedStyle(l("n")).backgroundImage === "none"; })()'
 check "the no-data line in the words of R82a" is '/^No data: .+\.$/.test(document.querySelector("[data-lw=nodata]").innerText)'
 gnote 'uci show lw_state'
 check "the alert switches are off by default (R85, R87e)" is '[...document.querySelectorAll("[data-lw^=alert-]")].length === 2 && [...document.querySelectorAll("[data-lw^=alert-]")].every((c) => c.checked === false)'
@@ -270,7 +270,7 @@ check "and off again" vm_wait_for '[ "$(uci get lw_state.settings.alert_arrived)
 # with Telegram keys (made up, the service is not restarted, so nothing is sent) the line is the other one
 vm_sh 'uci set lonewrt.notify.token=111111:made-up-token; uci set lonewrt.notify.chat=-100123; uci commit lonewrt' >/dev/null
 ab reload >/dev/null
-check "with Telegram keys: Off by default. In the bot: Settings (R87e)" wait_for 'document.querySelector("[data-lw=alerts]") !== null && document.querySelector("[data-lw=alerts]").innerText.includes("Off by default. In the bot: ⚙️ Settings.")' 60
+check "with Telegram keys: Off by default. Saved as soon as you tick a box (R87e)" wait_for 'document.querySelector("[data-lw=alerts]") !== null && document.querySelector("[data-lw=alerts]").innerText.includes("Off by default. Saved as soon as you tick a box; the bot has the same switches in ⚙️ Settings.")' 60
 vm_sh 'uci delete lonewrt.notify.token; uci delete lonewrt.notify.chat; uci commit lonewrt' >/dev/null
 
 # --- turning presence off asks first (R84c, D260, D279) ---------------------------------------------------------------

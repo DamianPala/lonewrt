@@ -88,16 +88,20 @@ sq() { # sq MONTH_ROW DAY DX DY: the colour DX, DY pixels into the day's square
 }
 lw_expect_eq "$(sq 11 2 5 5)" "31 95 153" "2 Nov is a stay: #1f5f99"
 lw_expect_eq "$(sq 11 7 5 5)" "158 197 232" "7 Nov is a short visit: #9ec5e8"
-lw_expect_eq "$(sq 11 19 5 5)" "255 255 255" "19 Nov is empty: white"
-lw_expect_eq "$(sq 11 19 0 0)" "201 210 219" "an empty day has a grey outline"
-[ "$(sq 11 1 5 5)" != "255 255 255" ] && [ "$(sq 11 1 5 5)" != "31 95 153" ] || lw_fail "1 Nov (no data) is not striped"
-lw_expect_eq "$(sq 11 28 5 5)" "244 246 248" "28 Nov is in the future: #f4f6f8"
+# D325: an empty day is filled, a day with no data and a day to come are holes (the background with a
+# 1 pixel #cad2da frame), no stripes
+lw_expect_eq "$(sq 11 19 5 5)" "232 236 240" "19 Nov is empty: #e8ecf0"
+lw_expect_eq "$(sq 11 19 0 0)" "232 236 240" "an empty day has no frame of its own"
+lw_expect_eq "$(sq 11 1 5 5)" "255 255 255" "1 Nov (no data) is a hole: the background"
+lw_expect_eq "$(sq 11 1 0 0)" "202 210 218" "and its frame is #cad2da"
+lw_expect_eq "$(sq 11 28 5 5)" "255 255 255" "28 Nov is in the future: a hole, the background"
+lw_expect_eq "$(sq 11 28 0 0)" "202 210 218" "and its frame is #cad2da"
 lw_expect_eq "$(sq 11 25 0 0)" "23 33 43" "today, 25 Nov, is framed dark"
-lw_expect_eq "$(sq 11 25 5 5)" "255 255 255" "inside the frame of today"
+lw_expect_eq "$(sq 11 25 5 5)" "232 236 240" "inside the frame of today (an empty day)"
 lw_expect_eq "$(sq 11 31 0 0)" "255 255 255" "31 Nov is no square"
-[ "$(sq 0 1 5 5)" != "255 255 255" ] && [ "$(sq 0 1 5 5)" != "31 95 153" ] || lw_fail "1 Dec 2025, before the first sample, is not striped"
+lw_expect_eq "$(sq 0 1 0 0)" "202 210 218" "1 Dec 2025, before the first sample, is a hole"
 lw_expect_eq "$(sq 2 29 0 0)" "255 255 255" "29 Feb 2026 is no square"
-[ "$(sq 2 28 0 0)" != "255 255 255" ] || lw_fail "28 Feb has no square"
+lw_expect_eq "$(sq 2 28 0 0)" "202 210 218" "28 Feb has its square (a hole)"
 # the text is the atlas's: a title in the text colour with grey levels, month names at the left of the
 # rows, the day numbers above the columns and the legend of the calendar under the grid
 ppm_has 12 8 250 28 "23 33 43" || lw_fail "no title in the year picture"
@@ -107,7 +111,7 @@ ppm_has 60 34 680 55 "91 107 122" || lw_fail "no day numbers above the columns"
 ly=$((368 - 4 - 26))
 ppm_has 12 "$ly" 29 $((ly + 17)) "31 95 153" || lw_fail "no swatch of a stay in the legend"
 ppm_has 12 "$ly" 680 $((ly + 17)) "158 197 232" || lw_fail "no swatch of a short visit in the legend"
-ppm_has 12 "$ly" 680 $((ly + 17)) "185 194 203" || lw_fail "no stripes (no data) in the legend"
+ppm_has 12 "$ly" 680 $((ly + 17)) "202 210 218" || lw_fail "no hole (no data) in the legend"
 ppm_has 12 "$ly" 680 $((ly + 17)) "51 65 78" || lw_fail "no legend text"
 
 # --- the buttons under the year picture
@@ -231,7 +235,7 @@ lw_expect_eq "$(sq 10 29 5 5)" "31 95 153" "29 Feb 2028 is a stay"
 lw_expect_eq "$(sq 10 30 0 0)" "255 255 255" "30 Feb is no square"
 lw_expect_eq "$(sq 11 1 5 5)" "31 95 153" "1 Mar 2028 is a stay"
 lw_expect_eq "$(sq 11 15 0 0)" "23 33 43" "today, 15 Mar 2028, is framed"
-lw_expect_eq "$(sq 11 31 0 0)" "225 230 235" "31 Mar 2028 has its square, a future day"
+lw_expect_eq "$(sq 11 31 0 0)" "202 210 218" "31 Mar 2028 has its square, a future day (a hole)"
 rm -f /tmp/pr-calls
 
 # --- the captions of the worst cases stay within the limit in every shipped dictionary (R86i, R86a,

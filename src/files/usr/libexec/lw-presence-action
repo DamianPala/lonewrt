@@ -43,7 +43,9 @@ usage() {
 }
 
 # the stored settings go through the helpers of the bot (AGENTS.md): nt_ls_get, nt_ls_set, nt_presence_on
+. /usr/lib/lw/common.sh
 . /usr/lib/lw/lang.sh
+LW_STATE_TAG=lw-presence-action
 switch_on() { nt_presence_on; }
 reply_error() { printf '{"ok":false,"error":"%s"}\n' "$1"; }
 

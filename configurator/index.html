@@ -235,6 +235,8 @@ ol { padding-left: 1.4rem; }
    "help": "The balance threshold in the currency of the SIM's operator preset, for example `7.50`. It turns on the weekly balance SMS and the low-balance alert, and works only for an operator with a preset: the one of the image, or yours under \"Balance check for another operator\"."},
   {"key": "BOT_LANG", "group": "telegram", "default": "en", "empty": false, "when": ["TG_BOT_TOKEN!=", "TG_CHAT_ID!="],
    "help": "The language the bot starts with: `en` or `pl`. The codes are the dictionary files of this release (`src/files/usr/share/lw/lang/`), and the build stops on a code that has no file. The chat changes it later in the bot's Settings, and a flash that keeps settings keeps that choice."},
+  {"key": "BOT_THEME", "group": "telegram", "default": "light", "empty": false, "options": ["light", "dark"], "when": ["TG_BOT_TOKEN!=", "TG_CHAT_ID!="],
+   "help": "The look of the bot's presence pictures (month, Year, Hours, one day): `light`, or `dark` for a chat in a dark theme. Telegram does not tell the bot which theme the chat uses, so you choose. The chat changes it later in the bot's Settings, and a flash that keeps settings keeps that choice."},
   {"key": "PRESENCE", "group": "telegram", "default": "off", "empty": false, "options": ["off", "on"],
    "help": "`on`: the router records when the devices of the flat are home, so you can see when guests' devices were there. It works with and without the bot. LuCI turns it on and off afterwards, and a flash that keeps settings keeps that switch."},
   {"key": "HC_PING_URL", "group": "telegram", "default": "", "empty": true, "secret": true,

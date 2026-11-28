@@ -278,6 +278,39 @@ act alert arrived on
 lw_expect_eq "$OUT" '{"ok":false,"error":"presence-off"}' "no alert switch while presence is off (R84a)"
 lw_expect_eq "$(uci get lw_state.settings.alert_arrived)" 0 "and nothing stored"
 
+# --- one lock for every writer of lw_state (D328): another writer holds it with a change staged; this
+# write gives up in time, reverts nothing of the other's, and its value never reaches a later commit
+pr_world 1
+LW_STATE_LOCK=$T/lw-state.lock
+LW_STATE_WAIT=1
+export LW_STATE_LOCK LW_STATE_WAIT
+(
+    flock -x 4
+    : >"$T/b-has-lock"
+    /sbin/uci set lw_state.settings.sentinel=1
+    sleep 5
+    /sbin/uci commit lw_state
+) 4>"$LW_STATE_LOCK" &
+holder=$!
+n=0
+while [ ! -e "$T/b-has-lock" ]; do
+    n=$((n + 1))
+    [ "$n" -le 5 ] || lw_fail "the other writer did not get the lock"
+    sleep 1
+done
+act alert arrived on
+lw_expect_eq "$OUT" '{"ok":false,"error":"save"}' "an alert write without the lock: refused"
+lw_expect_eq "$(uci -q changes lw_state)" "lw_state.settings.sentinel='1'" "the other writer's staged change stays"
+LW_PRESENCE_ACTION_WAIT=1 act presence off confirm
+lw_expect_eq "$OUT" '{"ok":false,"error":"off"}' "presence off without the lock: refused"
+lw_expect_eq "$(uci get lw_state.settings.presence)" 1 "presence off without the lock: the switch is not changed"
+lw_expect_eq "$(uci -q changes lw_state)" "lw_state.settings.sentinel='1'" "and the other writer's change still stays"
+wait "$holder"
+lw_expect_eq "$(uci -q changes lw_state)" "" "after the other writer's commit nothing is staged"
+lw_expect_eq "$(uci get lw_state.settings.sentinel)" 1 "the other writer's change is stored"
+lw_expect_eq "$(uci get lw_state.settings.alert_arrived)" 0 "the refused alert never reached the commit"
+unset LW_STATE_LOCK LW_STATE_WAIT
+
 # --- the class setting (R79b) -----------------------------------------------------------------------------
 pr_world 1
 act class A2:AA:AA:00:00:01 guest

@@ -175,10 +175,15 @@ set.b.arr.off	Someone arrived: turn off
 set.b.emp.on	Flat empty again: turn on
 set.b.emp.off	Flat empty again: turn off
 set.b.hd	🏠 Home devices
+set.theme	🎨 Theme: {1}
+theme.light	Light
+theme.dark	Dark
+theme.changed	✅ Theme: {1}
 # presence in the bot (R85 to R86h, R90a)
 pres.off	🏠 Presence is off on this router. Turn it on in LuCI: Status › Presence.
 pres.alerts.on	🏠 Presence alerts on: {1}, {2}.
 pres.alerts.off	🏠 Presence alerts off.
+pres.alerts.fail	⚠️ Could not save the presence alerts, try again.
 pres.head.some	🏠 {1} in {2}, across {3}:
 pres.head.none	🏠 No stays in {1}
 pres.head.nodata	🏠 No data for {1}
@@ -200,7 +205,7 @@ pres.lg.visit	short visit
 pres.lg.empty	empty
 pres.lg.nobody	nobody
 pres.lg.notin	not here
-pres.lg.some	someone here, darker = longer activity
+pres.lg.some	someone here, bolder = longer activity
 pres.lg.nodata	no data
 pres.stays.more.one	+{1} more stay (CSV)
 pres.stays.more.few	+{1} more stays (CSV)

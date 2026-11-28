@@ -72,12 +72,19 @@ cell() { # cell DAY: the colour near the top left corner of the day's cell
 }
 lw_expect_eq "$(cell 2)" "31 95 153" "stay (2 Nov): #1f5f99"
 lw_expect_eq "$(cell 7)" "158 197 232" "short visit (7 Nov): #9ec5e8"
-lw_expect_eq "$(cell 19)" "255 255 255" "empty (19 Nov): white"
-[ "$(cell 1)" != "255 255 255" ] || lw_fail "no data (1 Nov) is drawn as an empty day"
-[ "$(cell 28)" != "255 255 255" ] && [ "$(cell 28)" != "31 95 153" ] || lw_fail "a future day (28 Nov) has the colour of a past one"
+lw_expect_eq "$(cell 19)" "232 236 240" "empty (19 Nov): #e8ecf0"
+# D325: no data and a day to come are holes, the background inside a 1 pixel #cad2da frame
+cell0() { # cell0 DAY: the colour of the day's top left corner pixel
+    _i=$(($1 + 5))
+    ppm_px $((8 + (_i % 7) * 96)) $((59 + (_i / 7) * 76))
+}
+lw_expect_eq "$(cell 1)" "255 255 255" "no data (1 Nov): a hole, the background"
+lw_expect_eq "$(cell0 1)" "202 210 218" "no data (1 Nov): its frame is #cad2da"
+lw_expect_eq "$(cell 28)" "255 255 255" "a future day (28 Nov): a hole too"
+lw_expect_eq "$(cell0 28)" "202 210 218" "a future day (28 Nov): its frame is #cad2da"
 # the text is anti-aliased DejaVu (D313): the title (month and year) has the text colour, white and grey
 # levels between them; the number of a stay is white on the stay blue with grey levels of its own; the
-# legend under the rule has a swatch for each state, the stripes of no data included
+# legend under the rule has a swatch for each state, the hole of no data included
 ppm_has 12 8 200 28 "23 33 43" || lw_fail "no title in the calendar"
 [ "$(ppm_box 12 8 200 28 | wc -l)" -ge 6 ] || lw_fail "the title has no grey levels: $(ppm_box 12 8 200 28 | wc -l) colours"
 # 2 Nov (a stay) is the first cell of the second row: its corner is at (8, 59 + 76), its number 8 and 5
@@ -87,7 +94,7 @@ ppm_has 16 $((59 + 76 + 5)) 48 $((59 + 76 + 30)) "255 255 255" || lw_fail "the n
 ly=$((563 - 4 - 26))
 ppm_has 12 "$ly" 29 $((ly + 17)) "31 95 153" || lw_fail "no swatch of a stay in the legend"
 ppm_has 12 "$ly" 600 $((ly + 17)) "158 197 232" || lw_fail "no swatch of a short visit in the legend"
-ppm_has 12 "$ly" 600 $((ly + 17)) "185 194 203" || lw_fail "no stripes (no data) in the legend"
+ppm_has 12 "$ly" 600 $((ly + 17)) "202 210 218" || lw_fail "no hole (no data) in the legend"
 ppm_has 12 "$ly" 600 $((ly + 17)) "51 65 78" || lw_fail "no legend text"
 
 # --- the previous month by a button: a new photo, the old message stays as it was (R86b)
@@ -142,7 +149,7 @@ lw_expect_eq "$(ppm_dim)" "684 797" "Hours: a title, 30 rows of 24 hours and a l
 # the title (the date range) is drawn, and the legend has the grey of nobody and the five blues of the ramp
 ppm_has 12 8 200 28 "23 33 43" || lw_fail "no title in the Hours picture"
 ly=$((797 - 4 - 26))
-for c in "241 243 245" "207 225 242" "158 202 225" "107 174 214" "33 113 181" "8 48 107" "185 194 203"; do
+for c in "241 243 245" "207 225 242" "158 202 225" "107 174 214" "33 113 181" "8 48 107" "202 210 218"; do
     ppm_has 12 "$ly" 683 $((ly + 17)) "$c" || lw_fail "no swatch of colour $c in the Hours legend"
 done
 no_leftovers
@@ -464,6 +471,21 @@ for variant in time.wdays:cal,year,hours,day time.months:cal,year,hours,day time
         case $(sent_text "$M") in "$pre "*) ;; *) lw_fail "$kind view, letter missing in $key: the caption is not in the chat's language: $(sent_text "$M")" ;; esac
     done
 done
+# D327: the theme survives the fallback. In dark, a language that cannot be drawn gets the English labels in
+# the dark theme: the picture is the one the English dictionary draws in dark, which is not the light one
+uci set lw_state.settings.theme=dark
+uci set lw_state.settings.lang=en
+uci commit lw_state
+ask_kind hours
+cp "$T/qr/pic/last.ppm" "$T/en-hours-dark.ppm"
+! cmp -s "$T/en-hours-dark.ppm" "$T/en-hours.ppm" || lw_fail "the dark English Hours picture is the light one"
+text=$(awk -F'\t' -v l="$lost" '$1 == "pres.lg.some" { n = split($2, w, " "); w[n] = l; o = w[1]; for (i = 2; i <= n; i++) o = o " " w[i]; print o; exit }' \
+    /usr/share/lw/lang/en.txt)
+mkxx pres.lg.some "$text"
+ask_kind hours
+cmp "$T/qr/pic/last.ppm" "$T/en-hours-dark.ppm" || lw_fail "dark Hours, letter missing: the picture is not the English dark one"
+uci set lw_state.settings.theme=light
+uci commit lw_state
 # the letter is in the atlas, the text is on a line of its own: a "\n" of the dictionary is a line break
 # after the lookup, which would split the record of the picture; the language is then one that cannot be
 # drawn, and the English labels are used

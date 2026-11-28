@@ -1,5 +1,6 @@
 # First boot, the stored settings of R84d (D261, D262), generic profile: /etc/config/lw_state gets the
-# presence switch from PRESENCE, the chat's language from BOT_LANG and both presence alerts off, each
+# presence switch from PRESENCE, the chat's language from BOT_LANG, the theme of the pictures from
+# BOT_THEME (D327) and both presence alerts off, each
 # only while it is absent, so a flash that keeps settings keeps the router's values and a first start
 # without the file (-n, a button reset, an update from 0.7.0) takes the profile's. The file is private
 # to root and on the keep list of sysupgrade. tests/firstboot/state-full.sh has the profile with
@@ -7,12 +8,13 @@
 # shellcheck source=tests/firstboot/fb-lib
 . /fw/tests/firstboot/fb-lib
 
-# state_expect PRESENCE LANG ARRIVED EMPTY
+# state_expect PRESENCE LANG ARRIVED EMPTY [THEME]
 state_expect() {
     fb_expect lw_state.settings.presence "$1"
     fb_expect lw_state.settings.lang "$2"
     fb_expect lw_state.settings.alert_arrived "$3"
     fb_expect lw_state.settings.alert_empty "$4"
+    fb_expect lw_state.settings.theme "${5:-light}"
 }
 # kept_file OPTION=VALUE...: the file a flash that keeps settings brings, with these options
 kept_file() {
@@ -36,9 +38,9 @@ fb_uci_defaults
 lw_expect_eq "$(fb_state)" "$first" "state after a second uci-defaults run"
 
 # --- a flash that keeps settings: the router's values stay, whatever the profile says
-kept_file presence=1 lang=pl alert_arrived=1 alert_empty=1
+kept_file presence=1 lang=pl alert_arrived=1 alert_empty=1 theme=dark
 fb_uci_defaults
-state_expect 1 pl 1 1
+state_expect 1 pl 1 1 dark
 lw_expect_eq "$(find /etc/config/lw_state -perm 600)" /etc/config/lw_state "mode of the kept file"
 
 # --- a kept file that lacks some options: the missing ones come from the profile, the others stay

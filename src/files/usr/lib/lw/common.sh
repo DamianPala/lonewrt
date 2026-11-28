@@ -179,3 +179,44 @@ lw_state_dir_ok() {
 lw_write_atomic() {
     cat >"$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"
 }
+
+LW_STATE_LOCK=${LW_STATE_LOCK:-/tmp/lw-state.lock}
+LW_STATE_WAIT=${LW_STATE_WAIT:-10}
+
+# lw_state_set OPTION VALUE [DEFAULT]: stores one setting of /etc/config/lw_state (R84d, D261, D328).
+# Flash is written only when the value changes, an option that is not there counting as DEFAULT. Every
+# runtime writer of the file (the bot, the LuCI action, `lw-presence on|off`) comes through here, and
+# the whole read, set and commit runs under one lock, so no other cooperating writer has anything
+# staged while this one does. uci stages in /tmp/.uci for every process, and `uci -t DIR` does not give
+# a private area (measured on the 25.12.6 rootfs: the shared delta is still read and committed with
+# it). So a delta that is there once the lock is taken has no live owner (a raw `uci set`, a writer
+# killed between set and commit): it is logged (no values) and reverted before anything else, so it is
+# neither committed with this write nor kept; when the revert itself fails nothing is set or committed and
+# the call returns 1 (another log line). A set or commit that fails is reverted whole, which is
+# safe for the same reason. A write that cannot get the lock in time touches nothing. Returns 1 when
+# the value is not stored; the file is made on the first write when the first start did not (mode
+# 0600). The log line carries the tag LW_STATE_TAG, NT_TAG or `lw-state`.
+lw_state_set() {
+    (
+        timeout "$LW_STATE_WAIT" flock -x 4 || exit 1
+        if [ -n "$(uci -q changes lw_state)" ]; then
+            # R84d: a delta that cannot be discarded would be committed with this value, so nothing is set
+            if uci -q revert lw_state; then
+                lw_log "${LW_STATE_TAG:-${NT_TAG:-lw-state}}" "an uncommitted change of lw_state with no writer was discarded"
+            else
+                lw_log "${LW_STATE_TAG:-${NT_TAG:-lw-state}}" "an uncommitted change of lw_state with no writer could not be discarded, nothing was written"
+                exit 1
+            fi
+        fi
+        _lw_cur=$(uci -q get "lw_state.settings.$1") || _lw_cur=
+        [ "${_lw_cur:-${3-}}" != "$2" ] || exit 0
+        if [ ! -f /etc/config/lw_state ]; then
+            (umask 077 && : >/etc/config/lw_state) || exit 1
+        fi
+        uci -q set lw_state.settings=settings &&
+            uci -q set "lw_state.settings.$1=$2" &&
+            uci -q commit lw_state && exit 0
+        uci -q revert lw_state || :
+        exit 1
+    ) 4>"$LW_STATE_LOCK"
+}

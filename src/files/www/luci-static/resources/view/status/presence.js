@@ -4,21 +4,21 @@
 'require fs';
 'require ui';
 
-/* Status > Presence (SPEC R87 to R87i, R84c, D228, D255). English only (R91d). Everything it reads or
+/* Status > Presence (SPEC R87 to R87i, R84c, D228, D255, D324 to D326). English only (R91d). Everything it reads or
    changes goes through /usr/libexec/lw-presence-action, called with fs.exec_direct. */
 
 var ACTION = '/usr/libexec/lw-presence-action';
 var RETRY_MS = 10000;
 var RETRY_MAX = 6;
+var SAVED_MS = 2500;
 var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-var HATCH = 'repeating-linear-gradient(45deg, #b9c2cb 0 2px, #eef1f4 2px 5px)';
-var BLUES = ['#9ecae1', '#6baed6', '#2171b5', '#08306b'];
-var LEVEL = { n: [HATCH, 'no data'], e: ['#f1f3f5', 'empty'], q: ['#cfe1f2', 'quiet'], '-': ['#ffffff', ''] };
-var DAY = { stay: '#1f5f99', visit: '#9ec5e8', empty: '#ffffff', nodata: HATCH, future: '#f4f6f8' };
+/* colours live in CSS (lwp-c-*), never inline, so LuCI's dark mode can swap them (R87, D324) */
+var LEVEL = { n: 'no data', e: 'empty', q: 'quiet', '-': '' };
+var DAY = { stay: 1, visit: 1, empty: 1, nodata: 1, future: 1 };
 
 var CSS = [
-	/* text outside the white boxes takes the theme's colour, so it stays readable in LuCI's dark mode */
+	/* light values first; LuCI's dark mode ([data-darkmode="true"]) swaps them further down (R87, D324) */
 	'.lwp { font-size: 14px }',
 	'.lwp * { box-sizing: border-box }',
 	'.lwp p { margin: 0 }',
@@ -60,7 +60,7 @@ var CSS = [
 	'.lwp .lwp-hlab span { height: 11px; line-height: 11px; width: 22px; text-align: right }',
 	'.lwp .lwp-col { display: flex; flex-direction: column; gap: 1px; align-items: center }',
 	'.lwp .lwp-dlab { height: 14px; font-size: 10px; color: #4a5866 }',
-	'.lwp .lwp-cell { width: 30px; height: 11px; border-radius: 1px }',
+	'.lwp .lwp-cell { width: 30px; height: 11px; border-radius: 1px; border: 1px solid transparent }',
 	'.lwp .lwp-opt { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px }',
 	'.lwp .lwp-dev { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 8px 10px; border-bottom: 1px solid #eef1f4 }',
 	'.lwp .lwp-dev.lwp-dh { color: #4a5866; font-size: 12px; font-weight: 600; border-bottom-color: #dde3e9 }',
@@ -69,6 +69,42 @@ var CSS = [
 	'.lwp select { width: 100%; min-height: 36px }',
 	'.lwp button.lwp-btn { min-height: 44px; padding: 0 16px; border: 1px solid #2171b5; border-radius: 6px; background: #fff; color: #1a5a92; font-weight: 600; cursor: pointer }',
 	'.lwp .lwp-btns { display: flex; flex-wrap: wrap; gap: 10px }',
+	'.lwp .lwp-c-stay { background: #1f5f99 }',
+	'.lwp .lwp-c-visit { background: #9ec5e8 }',
+	'.lwp .lwp-c-empty { background: #e8ecf0; border-color: #e8ecf0 }',
+	'.lwp .lwp-c-l- { background: #ffffff }',
+	/* R87c, D325: no data and a day to come are holes (an outline, no fill), an empty day is filled */
+	'.lwp .lwp-c-nodata, .lwp .lwp-c-future, .lwp .lwp-c-ln { background: transparent; border-color: #cad2da }',
+	'.lwp .lwp-c-le { background: #f1f3f5; border-color: #f1f3f5 }',
+	'.lwp .lwp-c-lq { background: #cfe1f2 }',
+	'.lwp .lwp-c-l1 { background: #9ecae1 }',
+	'.lwp .lwp-c-l2 { background: #6baed6 }',
+	'.lwp .lwp-c-l3 { background: #2171b5 }',
+	'.lwp .lwp-c-l4 { background: #08306b }',
+	'[data-darkmode="true"] .lwp h3, [data-darkmode="true"] .lwp .lwp-card, [data-darkmode="true"] .lwp .lwp-sec, [data-darkmode="true"] .lwp td { color: var(--text-color-highest) }',
+	'[data-darkmode="true"] .lwp .lwp-card, [data-darkmode="true"] .lwp .lwp-sec { background: var(--background-color-medium); border-color: var(--border-color-medium) }',
+	'[data-darkmode="true"] .lwp table, [data-darkmode="true"] .lwp th, [data-darkmode="true"] .lwp td, [data-darkmode="true"] .lwp .lwp-hlab { background: var(--background-color-medium) }',
+	'[data-darkmode="true"] .lwp th, [data-darkmode="true"] .lwp .lwp-dev.lwp-dh, [data-darkmode="true"] .lwp .lwp-stays tr { border-color: var(--border-color-medium) }',
+	'[data-darkmode="true"] .lwp td, [data-darkmode="true"] .lwp .lwp-dev { border-color: var(--border-color-low) }',
+	'[data-darkmode="true"] .lwp .lwp-note, [data-darkmode="true"] .lwp .lwp-k, [data-darkmode="true"] .lwp .lwp-s, [data-darkmode="true"] .lwp .lwp-legend, [data-darkmode="true"] .lwp .lwp-msum, [data-darkmode="true"] .lwp .lwp-wd, [data-darkmode="true"] .lwp .lwp-dlab, [data-darkmode="true"] .lwp .lwp-hlab, [data-darkmode="true"] .lwp .lwp-mac, [data-darkmode="true"] .lwp th, [data-darkmode="true"] .lwp .lwp-dev.lwp-dh, [data-darkmode="true"] .lwp .lwp-stays td::before { color: var(--text-color-high) }',
+	'[data-darkmode="true"] .lwp .lwp-v.lwp-on { color: #6cb4ee }',
+	'[data-darkmode="true"] .lwp .lwp-error { color: #ffb4ab; background: #5c1f1a }',
+	'[data-darkmode="true"] .lwp .lwp-sw, [data-darkmode="true"] .lwp .lwp-day { border-color: #4a4a4a }',
+	'[data-darkmode="true"] .lwp .lwp-day.lwp-today { border-color: #ffffff }',
+	'[data-darkmode="true"] .lwp button.lwp-btn { background: transparent; border-color: #4a90d0; color: #8cc4f0 }',
+	'[data-darkmode="true"] .lwp .lwp-c-stay { background: #4a90d0 }',
+	'[data-darkmode="true"] .lwp .lwp-c-visit { background: #2c5578 }',
+	'[data-darkmode="true"] .lwp .lwp-c-empty, [data-darkmode="true"] .lwp .lwp-c-l-, [data-darkmode="true"] .lwp .lwp-c-le { background: #3a3a3a; border-color: #3a3a3a }',
+	'[data-darkmode="true"] .lwp .lwp-c-nodata, [data-darkmode="true"] .lwp .lwp-c-future, [data-darkmode="true"] .lwp .lwp-c-ln { background: transparent; border-color: #3e3e3e }',
+	'[data-darkmode="true"] .lwp .lwp-c-lq { background: #2a3f52 }',
+	'[data-darkmode="true"] .lwp .lwp-c-l1 { background: #2c5d8a }',
+	'[data-darkmode="true"] .lwp .lwp-c-l2 { background: #3b7cc0 }',
+	'[data-darkmode="true"] .lwp .lwp-c-l3 { background: #6aa8e0 }',
+	'[data-darkmode="true"] .lwp .lwp-c-l4 { background: #b0d6f5 }',
+	'.lwp .lwp-saved { color: #1e7b34; font-size: 13px; font-weight: 600; margin-left: 4px }',
+	'.lwp .lwp-selw { display: flex; flex-direction: column; gap: 2px }',
+	'.lwp .lwp-selw .lwp-saved { margin: 0 }',
+	'[data-darkmode="true"] .lwp .lwp-saved { color: #6fd08c }',
 	'@media (max-width: 600px) {',
 	'.lwp .lwp-stays thead { display: none }',
 	'.lwp .lwp-stays tr { display: block; padding: 6px 0; border-bottom: 1px solid #dde3e9 }',
@@ -128,8 +164,8 @@ function seenText(d) {
 	return dmHm(d.first) + ' – ' + dmHm(d.last);
 }
 
-function swatch(bg, extra) {
-	return E('span', { 'class': 'lwp-sw' + (extra ? ' ' + extra : ''), 'style': 'background: ' + bg });
+function swatch(c, extra) {
+	return E('span', { 'class': 'lwp-sw lwp-c-' + c + (extra ? ' ' + extra : '') });
 }
 
 function legendItem(bg, text, extra) {
@@ -212,10 +248,9 @@ function monthNode(m, today) {
 		key = m.month + '-' + pad(i);
 		state = m.days[i - 1] || 'nodata';
 		cells.push(E('div', {
-			'class': 'lwp-day' + (key === today ? ' lwp-today' : ''),
+			'class': 'lwp-day lwp-c-' + (DAY[state] ? state : 'nodata') + (key === today ? ' lwp-today' : ''),
 			'title': i + ' ' + MON[mi],
-			'data-state': state,
-			'style': 'background: ' + (DAY[state] || DAY.nodata)
+			'data-state': state
 		}));
 	}
 	var sum = !m.data ? 'No data' : m.nights > 0 ? plural(m.nights, 'night') : m.stays > 0 ? '0 nights' : 'No stays';
@@ -234,10 +269,10 @@ function monthsSection(d) {
 		E('div', { 'class': 'lwp-head' }, [
 			E('h3', {}, 'Last 12 months'),
 			E('div', { 'class': 'lwp-legend' }, [
-				legendItem(DAY.stay, 'someone there'),
-				legendItem(DAY.visit, 'short visit'),
-				legendItem(DAY.empty, 'empty'),
-				legendItem(DAY.nodata, 'no data')
+				legendItem('stay', 'someone there'),
+				legendItem('visit', 'short visit'),
+				legendItem('empty', 'empty'),
+				legendItem('nodata', 'no data')
 			])
 		]),
 		E('div', { 'class': 'lwp-months' }, d.months.map(function(m) { return monthNode(m, d.today); }))
@@ -246,12 +281,12 @@ function monthsSection(d) {
 
 /* the hour grid of the last 30 days (R87d) */
 function levelCell(date, h, c) {
-	var look = LEVEL[c] || [BLUES[num(c) - 1] || LEVEL.n[0], 'active'];
+	var known = LEVEL.hasOwnProperty(c) || (num(c) >= 1 && num(c) <= 4);
+	var text = LEVEL.hasOwnProperty(c) ? LEVEL[c] : known ? 'active' : LEVEL.n;
 	return E('div', {
-		'class': 'lwp-cell',
-		'title': dm(date) + ' ' + pad(h) + ':00' + (look[1] ? ', ' + look[1] : ''),
-		'data-level': c,
-		'style': 'background: ' + look[0]
+		'class': 'lwp-cell lwp-c-l' + (known ? c : 'n'),
+		'title': dm(date) + ' ' + pad(h) + ':00' + (text ? ', ' + text : ''),
+		'data-level': c
 	});
 }
 
@@ -269,11 +304,11 @@ function hoursSection(d) {
 		E('div', { 'class': 'lwp-head' }, [
 			E('h3', {}, [h.days.length ? dm(h.first) + ' – ' + dm(h.last) + ', hour by hour' : 'Hour by hour']),
 			E('div', { 'class': 'lwp-legend' }, [
-				legendItem(LEVEL.e[0], 'empty', 'lwp-hr'),
+				legendItem('le', 'empty', 'lwp-hr'),
 				E('span', {}, [E('span', {}, 'someone here: quiet')].concat(
-					[LEVEL.q[0]].concat(BLUES).map(function(c) { return swatch(c, 'lwp-hr'); }),
-					[E('span', {}, 'busy (darker = longer activity, the TV counts too)')])),
-				legendItem(HATCH, 'no data', 'lwp-hr')
+					['lq', 'l1', 'l2', 'l3', 'l4'].map(function(c) { return swatch(c, 'lwp-hr'); }),
+					[E('span', {}, 'busy (stronger colour = longer activity, the TV counts too)')])),
+				legendItem('ln', 'no data', 'lwp-hr')
 			])
 		]),
 		E('div', { 'class': 'lwp-scroll', 'data-lw': 'hours' }, E('div', { 'class': 'lwp-grid' }, [E('div', { 'class': 'lwp-hlab' }, labels)].concat(cols)))
@@ -286,9 +321,13 @@ function hoursSection(d) {
 
 /* the Telegram alerts (R87e) */
 function alertsSection(ctx, d) {
+	var al = d.alerts || {};
 	function opt(key, text) {
+		/* a save that is on its way shows the value that was asked for, and its control stays off until
+		   the router has answered (D326) */
+		var pend = ctx.pending['alert:' + key], on = pend ? pend.want : !!al[key];
 		return E('label', { 'class': 'lwp-opt' }, [
-			E('input', { 'type': 'checkbox', 'data-lw': 'alert-' + key, 'checked': d.alerts[key] ? '' : null, 'change': function(ev) { onAlert(ctx, key, ev.target); } }),
+			E('input', { 'type': 'checkbox', 'data-lw': 'alert-' + key, 'checked': on ? '' : null, 'disabled': pend ? '' : null, 'change': function(ev) { onAlert(ctx, key, ev.target); } }),
 			text
 		]);
 	}
@@ -296,18 +335,18 @@ function alertsSection(ctx, d) {
 		E('h3', {}, 'Telegram messages'),
 		opt('arrived', 'Someone arrived'),
 		opt('empty', 'Flat empty again'),
-		E('p', { 'class': 'lwp-note' }, d.alerts.telegram ? 'Off by default. In the bot: ⚙️ Settings.' : 'Telegram is not set up in this image.')
+		E('p', { 'class': 'lwp-note' }, al.telegram ? 'Off by default. Saved as soon as you tick a box; the bot has the same switches in ⚙️ Settings.' : 'Telegram is not set up in this image.')
 	]);
 }
 
 /* the devices (R87f) */
 function deviceRow(ctx, dev) {
-	var opts = [
+	var pend = ctx.pending['dev:' + dev.mac], shown = pend ? pend.want : dev.setting, opts = [
 		['auto', 'Auto (' + dev.class + ')'],
 		['home', 'Home'],
 		['guest', 'Guest']
 	].map(function(o) {
-		return E('option', { 'value': o[0], 'selected': dev.setting === o[0] ? '' : null }, [o[1]]);
+		return E('option', { 'value': o[0], 'selected': shown === o[0] ? '' : null }, [o[1]]);
 	});
 	return E('div', { 'class': 'lwp-dev', 'data-mac': dev.mac }, [
 		E('div', {}, [
@@ -315,7 +354,7 @@ function deviceRow(ctx, dev) {
 			E('div', { 'class': 'lwp-mac' }, [dev.mac + ' · ' + (dev.link === 'cable' ? 'cable' : 'Wi-Fi')])
 		]),
 		E('div', {}, [seenText(dev)]),
-		E('select', { 'data-lw': 'class', 'aria-label': 'Class of ' + dev.name, 'change': function(ev) { onClass(ctx, dev, ev.target); } }, opts)
+		E('div', { 'class': 'lwp-selw' }, [E('select', { 'data-lw': 'class', 'aria-label': 'Class of ' + dev.name, 'disabled': pend ? '' : null, 'change': function(ev) { onClass(ctx, dev, ev.target); } }, opts)])
 	]);
 }
 
@@ -431,38 +470,141 @@ function askOff(ctx, box) {
 	}
 }
 
+/* R87i, D326: a change applies at once, so the page says it took. A sign belongs to an alert key or a
+   device MAC with a deadline (ctx.saved), not to an element: a repaint (the figures made again after a
+   class change, a summary that came late) replaces the elements, and showSaved() puts every sign that is
+   still due on the element of the current page, for the time that is left. One timer, for the nearest
+   deadline, takes the expired signs away. */
+function alertBox(ctx, key) {
+	return ctx.body.querySelector('[data-lw="alert-' + key + '"]');
+}
+
+function deviceSelect(ctx, mac) {
+	var rows = ctx.body.querySelectorAll('.lwp-dev[data-mac]');
+	for (var i = 0; i < rows.length; i++)
+		if (rows[i].getAttribute('data-mac') === mac)
+			return rows[i].querySelector('[data-lw=class]');
+	return null;
+}
+
+function savedHost(ctx, key) {
+	var el = key.indexOf('alert:') === 0 ? alertBox(ctx, key.slice(6)) : deviceSelect(ctx, key.slice(4));
+	return el ? el.parentNode : null;
+}
+
+function showSaved(ctx) {
+	var now = Date.now(), next = 0, live = [];
+	window.clearTimeout(ctx.savedTimer);
+	Object.keys(ctx.saved).forEach(function(key) {
+		var left = ctx.saved[key] - now;
+		if (left <= 0) {
+			delete ctx.saved[key];
+			return;
+		}
+		var host = savedHost(ctx, key);
+		next = next ? Math.min(next, left) : left;
+		if (!host)
+			return;
+		live.push(host);
+		if (!host.querySelector('.lwp-saved'))
+			host.appendChild(E('span', { 'class': 'lwp-saved', 'role': 'status' }, '✓ Saved'));
+	});
+	[].forEach.call(ctx.body.querySelectorAll('.lwp-saved'), function(tag) {
+		if (live.indexOf(tag.parentNode) < 0)
+			tag.remove();
+	});
+	if (next)
+		ctx.savedTimer = window.setTimeout(function() { showSaved(ctx); }, next);
+}
+
+function markSaved(ctx, key) {
+	ctx.saved[key] = Date.now() + SAVED_MS;
+	showSaved(ctx);
+}
+
+/* a save that is on its way (ctx.pending, by the same keys): the control of that key is drawn off by every
+   repaint until the router has answered, so a second save cannot overtake the first. A new save takes
+   the sign of the one before it away at once (the other keys keep theirs), so a refusal never shows an
+   old "Saved". `before` is what the control returns to when the router refuses. */
+function beginSave(ctx, key, want, before) {
+	ctx.pending[key] = { want: want, before: before };
+	delete ctx.saved[key];
+	showSaved(ctx);
+}
+
+function endSave(ctx, key) {
+	delete ctx.pending[key];
+}
+
+/* the page's data may have been replaced while the call was out (a summary that came late, or the error
+   shape of loadSummary(), which has no alerts and no devices) */
+function setAlert(ctx, key, value) {
+	if (ctx.data && ctx.data.alerts)
+		ctx.data.alerts[key] = value;
+}
+
+function setClass(ctx, mac, value) {
+	((ctx.data && ctx.data.devices) || []).forEach(function(dev) {
+		if (dev.mac === mac)
+			dev.setting = value;
+	});
+}
+
+/* the box that was ticked may be gone from the page by the time the router answers: the answer is applied
+   to the box of the current page, and the page's data hold the value that was asked for meanwhile */
 function onAlert(ctx, key, box) {
+	var id = 'alert:' + key, want = box.checked, was = !want;
+	function settle(value) {
+		endSave(ctx, id);
+		setAlert(ctx, key, value);
+		[box, alertBox(ctx, key)].forEach(function(b) {
+			if (b) {
+				b.checked = value;
+				b.disabled = false;
+			}
+		});
+	}
 	box.disabled = true;
-	call(['alert', key, box.checked ? 'on' : 'off']).then(function(r) {
+	beginSave(ctx, id, want, was);
+	setAlert(ctx, key, want);
+	call(['alert', key, want ? 'on' : 'off']).then(function(r) {
 		if (!r || !r.ok)
 			throw new Error('alert');
-		ctx.data.alerts[key] = box.checked;
-		box.disabled = false;
+		settle(want);
+		markSaved(ctx, id);
 	}).catch(function() {
 		notify('The setting could not be saved.');
-		box.checked = !box.checked;
-		box.disabled = false;
+		settle(was);
 	});
 }
 
 /* a class change counts in every past hour, day and stay (R79c), so the figures are made again: the
    page keeps what it shows and replaces it when the router has them */
 function onClass(ctx, dev, sel) {
-	var before = dev.setting;
+	var id = 'dev:' + dev.mac, before = dev.setting, want = sel.value;
 	sel.disabled = true;
-	call(['class', dev.mac, sel.value]).then(function(r) {
+	beginSave(ctx, id, want, before);
+	call(['class', dev.mac, want]).then(function(r) {
 		if (!r || !r.ok)
 			throw new Error('class');
-		dev.setting = sel.value;
+		endSave(ctx, id);
+		dev.setting = want;
+		setClass(ctx, dev.mac, want);
 		sel.disabled = false;
 		ctx.updating = true;
 		ctx.tries = 0;
+		markSaved(ctx, id);
 		paint(ctx);
 		return refresh(ctx);
 	}).catch(function() {
 		notify('The setting could not be saved.');
-		sel.value = before;
-		sel.disabled = false;
+		endSave(ctx, id);
+		[sel, deviceSelect(ctx, dev.mac)].forEach(function(x) {
+			if (x) {
+				x.value = before;
+				x.disabled = false;
+			}
+		});
 	});
 }
 
@@ -527,6 +669,7 @@ function paint(ctx) {
 		}
 	}
 	dom.content(ctx.body, parts);
+	showSaved(ctx);
 }
 
 return view.extend({
@@ -535,7 +678,7 @@ return view.extend({
 	},
 
 	render: function(data) {
-		var ctx = { data: data, tries: 0, timer: null, preparing: false, updating: false };
+		var ctx = { data: data, tries: 0, timer: null, preparing: false, updating: false, saved: {}, savedTimer: null, pending: {} };
 		ctx.body = E('div', { 'data-lw': 'body' });
 		ctx.root = E('div', { 'class': 'lwp' }, [E('style', {}, CSS), E('h2', {}, 'Presence'), ctx.body]);
 		if (data.presence === 'on' && data.ready === false) {

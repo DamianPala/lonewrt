@@ -210,7 +210,7 @@ grep -q 'Nothing loaded' <(js 'document.getElementById("load-report").textConten
 # A field with `when` appears with its condition and stays while it holds a value of its own; the
 # two root keys hide each other
 ab click '#reset-btn' >/dev/null
-for key in WG_PRIVATE_KEY WG_KEEPALIVE WWAN_AUTH WWAN_PASSWORD LOW_BALANCE BOT_LANG SMS_REBOOT_MAX_AGE_MIN ROUTER_NAME; do
+for key in WG_PRIVATE_KEY WG_KEEPALIVE WWAN_AUTH WWAN_PASSWORD LOW_BALANCE BOT_LANG BOT_THEME SMS_REBOOT_MAX_AGE_MIN ROUTER_NAME; do
     expect "$key hidden on the defaults" "$(visible "[data-key=$key]")" 0
 done
 ab select '#f-WG_ENABLED' 1 >/dev/null
@@ -232,9 +232,13 @@ expect "BOT_LANG with the token only" "$(visible '[data-key=BOT_LANG]')" 1
 expect "PRESENCE without the bot" "$(visible '[data-key=PRESENCE]')" 1
 expect "BOT_LANG default" "$(js 'document.getElementById("f-BOT_LANG").value')" en
 expect "PRESENCE default" "$(js 'document.getElementById("f-PRESENCE").value')" off
+expect "BOT_THEME with the token only" "$(visible '[data-key=BOT_THEME]')" 1
+expect "BOT_THEME default" "$(js 'document.getElementById("f-BOT_THEME").value')" light
 ab fill '#f-BOT_LANG' pl >/dev/null
+ab select '#f-BOT_THEME' dark >/dev/null
 ab select '#f-PRESENCE' on >/dev/null
 grep -qx "BOT_LANG='pl'" <<<"$(out_text)" || fail "R56j: no BOT_LANG line for pl"
+grep -qx "BOT_THEME='dark'" <<<"$(out_text)" || fail "D327: no BOT_THEME line for dark"
 grep -qx "PRESENCE='on'" <<<"$(out_text)" || fail "R56j: no PRESENCE line for on"
 ab fill '#f-SMS_ADMINS' +48500000001 >/dev/null
 expect "SMS keys after SMS_ADMINS" "$(visible '[data-key^=SMS_],[data-key=ROUTER_NAME]')" 4
