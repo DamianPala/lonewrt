@@ -3,7 +3,7 @@
 # Usage: tests/vm/run-all.sh [--overlay DIR] [-j N] [SCENARIO ...]
 #   --overlay DIR  rendered overlay to test (default: build-image.sh decides, see there)
 #   -j N           run N scenarios at once (each guest has 256 MB and one vCPU)
-#   SCENARIO       e.g. 10-firstboot or firstboot; default: all
+#   SCENARIO       e.g. 98-quality or quality; default: all
 # Prints PASS/FAIL per scenario with its duration; full output in $VMWORK/logs/<scenario>.log.
 set -euo pipefail
 export LC_ALL=C

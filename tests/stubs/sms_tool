@@ -1,9 +1,11 @@
 #!/bin/sh
 # Test stand-in for sms_tool: a small modem model in $LW_TEST/modem plus per-command overrides in
 # $LW_TEST/at/<command with non-alphanumerics as _>. Override content HANG = never answers,
-# SILENT = answers nothing, anything else is printed as the response. $LW_TEST/at/ALL applies to
-# every command. modem/drop-band-readback silences the first band read after the next set.
-# modem/band-set-reply can return ERROR or hang after accepting a change.
+# SILENT = empty success, OK/ERROR set exit status, and other lines are printed.
+# $LW_TEST/at/ALL applies to every command. modem/drop-band-readback silences the first band
+# read after the next set.
+# TIMEOUT in an override returns the tool's status 2 before applying a command.
+# modem/band-set-reply can return ERROR or TIMEOUT, or hang, after accepting a change.
 # at/child-<command> leaves a child behind and stores its PID in that file.
 # Responses use CRLF and blank lines like the real tool on the MF289F.
 T=${LW_TEST:-/lwtest}
@@ -27,9 +29,17 @@ override() {
     case $(head -n1 "$1") in
         HANG) sleep 3600; exit 0 ;;
         SILENT) exit 0 ;;
+        TIMEOUT) exit 2 ;;
     esac
-    while IFS= read -r l; do reply "$l"; done <"$1"
-    exit 0
+    rc=0
+    while IFS= read -r l; do
+        case $l in
+            OK*) break ;;
+            ERROR* | '+CME ERROR'* | 'COMMAND NOT SUPPORT'*) rc=1; break ;;
+            *) reply "$l" ;;
+        esac
+    done <"$1"
+    exit "$rc"
 }
 get() { cat "$M/$1" 2>/dev/null || echo "$2"; }
 
@@ -39,11 +49,13 @@ case $1 in
         override "$T/at/ALL"
         key=$(printf %s "$cmd" | tr -c 'A-Za-z0-9' _)
         if [ -f "$T/at/child-$key" ]; then
+            # shellcheck disable=SC2217  # Keep the surviving child detached from the AT pipe.
             sleep 120 </dev/null >/dev/null 2>&1 &
             echo "$!" >"$T/at/child-$key"
         fi
         override "$T/at/$key"
         case $cmd in
+            AT) : ;;
             'AT+ZSNT?') reply "+ZSNT: $(get zsnt 0,0,0)" ;;
             AT+ZSNT=*) echo "${cmd#AT+ZSNT=}" >"$M/zsnt" ;;
             'AT+ZNLOCKBAND?')
@@ -58,7 +70,8 @@ case $1 in
                     mv "$M/drop-band-readback" "$M/drop-band-read"
                 fi
                 case $(get band-set-reply '') in
-                    ERROR) reply ERROR ;;
+                    ERROR) exit 1 ;;
+                    TIMEOUT) exit 2 ;;
                     HANG) sleep 3600 ;;
                 esac ;;
             'AT+CPIN?') reply "+CPIN: $(get cpin READY)" ;;
@@ -69,7 +82,7 @@ case $1 in
                 s=$(get cpms '"ME","ME","SR"')
                 reply "+CPMS: $(echo "$s" | awk -F, -v n="$n" '{print $1","n",100,"$2","n",100,"$3",0,100"}')" ;;
             AT+CPMS=*) echo "${cmd#AT+CPMS=}" >"$M/cpms" ;;
-            *) : ;;
+            *) exit 1 ;;
         esac
         ;;
     recv)

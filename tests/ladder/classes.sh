@@ -82,8 +82,12 @@ lw_at_override 'AT+CPIN?' '+CPIN: SIM PIN'
 lw_expect_eq "$(class_after 1)" sim "SIM PIN beats a DNS answer"
 
 fresh
+lw_at_override 'AT+CPIN?' 'SIM not inserted'
+lw_expect_eq "$(class_after 1)" sim "SIM not inserted in a response payload"
+
+fresh
 lw_at_override 'AT+CPIN?' '+CME ERROR: SIM not inserted'
-lw_expect_eq "$(class_after 1)" sim "SIM not inserted"
+lw_expect_eq "$(class_after 1)" account "sms_tool suppresses the terminal CME error"
 
 fresh
 lw_at_override 'AT+CPIN?' SILENT

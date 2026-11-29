@@ -2,6 +2,15 @@
 for command do :; done
 printf '%s\n' "$command" >>"$LW_TEST/at-calls"
 read -r now _ <"$LW_UPTIME_FILE"
+now=${now%%.*}
+if [ -f "$LW_TEST/apply-at" ] && [ -f "$LW_TEST/pending" ] &&
+    [ "$now" -ge "$(cat "$LW_TEST/apply-at")" ]; then
+    mv "$LW_TEST/pending" "$LW_TEST/mask"
+fi
+if [ -f "$LW_TEST/at-hook" ]; then
+    # shellcheck source=/dev/null
+    . "$LW_TEST/at-hook"
+fi
 case $command in
     AT+ZCELLINFO\?)
         file=$LW_TEST/cell.${now%%.*}
@@ -16,8 +25,43 @@ case $command in
         printf '+CEREG: 0,%s\n' "$reg"
         ;;
     AT+ZNLOCKBAND\?)
+        printf '%s %s\n' "$now" "$command" >>"$LW_TEST/mask-reads"
+        if [ -f "$LW_TEST/hang" ]; then exec /bin/sleep 60; fi
+        [ ! -f "$LW_TEST/unknown" ] || exit 0
         mask=80004
         if [ -f "$LW_TEST/mask" ]; then read -r mask <"$LW_TEST/mask"; fi
         printf '+ZNLOCKBAND: %s,0\n' "$mask"
+        ;;
+    AT+ZNLOCKBAND=1,0,*,0)
+        want=${command#*,0,}
+        want=${want%,0}
+        printf '%s %s\n' "$now" "$command" >>"$LW_TEST/sets"
+        kind=candidate
+        [ "$want" != 80004 ] || kind=baseline
+        answer=$(cat "$LW_TEST/$kind-answer" 2>/dev/null) || answer=ok
+        case $answer in
+            ok) echo "$want" >"$LW_TEST/mask" ;;
+            old-ok) : ;;
+            error) exit 1 ;;
+            late)
+                echo "$want" >"$LW_TEST/mask"
+                if [ -f "$LW_TEST/reply-after" ]; then
+                    then_at=$((now + $(cat "$LW_TEST/reply-after")))
+                    printf '%s.00 0.00\n' "$then_at" >"$LW_UPTIME_FILE"
+                else
+                    /bin/sleep 2
+                fi
+                ;;
+            lost | lost-2)
+                if [ -f "$LW_TEST/mask-after-baseline" ]; then
+                    cp "$LW_TEST/mask-after-baseline" "$LW_TEST/mask"
+                elif [ -f "$LW_TEST/apply-at" ]; then
+                    echo "$want" >"$LW_TEST/pending"
+                fi
+                # D354: the fake clock can apply a set after either timeout has returned.
+                [ "$answer" != lost-2 ] || exit 2
+                exit 124
+                ;;
+        esac
         ;;
 esac

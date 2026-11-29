@@ -13,6 +13,8 @@ Files (all in --dir):
               {"hang": true}            no answer at all (sms_tool runs into its timeout)
               {"cpin": "SIM PIN"}       AT+CPIN? answer; "ERROR" gives +CME ERROR: 10
               {"delay": 2}              seconds before every answer
+              {"band_set_delay": 15}    seconds after applying a band set before answering
+              {"band_set_reply": "HANG"}  apply the band set but never answer
               {"overrides": {"AT+ZSNT?": "HANG" | "OK" | "ERROR" | ["line", ...]}}
   at.log      one line per command received: monotonic seconds, command, how it was answered
 """
@@ -80,6 +82,11 @@ class Modem:
         else:
             lines, ok = self._handle_compound(cmd, ctl)
         delay = ctl.get("delay", 0)
+        if cmd.upper().startswith("AT+ZNLOCKBAND="):
+            if ctl.get("band_set_reply") == "HANG":
+                self._log(cmd, "HANG after set")
+                return None
+            delay = ctl.get("band_set_delay", delay)
         if isinstance(delay, (int, float)) and delay > 0:
             time.sleep(delay)
         self._log(cmd, "OK" if ok is True else ok)

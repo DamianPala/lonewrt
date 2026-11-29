@@ -1,0 +1,9 @@
+#!/bin/sh
+[ "$1" != -t ] || shift 2
+case "$1 $2 $3" in
+    'call service delete')
+        [ "$4" = '{"name":"lw-quality","instance":"worker"}' ] || exit 4
+        printf 'service delete lw-quality worker\n' >>"$LW_TEST/procd-delete"
+        ;;
+    *) exec /fw/tests/stubs/ubus "$@" ;;
+esac

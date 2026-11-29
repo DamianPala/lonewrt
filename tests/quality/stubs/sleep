@@ -15,4 +15,8 @@ fi
 now=$((${stamp%%.*} + $1))
 printf '%s.%s 0.00\n' "$now" "${stamp#*.}" >"$LW_UPTIME_FILE"
 if [ -f "$LW_TEST/tick-hook" ]; then . "$LW_TEST/tick-hook"; fi
+if [ "$now" -ge "${LW_TEST_UNTIL:-2147483647}" ]; then
+    if [ "${LW_TEST_STOP:-0}" = 1 ]; then kill -TERM "$PPID"; fi
+    exit 1
+fi
 exit 0

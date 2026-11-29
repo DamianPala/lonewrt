@@ -8,18 +8,23 @@
 . /usr/lib/lw/probe.sh
 # shellcheck source=src/files/usr/lib/lw/quality.sh
 . /usr/lib/lw/quality.sh
+# shellcheck source=src/files/usr/lib/lw/quality-auto.sh
+. /usr/lib/lw/quality-auto.sh
 
 case ${1:-} in
     settings)
-        quality_settings && printf '%s|%s|%s\n' "$Q_MODE" "$Q_BASE" "$Q_SKIP"
+        if quality_settings; then
+            printf '%s|%s|%s\n' "$Q_MODE" "$Q_BASE" "$Q_SKIP"
+        elif quality_record_read; then
+            printf 'off||\n'
+        else
+            exit 1
+        fi
         ;;
     run)
         [ "$#" = 4 ] || exit 2
-        case $2 in observe | auto) ;; *) exit 2 ;; esac
+        case $2 in off | observe | auto) ;; *) exit 2 ;; esac
         Q_MODE=$2 Q_BASE=$3 Q_SKIP=$4
-        if [ "$Q_MODE" = auto ]; then
-            lw_log lw-quality "auto selected, this build only observes"
-        fi
         quality_run
         ;;
     *) exit 2 ;;

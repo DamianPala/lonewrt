@@ -1,9 +1,11 @@
 . /fw/tests/lib.sh
 lw_setup
+if [ "${QUALITY_REAL:-0}" = 0 ]; then
 cat >>/usr/lib/lw/bands.sh <<'BANDS'
 lw_bands_set() { echo lw_bands_set >>"$LW_TEST/events"; return 1; }
 lw_bands_write() { echo lw_bands_write >>"$LW_TEST/events"; return 1; }
 BANDS
+fi
 export PATH="/fw/tests/quality/stubs:$PATH"
 export LW_QUALITY_STATS="$T/counters"
 Q=/var/run/lw-quality
@@ -28,7 +30,7 @@ assert_read_only() {
         lw_fail "forbidden service action"
     fi
 }
-trap assert_read_only EXIT
+[ "${QUALITY_REAL:-0}" = 1 ] || trap assert_read_only EXIT
 
 . /fw/tests/quality/procd.inc
 

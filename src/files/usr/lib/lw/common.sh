@@ -10,9 +10,13 @@ LW_UPTIME_FILE=${LW_UPTIME_FILE:-/proc/uptime}
 # router 2026-11-06 (exit 124, no orphan). Prints response lines without CR and blank lines.
 # Returns 124 on timeout, otherwise the sms_tool exit code.
 lw_at() {
-    _lw_rc=0
-    _lw_out=$(timeout "$1" flock "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" at "$2" </dev/null 2>/dev/null) ||
-        _lw_rc=$?
+    lw_at_reply timeout "$1" flock "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" at "$2"
+}
+
+lw_at_reply() {
+    # shellcheck disable=SC3043  # BusyBox ash supports local variables.
+    local _lw_rc=0 _lw_out
+    _lw_out=$("$@" </dev/null 2>/dev/null) || _lw_rc=$?
     printf '%s\n' "$_lw_out" | tr -d '\r' | sed '/^$/d'
     return "$_lw_rc"
 }

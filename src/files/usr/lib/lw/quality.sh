@@ -54,34 +54,55 @@ quality_settings() {
     [ -z "$bands" ] || Q_BASE=$(lw_bands_mask "$(printf '%s' "$bands" | tr ' ' ',')")
 }
 
+# shellcheck disable=SC2034  # Q_NOW_UP is used by quality-auto.sh.
 quality_now() {
-    read -r Q_NOW _ <"$LW_UPTIME_FILE" || return 1
-    Q_NOW=${Q_NOW%%.*}
+    local stamp
+    read -r stamp _ <"$LW_UPTIME_FILE" || return 1
+    Q_NOW=${stamp%%.*}
     case $Q_NOW in '' | *[!0-9]*) return 1 ;; esac
+    Q_NOW_UP=$Q_NOW
+    # R95f: a whole-second deadline must not expire before the actual interval.
+    case ${stamp#*.} in [1-9][0-9] | 0[1-9]) Q_NOW_UP=$((Q_NOW + 1)) ;; esac
 }
 
 quality_wait() {
     quality_now || return 1
-    [ "$Q_NOW" -ge "$1" ] || sleep "$(($1 - Q_NOW))" || return 1
-    quality_now && [ "$Q_NOW" -ge "$1" ]
+    if [ "$Q_NOW" -lt "$1" ]; then
+        sleep "$(($1 - Q_NOW))" &
+        Q_SLEEP=$!
+        wait "$Q_SLEEP" || { Q_SLEEP=; return 1; }
+        Q_SLEEP=
+    fi
+    [ "$Q_STOP" = no ] && quality_now && [ "$Q_NOW" -ge "$1" ]
 }
 
 # R95g: only a completed startup check may release the quality gate.
+quality_at_ready() {
+    [ "$Q_NOW" -ge 300 ] && quality_file /var/run/lw-modem-mode.done
+}
+
+quality_lte() {
+    [ "$(uci -q get network.wwan.modes)" = lte ]
+}
+
 quality_ready() {
-    [ "$Q_NOW" -ge 300 ] || return 1
-    [ "$(uci -q get network.wwan.modes)" = lte ] || return 1
-    quality_file /var/run/lw-modem-mode.done
+    quality_at_ready && quality_lte
 }
 
 # R49h: the parent's uptime identifies its session even on an IPv6-only call.
-quality_session() {
-    local elapsed native_status
-    lw_probe_session "${1:-}"
+quality_birth() {
+    local elapsed
     [ "$(_lw_pj "$_lw_sw" '@.up')" = true ] || return 1
     elapsed=$(_lw_pj "$_lw_sw" '@.uptime')
     case $elapsed in '' | *[!0-9]*) return 1 ;; esac
     [ "$elapsed" -le "$LW_P_READ" ] || return 1
     Q_BIRTH=$((LW_P_READ - elapsed))
+}
+
+quality_session() {
+    local native_status
+    lw_probe_session "${1:-}"
+    quality_birth || return 1
     Q_PARENT=$(_lw_pdev "$_lw_sw")
     if [ "$LW_P_HAS4" = 1 ]; then
         Q_FAMILY=4 Q_DEVICE=$LW_P_DEV4
@@ -178,6 +199,10 @@ quality_pings() {
     Q_EVIDENCE='a=-/- b=-/-' Q_RESULT=incomplete
     set --
     for echo in 1 2 3; do
+        if [ -n "${Q_SLOT_END:-}" ]; then
+            quality_time_left "$Q_SLOT_END" && [ "$Q_LEFT_CS" -ge 211 ] || { echo=0; break; }
+        fi
+        [ "$Q_STOP" = no ] || { echo=0; break; }
         quality_echo "${hosts%% *}" >"$Q_SCRATCH/ping-a$echo" &
         set -- "$@" "$!"
         quality_echo "${hosts#* }" >"$Q_SCRATCH/ping-b$echo" &
@@ -220,7 +245,7 @@ quality_at_budget() {
 quality_cell() {
     local reply
     quality_at_budget "$1" || return 1
-    reply=$(lw_at "$Q_BUDGET" 'AT+ZCELLINFO?') || return 1
+    reply=$(lw_at "$Q_BUDGET" 'AT+ZCELLINFO?' 7>&-) || return 1
     printf '%s\n' "$reply" | awk '
         /^\+ZCELLINFO:/ { count++ }
         /^\+ZCELLINFO: *[0-9]+, *[0-9]+, *LTE B[0-9]+, *[0-9]+$/ {
@@ -237,7 +262,7 @@ quality_cell() {
 quality_registered() {
     local reply
     quality_at_budget "$1" || return 1
-    reply=$(lw_at "$Q_BUDGET" 'AT+CEREG?') || return 1
+    reply=$(lw_at "$Q_BUDGET" 'AT+CEREG?' 7>&-) || return 1
     printf '%s\n' "$reply" | grep -qE '^\+CEREG: *[0-9]+, *(1|5)(,|$)'
 }
 
@@ -313,10 +338,7 @@ quality_foreign() {
 quality_mask_check() {
     quality_at_budget "$1" && lw_bands_read "$Q_BUDGET" || return 1
     [ "$LW_BANDS_NOW" != "$Q_BASE" ] || return 0
-    # R96b: an observed mismatch belongs to another writer and stops future simulations.
-    if printf 'stopped\n' | quality_save "$Q_FOREIGN"; then
-        lw_log lw-quality "mask set elsewhere, simulated exclusions stopped"
-    fi
+    quality_foreign_mask "$LW_BANDS_NOW"
     return 1
 }
 
@@ -354,7 +376,7 @@ quality_eligible() {
     [ "$Q_NOW" -ge 600 ] || return 1
     Q_REASON='foreign mask blocks exclusions'
     ! quality_foreign || return 1
-    quality_simulation_wait
+    if [ "$Q_MODE" = auto ]; then quality_auto_eligible; else quality_simulation_wait; fi
 }
 
 quality_fresh() {
@@ -393,7 +415,13 @@ quality_check_verdict() {
 
 quality_consider() {
     quality_now || return 0
-    if quality_eligible "$2" && quality_check_verdict "$@"; then
+    if quality_monitoring; then
+        quality_locked_due slow
+        return
+    fi
+    if [ "$Q_MODE" = auto ]; then
+        quality_auto_verdict "$@" && return
+    elif quality_eligible "$2" && quality_check_verdict "$@"; then
         if quality_now && [ "$Q_NOW" -lt "$5" ]; then
             quality_record_simulation "$1" "$2"
             return
@@ -414,7 +442,9 @@ quality_track_quiet() {
 quality_slot() {
     local start="$1" end=$(($1 + 10)) cell probes_ok=1
     quality_wait "$start" && [ "$Q_NOW" -lt "$end" ] && quality_ready || return 1
+    if quality_monitoring; then quality_held_status || return 1; fi
     quality_track_quiet
+    local Q_SLOT_END="$end"
     quality_time_left "$end" && [ "$Q_LEFT_CS" -ge "$Q_ROUND_BUDGET_CS" ] || return 1
     quality_pings || probes_ok=0
     quality_now || return 1
@@ -437,7 +467,9 @@ quality_burst() {
     local offset slow=0 valid=1 rx="$Q_RX" tx="$Q_TX"
     Q_SAMPLES="minute[$Q_EVIDENCE $Q_RATE]"
     Q_BURST_QUIET=yes Q_QUIET_RX=$rx Q_QUIET_TX=$tx Q_QUIET_AT=$start
+    local with_record="$R_STEP/$R_WHY/$Q_HELD_PENDING"
     for offset in 10 20 30; do
+        [ "$R_STEP/$R_WHY/$Q_HELD_PENDING" = "$with_record" ] && [ "$Q_STOP" = no ] || return 0
         if quality_slot "$((start + offset))" "$birth" "$path" "$cell"; then
             case $Q_RESULT in slow) slow=$((slow + 1)) ;; silent) valid=0 ;; esac
             Q_SAMPLES="$Q_SAMPLES slot${offset}[$Q_EVIDENCE]"
@@ -445,8 +477,9 @@ quality_burst() {
             valid=0
         fi
     done
-    [ "$valid" = 1 ] || return 0
+    [ "$R_STEP/$R_WHY/$Q_HELD_PENDING" = "$with_record" ] && [ "$valid" = 1 ] || return 0
     quality_wait "$((start + 40))" || return 0
+    if quality_monitoring; then quality_held_status || return 0; fi
     quality_traffic "$rx" "$tx" "$((Q_NOW - start))"
     [ "$Q_TRAFFIC" = idle ] || return 0
     Q_SAMPLES="$Q_SAMPLES burst[$Q_RATE quiet=$Q_BURST_QUIET]"
@@ -523,6 +556,7 @@ quality_minute() {
     quality_traffic "$Q_PREV_RX" "$Q_PREV_TX" "$((start - Q_PREV_AT))"
     Q_PREV_RX=$Q_RX Q_PREV_TX=$Q_TX Q_PREV_AT=$start
     quality_pings || :
+    [ "$Q_STOP" = no ] || return 0
     class=$Q_RESULT
     cell=$(quality_cell "$((start + 10))") || cell='- -'
     if [ "$cell" = '- -' ]; then
@@ -532,7 +566,50 @@ quality_minute() {
     fi
     quality_round_log "$start" "${cell% *}" "${cell#* }" "$class" || :
     [ "$cell" = '- -' ] || quality_history "$cell" "$class"
+    if quality_monitoring; then quality_held_round || return 0; fi
     [ "$class" != slow ] || quality_burst "$start" "$cell"
+}
+
+# R97a: a known mask is required before rounds even after the modem startup check gave up.
+quality_boot_mask() {
+    [ -n "$Q_BASE" ] || return 0
+    quality_at_ready && quality_lte && lw_bands_lock 0 || return 1
+    local rc=0
+    if lw_bands_read 10; then
+        [ "$LW_BANDS_NOW" = "$Q_BASE" ] || quality_foreign_mask "$LW_BANDS_NOW"
+    else
+        rc=1
+    fi
+    lw_bands_unlock
+    return "$rc"
+}
+
+quality_signal() {
+    Q_STOP=yes
+    [ -z "$Q_SLEEP" ] || kill "$Q_SLEEP" 2>/dev/null || :
+}
+
+quality_pass() {
+    Q_NEXT=$((Q_NOW + 60))
+    if [ -n "$R_STEP" ]; then
+        local phase="$R_STEP/$R_WHY"
+        if [ "$Q_RECOVER" = yes ]; then quality_recover; else quality_active_pass; fi
+        # R96c: a newly due baseline gets its first attempt without a pause.
+        if [ "$R_STEP" = due ] && [ "$phase" != "$R_STEP/$R_WHY" ] &&
+            [ "$Q_RECOVER" = no ]; then
+            quality_try_due
+        fi
+    elif [ "$Q_MODE" = off ]; then
+        return 1
+    else
+        if [ "$Q_BOOT_MASK" = pending ]; then
+            quality_boot_mask || return 0
+            Q_BOOT_MASK=known
+        fi
+        quality_minute
+        [ -z "$R_STEP" ] || Q_NEXT=$Q_NOW
+    fi
+    return 0
 }
 
 quality_run() {
@@ -541,21 +618,32 @@ quality_run() {
         return 0
     Q_SCRATCH=$(mktemp -d "$Q_DIR/.worker.XXXXXX") || return 0
     trap 'rm -f "$Q_SCRATCH"/ping-[ab][123] "$Q_SCRATCH/state"; rmdir "$Q_SCRATCH"' EXIT
-    trap 'exit 0' TERM INT
+    Q_STOP=no Q_SLEEP=
+    trap quality_signal TERM INT
     Q_ROUNDS=$Q_DIR/rounds
-    Q_EXCLUSIONS=$Q_DIR/$Q_MODE-exclusions
+    Q_EXCLUSIONS=$Q_DIR/observe-exclusions
     Q_NOTES=$Q_DIR/slow-notes
     Q_FOREIGN=$Q_DIR/foreign-mask
     Q_HISTORY='' Q_HISTORY_CELL='' Q_PREV_RX='' Q_PREV_TX=''
     Q_PREV_AT=0 Q_PREV_BIRTH=0 Q_PREV_PATH=''
+    Q_BOOT_MASK=pending Q_RECOVER=no Q_HELD_PENDING=''
+    if quality_record_read; then Q_RECOVER=yes; else R_STEP=; fi
     quality_rounds_init
-    local pass=0 next
-    quality_now || return 0
-    while :; do
-        next=$((Q_NOW + 60))
-        quality_minute
+    local pass=0
+    while [ "$Q_STOP" = no ] && quality_now && quality_pass; do
         pass=$((pass + 1))
         [ "$pass" != "${LW_QUALITY_PASSES:-0}" ] || break
-        quality_wait "$next" || break
+        [ "$Q_STOP" = no ] || break
+        if [ -z "$R_STEP" ] && [ "$Q_RECOVER" = yes ]; then
+            Q_RECOVER=no
+            if [ "$Q_MODE" = off ]; then break; fi
+            continue
+        fi
+        quality_wait "$Q_NEXT" || break
     done
+    if [ "$Q_STOP" = yes ]; then quality_stop; fi
+    if [ "$Q_MODE" = off ] && [ -z "$R_STEP" ]; then
+        # R93c: a recovery-only instance has no work after its record ends.
+        ubus -t 2 call service delete '{"name":"lw-quality","instance":"worker"}' >/dev/null
+    fi
 }

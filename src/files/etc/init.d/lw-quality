@@ -3,6 +3,8 @@
 # shellcheck disable=SC2034
 START=98
 # shellcheck disable=SC2034
+STOP=10
+# shellcheck disable=SC2034
 USE_PROCD=1
 
 start_service() {
@@ -12,8 +14,26 @@ start_service() {
     IFS='|' read -r mode baseline skip <<EOF
 $settings
 EOF
-    procd_open_instance
+    procd_open_instance worker
     procd_set_param command /usr/sbin/lw-quality run "$mode" "$baseline" "$skip"
+    procd_set_param pidfile /var/run/lw-quality.pid
+    procd_set_param term_timeout 29
     procd_set_param respawn 3600 5 0
     procd_close_instance
+}
+
+# R97c: restart and orderly shutdown give the old worker time to leave its final record.
+stop_service() {
+    quality_pid=
+    # shellcheck disable=SC3043  # BusyBox ash supports local variables.
+    local pidfile=/var/run/lw-quality.pid
+    [ -f "$pidfile" ] && [ ! -L "$pidfile" ] || return 0
+    read -r quality_pid <"$pidfile" || quality_pid=
+    case $quality_pid in '' | 0* | *[!0-9]*) quality_pid= ;; esac
+}
+
+service_stopped() {
+    [ -n "${quality_pid:-}" ] || return 0
+    # shellcheck disable=SC2016  # The child receives the PID as its first argument.
+    timeout 29.5 sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done' sh "$quality_pid" || :
 }

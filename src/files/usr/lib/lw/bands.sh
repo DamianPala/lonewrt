@@ -79,11 +79,35 @@ lw_bands_write() {
     local rc=0
     [ -n "${LW_BANDS_NOW:-}" ] || return 2
     LW_BANDS_NOW=
+    if [ "${3:-}" = nowait ]; then
+        lw_bands_write_nowait "$1" "$2" "$4"
+        return "$?"
+    fi
     lw_at "$2" "AT+ZNLOCKBAND=1,0,$1,0" 7>&- >/dev/null || rc=$?
-    [ "$rc" = 124 ] || return 0
-    # R96: the modem may have taken the mask before the command timed out.
+    case $rc in 0 | 1) return 0 ;; esac
+    # R96/R11b: read back under the lock, then retry startup after an unsure write.
     lw_bands_read "$2" || :
     return 124
+}
+
+# R95/R97: reserve the AT port before journalling the send to avoid a queued or fictitious write.
+lw_bands_write_nowait() {
+    local rc=0
+    command exec 8>"$LW_AT_LOCK" || return 75
+    if ! flock -n 8; then
+        exec 8>&-
+        return 75
+    fi
+    if ! "$3"; then
+        exec 8>&-
+        return 76
+    fi
+    lw_at_reply timeout "$2" sms_tool -d "$LW_AT_PORT" at "AT+ZNLOCKBAND=1,0,$1,0" \
+        7>&- >/dev/null || rc=$?
+    exec 8>&-
+    # R97/D354: only OK (0) and ERROR (1) confirm a modem answer. sms_tool also uses 2
+    # for its internal alarm or an early failure. Treat any unconfirmed answer as unsure.
+    case $rc in 0 | 1) return 0 ;; *) return 124 ;; esac
 }
 
 lw_bands_set() {
