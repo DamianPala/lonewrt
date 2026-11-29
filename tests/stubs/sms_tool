@@ -2,7 +2,10 @@
 # Test stand-in for sms_tool: a small modem model in $LW_TEST/modem plus per-command overrides in
 # $LW_TEST/at/<command with non-alphanumerics as _>. Override content HANG = never answers,
 # SILENT = answers nothing, anything else is printed as the response. $LW_TEST/at/ALL applies to
-# every command. Responses use CRLF and blank lines like the real tool on the MF289F.
+# every command. modem/drop-band-readback silences the first band read after the next set.
+# modem/band-set-reply can return ERROR or hang after accepting a change.
+# at/child-<command> leaves a child behind and stores its PID in that file.
+# Responses use CRLF and blank lines like the real tool on the MF289F.
 T=${LW_TEST:-/lwtest}
 M=$T/modem
 mkdir -p "$M/sms" "$T/at"
@@ -34,12 +37,30 @@ case $1 in
     at)
         cmd=$2
         override "$T/at/ALL"
-        override "$T/at/$(printf %s "$cmd" | tr -c 'A-Za-z0-9' _)"
+        key=$(printf %s "$cmd" | tr -c 'A-Za-z0-9' _)
+        if [ -f "$T/at/child-$key" ]; then
+            sleep 120 </dev/null >/dev/null 2>&1 &
+            echo "$!" >"$T/at/child-$key"
+        fi
+        override "$T/at/$key"
         case $cmd in
             'AT+ZSNT?') reply "+ZSNT: $(get zsnt 0,0,0)" ;;
             AT+ZSNT=*) echo "${cmd#AT+ZSNT=}" >"$M/zsnt" ;;
-            'AT+ZNLOCKBAND?') reply "+ZNLOCKBAND: $(get bands 880800C5),2000000680380" ;;
-            AT+ZNLOCKBAND=*) echo "$cmd" | cut -d, -f3 >"$M/bands" ;;
+            'AT+ZNLOCKBAND?')
+                if [ -f "$M/drop-band-read" ]; then
+                    rm "$M/drop-band-read"
+                    exit 0
+                fi
+                reply "+ZNLOCKBAND: $(get bands 880800C5),2000000680380" ;;
+            AT+ZNLOCKBAND=*)
+                echo "$cmd" | cut -d, -f3 >"$M/bands"
+                if [ -f "$M/drop-band-readback" ]; then
+                    mv "$M/drop-band-readback" "$M/drop-band-read"
+                fi
+                case $(get band-set-reply '') in
+                    ERROR) reply ERROR ;;
+                    HANG) sleep 3600 ;;
+                esac ;;
             'AT+CPIN?') reply "+CPIN: $(get cpin READY)" ;;
             AT+CIMI) reply "$(get imsi 297020000000123)" ;;
             'AT+CPMS?')
