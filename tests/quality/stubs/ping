@@ -1,0 +1,34 @@
+#!/bin/sh
+read -r now _ <"$LW_UPTIME_FILE"
+now=${now%%.*}
+for address do :; done
+case " $* " in
+    *' -c 1 '*)
+        state=$LW_TEST/probe-$address
+        index=0 round=$now
+        if [ -s "$state" ]; then read -r index round <"$state"; fi
+        [ "$index" != 0 ] || round=$now
+        printf '%s %s\n' "$(((index + 1) % 3))" "$round" >"$state"
+        ;;
+    *) exit 2 ;;
+esac
+printf '%s %s\n' "$now" "$*" >>"$LW_TEST/ping-calls"
+printf '%s\n' "$now" >>"$LW_TEST/echo-starts"
+override="$LW_TEST/echo.$round"
+[ -f "$override" ] || override=/dev/null
+rc=0
+awk -v overrides="$override" -v round="$round" -v addr="$address" -v i="$index" '
+    BEGIN { ms=30; received=3 }
+    FILENAME==overrides { echo[$1]=$2; next }
+    ($1==round || $1=="*") && ($2==addr || $2=="*") { ms=$3; received=$4 }
+    END {
+        if (received=="incomplete") exit 2
+        answered=i<received
+        if (answered)
+            printf "64 bytes from %s: seq=0 ttl=64 time=%s ms\n", addr, (i in echo ? echo[i] : ms)
+        printf "1 packets transmitted, %d packets received, %d%% packet loss\n",
+            answered, (1-answered)*100
+        exit !answered
+    }' "$override" "$LW_TEST/pings" || rc=$?
+if [ -f "$LW_TEST/ping-hook" ]; then . "$LW_TEST/ping-hook"; fi
+exit "$rc"

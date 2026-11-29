@@ -46,6 +46,10 @@ fb_expect network.wwan.apn "<unset>"
 fb_expect network.wwan.auth "<unset>"
 fb_expect network.wwan.pincode "<unset>"
 fb_expect lonewrt.modem.bands "<unset>"
+fb_expect lonewrt.modem.quality off
+fb_expect lonewrt.modem.quality_skip "<unset>"
+
+[ -L /etc/rc.d/S98lw-quality ] || lw_fail "quality init script is not enabled"
 
 # WireGuard: wg0 and the vpn zone exist, wg0 disabled, no key, peer or endpoint (R32)
 fb_expect network.wg0.proto wireguard

@@ -37,6 +37,7 @@ MAY_BE_EMPTY = {
     "WWAN_PASSWORD",
     "WWAN_PIN",
     "LTE_BANDS",
+    "LTE_QUALITY_SKIP",
     "WG_PRIVATE_KEY",
     "WG_ADDRESS",
     "WG_PEER_PUBLIC_KEY",
@@ -125,6 +126,7 @@ FORMATS = {
     # a secret: the SIM's PIN, the `pincode` of the interface wwan (SPEC R13e)
     "WWAN_PIN": r"[0-9]{4,8}",
     "LTE_BANDS": r"[0-9]{1,2}(?:,[0-9]{1,2})*",
+    "LTE_QUALITY_SKIP": r"0*[0-9]{1,2}(?:,0*[0-9]{1,2})*",
     "WG_ENABLED": r"[01]",
     "WG_PRIVATE_KEY": WG_KEY,
     "WG_ADDRESS": CIDR_LIST,
@@ -170,6 +172,7 @@ RANGES = {"LINK_RESTART_AFTER_S": (120, 900)}
 # Keys that take one of a few words (SPEC R3, R29c); an exact match, so DEBUG is refused.
 # BOT_THEME: the bot's presence pictures, light or dark (SPEC R86c, R91c, D327)
 CHOICES = {
+    "LTE_QUALITY": ("off", "observe", "auto"),
     "LOG_LEVEL": ("info", "debug"),
     "PRESENCE": ("on", "off"),
     "BOT_THEME": ("light", "dark"),
@@ -342,6 +345,23 @@ def check_bot_lang(values: dict[str, str], lang_dir: Path, name: str) -> None:
         )
 
 
+def check_lte_quality(values: dict[str, str], name: str) -> None:
+    bands = {int(band) for band in values["LTE_BANDS"].split(",") if band}
+    skip = {int(band.lstrip("0") or "0")
+            for band in values["LTE_QUALITY_SKIP"].split(",") if band}
+    if not skip <= bands or any(not 1 <= band <= 64 for band in skip):
+        raise RenderError(
+            f"profile {name}: key LTE_QUALITY_SKIP must list bands 1–64 in LTE_BANDS"
+        )
+    if values["LTE_QUALITY"] == "auto":
+        if not skip:
+            raise RenderError(f"profile {name}: key LTE_QUALITY_SKIP is required for auto")
+        if len(bands) < 2 or not bands <= set(range(1, 65)):
+            raise RenderError(
+                f"profile {name}: key LTE_QUALITY auto needs two distinct LTE_BANDS in 1–64"
+            )
+
+
 def validate(values: dict[str, str], required: list[str], name: str) -> None:
     for key in values:
         if key not in required:
@@ -361,6 +381,7 @@ def validate(values: dict[str, str], required: list[str], name: str) -> None:
         for key in REQUIRED_WHEN_WG_ENABLED:
             if not values[key]:
                 raise RenderError(f"profile {name}: key {key} is empty but WG_ENABLED is 1")
+    check_lte_quality(values, name)
     check_tailscale_keys(values, name)
     preset = [PRESET_FILE_KEY, *(key for key, _ in PRESET_KEYS)]
     if any(values[key] for key in preset):

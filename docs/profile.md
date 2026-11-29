@@ -23,6 +23,8 @@ A missing key, an unknown key, a key given twice, an empty value where none is a
 | `WWAN_APN`, `WWAN_AUTH`, `WWAN_USERNAME`, `WWAN_PASSWORD` | LTE access; auth is `none`, `pap`, `chap` or `both` | the network assigns an APN; when that fails, the router takes one from its own short list of operators |
 | `WWAN_PIN` | the PIN of the SIM card, 4 to 8 digits, see [SIM PIN](#sim-pin) | for a card without a PIN |
 | `LTE_BANDS` | comma list of LTE bands to lock, e.g. `1,3,20` | bands untouched |
+| `LTE_QUALITY` | `off`, `observe` or `auto`. This build simulates exclusions in both active modes. `auto` requires a skip list and at least two distinct LTE bands. | `off` |
+| `LTE_QUALITY_SKIP` | comma list of bands from 1 to 64 present in `LTE_BANDS` | empty |
 | `WG_ENABLED` | `1` turns the WireGuard client on, `0` leaves it off | not allowed |
 | `WG_PRIVATE_KEY`, `WG_ADDRESS`, `WG_PEER_PUBLIC_KEY`, `WG_ENDPOINT_HOST` | the tunnel: the router's private key, its address (space-separated CIDR list), the server's public key and the server's name or address | allowed only when `WG_ENABLED` is `0` |
 | `WG_ENDPOINT_PORT`, `WG_ALLOWED_IPS`, `WG_KEEPALIVE` | the server's port, the networks reached through the tunnel (space-separated CIDR list) and the keepalive interval in seconds | left unset |

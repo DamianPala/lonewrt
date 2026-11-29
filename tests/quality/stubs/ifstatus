@@ -1,0 +1,8 @@
+#!/bin/sh
+file=$LW_TEST/ifstatus/$1.json
+[ -f "$file" ] || exit 1
+if [ "$1" != wwan ]; then cat "$file"; exit; fi
+read -r now _ <"$LW_UPTIME_FILE"
+read -r birth <"$LW_TEST/birth"
+read -r line <"$file"
+printf '{"uptime":%s,%s\n' "$((${now%%.*} - birth))" "${line#\{}"

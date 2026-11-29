@@ -31,6 +31,8 @@ fb_expect network.wwan.pincode 73914826
 fb_expect network.wwan.modes lte
 fb_expect network.wwan.timeout 30
 fb_expect lonewrt.modem.bands 1,3,8,20,28,32
+fb_expect lonewrt.modem.quality observe
+fb_expect lonewrt.modem.quality_skip 03
 
 fb_expect network.wg0.disabled "<unset>"
 # joined from parts like tests/build/lib.bash does, so no whole private-key shape sits in a file

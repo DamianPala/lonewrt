@@ -18,6 +18,7 @@ START=19
 
 LWMM_TAG=lw-modem-mode
 LWMM_RUN_LOCK=/tmp/lw-modem-mode.lock
+LWMM_DONE=/var/run/lw-modem-mode.done
 # Delays and the AT limit in seconds; tests shorten them through the environment.
 LWMM_PORT_WAIT=${LW_MODEM_PORT_WAIT:-120}
 LWMM_SETTLE=${LW_MODEM_SETTLE:-60}
@@ -108,9 +109,7 @@ lwmm_wait_port() {
     done
 }
 
-lwmm_run() {
-    exec 9>"$LWMM_RUN_LOCK"
-    flock -n 9 || return 0
+lwmm_check() {
     _want=$(uci -q get lonewrt.modem.bands)
     _mask=
     if [ -n "$_want" ]; then
@@ -141,6 +140,24 @@ lwmm_run() {
         _why="mode '${LWMM_MODE:-no answer}' bands '${LW_BANDS_NOW:-${_mask:+no answer}}' sms '${LWMM_SMS:-no answer}'"
     fi
     lw_log "$LWMM_TAG" "modem state still differs after 3 attempts ($_why), not retried until next boot"
+}
+
+lwmm_run() {
+    local marker publish=1
+    exec 9>"$LWMM_RUN_LOCK"
+    flock -n 9 || return 0
+    # R95g: completion belongs to this run, including a check that gives up.
+    if ! { mkdir -p /var/run && rm -f "$LWMM_DONE"; }; then
+        lw_log "$LWMM_TAG" "could not clear completion marker $LWMM_DONE"
+        publish=0
+    fi
+    lwmm_check
+    [ "$publish" = 1 ] || return 0
+    if marker=$(mktemp /var/run/.lw-modem-mode.XXXXXX) && mv -fT "$marker" "$LWMM_DONE"; then
+        return 0
+    fi
+    [ -z "$marker" ] || rm -f "$marker"
+    lw_log "$LWMM_TAG" "could not write completion marker $LWMM_DONE"
 }
 
 start() {

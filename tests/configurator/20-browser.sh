@@ -226,6 +226,10 @@ ab fill '#f-TG_BOT_TOKEN' 1:x >/dev/null
 expect "LOW_BALANCE with the token only" "$(visible '[data-key=LOW_BALANCE]')" 0
 ab fill '#f-TG_CHAT_ID' 5 >/dev/null
 expect "LOW_BALANCE with token and chat" "$(visible '[data-key=LOW_BALANCE]')" 1
+# R56a: the generic LTE quality values also appear in the generated profile.
+grep -qx "LTE_QUALITY='off'" <<<"$(out_text)" || fail "missing LTE_QUALITY default"
+grep -qx "LTE_QUALITY_SKIP=''" <<<"$(out_text)" || fail "missing LTE_QUALITY_SKIP default"
+
 # R56j: BOT_LANG follows the bot, PRESENCE does not; both default as generic.conf does and write
 # their lines as chosen
 expect "BOT_LANG with the token only" "$(visible '[data-key=BOT_LANG]')" 1

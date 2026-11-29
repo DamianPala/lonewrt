@@ -200,6 +200,12 @@ ol { padding-left: 1.4rem; }
   {"key": "LTE_BANDS", "group": "mobile", "default": "", "empty": true,
    "help": "A comma list of LTE bands to lock, for example `1,3,20`. Empty leaves the modem's bands untouched."},
 
+  {"key": "LTE_QUALITY", "group": "mobile", "default": "off", "empty": false,
+   "options": ["off", "observe", "auto"],
+   "help": "`observe` logs simulated exclusions, as does this build in `auto`."},
+  {"key": "LTE_QUALITY_SKIP", "group": "mobile", "default": "", "empty": true,
+   "help": "Comma-separated bands from `LTE_BANDS` that LTE quality may exclude."},
+
   {"key": "WG_ENABLED", "group": "wireguard", "default": "0", "empty": false, "options": ["0", "1"],
    "labels": {"0": "0 (off)", "1": "1 (on)"},
    "help": "`1` turns the WireGuard client on; its settings appear below. With `0` the tunnel stays off."},

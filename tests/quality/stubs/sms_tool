@@ -1,0 +1,23 @@
+#!/bin/sh
+for command do :; done
+printf '%s\n' "$command" >>"$LW_TEST/at-calls"
+read -r now _ <"$LW_UPTIME_FILE"
+case $command in
+    AT+ZCELLINFO\?)
+        file=$LW_TEST/cell.${now%%.*}
+        [ -f "$file" ] || file=$LW_TEST/cell
+        read -r pci channel band <"$file"
+        [ "$pci" != bad ] || exit 0
+        printf '+ZCELLINFO: 999999, %s, LTE B%s, %s\n' "$pci" "$band" "$channel"
+        ;;
+    AT+CEREG\?)
+        reg=1
+        if [ -f "$LW_TEST/reg" ]; then read -r reg <"$LW_TEST/reg"; fi
+        printf '+CEREG: 0,%s\n' "$reg"
+        ;;
+    AT+ZNLOCKBAND\?)
+        mask=80004
+        if [ -f "$LW_TEST/mask" ]; then read -r mask <"$LW_TEST/mask"; fi
+        printf '+ZNLOCKBAND: %s,0\n' "$mask"
+        ;;
+esac

@@ -1,0 +1,3 @@
+#!/bin/sh
+echo uqmi >>"$LW_TEST/events"
+exit 1

@@ -1,0 +1,26 @@
+#!/bin/sh
+# R93: the procd worker for cellular quality observations.
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/bands.sh
+. /usr/lib/lw/bands.sh
+# shellcheck source=src/files/usr/lib/lw/probe.sh
+. /usr/lib/lw/probe.sh
+# shellcheck source=src/files/usr/lib/lw/quality.sh
+. /usr/lib/lw/quality.sh
+
+case ${1:-} in
+    settings)
+        quality_settings && printf '%s|%s|%s\n' "$Q_MODE" "$Q_BASE" "$Q_SKIP"
+        ;;
+    run)
+        [ "$#" = 4 ] || exit 2
+        case $2 in observe | auto) ;; *) exit 2 ;; esac
+        Q_MODE=$2 Q_BASE=$3 Q_SKIP=$4
+        if [ "$Q_MODE" = auto ]; then
+            lw_log lw-quality "auto selected, this build only observes"
+        fi
+        quality_run
+        ;;
+    *) exit 2 ;;
+esac

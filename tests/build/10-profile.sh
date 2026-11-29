@@ -15,6 +15,29 @@ build() { LW_PROFILES=$P LW_IMAGE=$I "$FW/build.sh" "$@"; }
 # variant NAME SED_EXPRESSION: the fake full profile with one line changed
 variant() { sed "$2" "$P/fake-full.conf" >"$P/$1.conf"; }
 
+# R93: compare band numbers, and count different bands for auto.
+quality_variant() {
+    sed -e "s/^LTE_QUALITY=.*/LTE_QUALITY='$2'/" \
+        -e "s/^LTE_QUALITY_SKIP=.*/LTE_QUALITY_SKIP='$3'/" \
+        -e "s/^LTE_BANDS=.*/LTE_BANDS='$4'/" "$P/fake-full.conf" >"$P/$1.conf"
+}
+quality_variant quality-on on 3 3,20
+expect_fail_with "key LTE_QUALITY has" build quality-on
+quality_variant quality-other observe 8 3,20
+expect_fail_with "key LTE_QUALITY_SKIP" build quality-other
+for invalid in '3,' '3,,20' '65' '0' '3, 20'; do
+    quality_variant quality-invalid observe "$invalid" 3,20
+    expect_fail_with "key LTE_QUALITY_SKIP" build quality-invalid
+done
+quality_variant quality-no-skip auto '' 3,20
+expect_fail_with "key LTE_QUALITY_SKIP" build quality-no-skip
+for bands in 3 3,03 3,20,65; do
+    quality_variant quality-one auto 3 "$bands"
+    expect_fail_with "key LTE_QUALITY " build quality-one
+done
+quality_variant quality-valid auto 03 3,20
+build --render-only quality-valid "$SCRATCH/quality" 2>/dev/null
+
 variant no-lan '/^LAN_IP=/d'
 expect_fail_with "key LAN_IP is missing; copy it from generic.conf" build no-lan
 
@@ -598,6 +621,7 @@ expect_fail_with "key LAN_IP is missing" build --render-only no-lan "$SCRATCH/re
 
 # Empty APN, bands, tunnel and notification fields are allowed (SPEC R3 exceptions)
 sed -e "s/^\(WWAN_[A-Z]*\)=.*/\1=''/" -e "s/^LTE_BANDS=.*/LTE_BANDS=''/" \
+    -e "s/^LTE_QUALITY_SKIP=.*/LTE_QUALITY_SKIP=''/" \
     -e "s/^\(WG_[A-Z_]*\)=.*/\1=''/" -e "s/^WG_ENABLED=''/WG_ENABLED='0'/" \
     -e "s/^\(TG_[A-Z_]*\)=.*/\1=''/" -e "s/^LOW_BALANCE=.*/LOW_BALANCE=''/" \
     -e "s/^HC_PING_URL=.*/HC_PING_URL=''/" -e "s/^SMS_ADMINS=.*/SMS_ADMINS=''/" \

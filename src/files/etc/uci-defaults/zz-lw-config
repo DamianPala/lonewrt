@@ -24,6 +24,8 @@ P_WWAN_USERNAME='@WWAN_USERNAME@'
 P_WWAN_PASSWORD='@WWAN_PASSWORD@'
 P_WWAN_PIN='@WWAN_PIN@'
 P_LTE_BANDS='@LTE_BANDS@'
+P_LTE_QUALITY='@LTE_QUALITY@'
+P_LTE_QUALITY_SKIP='@LTE_QUALITY_SKIP@'
 P_WG_ENABLED='@WG_ENABLED@'
 P_WG_PRIVATE_KEY='@WG_PRIVATE_KEY@'
 P_WG_ADDRESS='@WG_ADDRESS@'
@@ -263,6 +265,8 @@ uci commit system
 
 # Band target for lw-modem-mode; empty means the modem's bands are left alone (SPEC R11c)
 set_or_delete lonewrt.modem.bands "$P_LTE_BANDS"
+uci set "lonewrt.modem.quality=$P_LTE_QUALITY"
+set_or_delete lonewrt.modem.quality_skip "$P_LTE_QUALITY_SKIP"
 # Log level of the image's scripts, read by lw_debug in common.sh (SPEC R29c); the build checks it
 uci set lonewrt.log=log
 uci set lonewrt.log.level="$P_LOG_LEVEL"
@@ -422,7 +426,7 @@ uci commit lw_state
 # lw-firstboot logs /etc/lw-build once syslog and the persistent log run (SPEC R7b)
 touch /etc/lw-firstboot.pending
 
-for s in lw-modem-mode lw-firstboot watchcat cron nlbwmon; do
+for s in lw-modem-mode lw-quality lw-firstboot watchcat cron nlbwmon; do
     [ -x /etc/init.d/$s ] && /etc/init.d/$s enable
 done
 
