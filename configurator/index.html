@@ -202,7 +202,7 @@ ol { padding-left: 1.4rem; }
 
   {"key": "LTE_QUALITY", "group": "mobile", "default": "off", "empty": false,
    "options": ["off", "observe", "auto"],
-   "help": "`observe` logs simulated exclusions, as does this build in `auto`."},
+   "help": "`auto` takes the band of a slow cell out for a while so the modem moves to another cell, and puts it back by itself. `observe` only logs what `auto` would do."},
   {"key": "LTE_QUALITY_SKIP", "group": "mobile", "default": "", "empty": true,
    "help": "Comma-separated bands from `LTE_BANDS` that LTE quality may exclude."},
 
