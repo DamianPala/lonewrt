@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0] - 2026-11-30
+
+### Added
+
+- LTE quality: the network picks the cell by signal strength, and a cell with a good signal can stay slow for hours. With `LTE_QUALITY='auto'` the router pings two public addresses every minute, and when the answers stay slow while the flat is not using the link heavily, it takes that cell's band out of the modem's band list for a while, so the modem moves to a cell on another band (the link breaks for some seconds). If the new cell is not faster, the bands go back at once. Otherwise the band stays out for 45 minutes, then 2 hours, then 6 hours each time the same cell is slow again, and comes back when the link is nearly idle (after 15 minutes at the latest). Only the bands listed in `LTE_QUALITY_SKIP` are ever taken out, and a loss of internet is left to the link repair. `LTE_QUALITY='observe'` only writes to the log what `auto` would do. Off by default; `uci set lonewrt.modem.quality=...` and `/etc/init.d/lw-quality restart` change it on a running router
+
+### Changed
+
+- **BREAKING:** a profile made for 0.8.0 lacks two keys, and the build stops with the name of the first one. Migration: add `LTE_QUALITY='off'` and `LTE_QUALITY_SKIP=''` (copy them from `profiles/generic.conf`), or load the profile into the configurator and download it again
+- Setting the profile's `LTE_BANDS` at start: the router now judges a band write only by reading the bands back, and when it cannot read them it leaves the bands alone in that attempt instead of writing them blind
+
 ## [0.8.0] - 2026-11-28
 
 ### Added
@@ -170,6 +181,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.9.0]: https://github.com/DamianPala/lonewrt/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/DamianPala/lonewrt/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/DamianPala/lonewrt/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/DamianPala/lonewrt/compare/v0.5.1...v0.6.0
