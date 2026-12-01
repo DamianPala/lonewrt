@@ -1,4 +1,4 @@
-# R91b, R91e (the de.txt scenario), D238: a language that lacks a key, or gives it other placeholders
+# R91b (the de.txt scenario), D238: a language that lacks a key, or gives it other placeholders
 # than en.txt, shows the English text of that key and puts one ASCII entry per key into syslog for a
 # service start. The made-up dictionary is a fixture of this test (a copy of en.txt with changes
 # and a name), it is not in the image; the language list of Settings comes from the files.

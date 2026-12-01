@@ -269,19 +269,19 @@ must "wg0 is down: no traffic of its own on the link from here on" vm_sh 'ifdown
 
 # ---- 2: Tailscale beside the translation ---------------------------------------------------------------------
 echo "# 2: Tailscale's rules beside the translation's"
-gcheck "R76e: the IPv4 rules are those from before the translation, Tailscale's 5210 to 5270 among them" \
+gcheck "R76f, Acceptance 12: the IPv4 rules are those from before the translation, Tailscale's 5210 to 5270 among them" \
     '[ "$(ip rule)" = "$(cat /tmp/r4-before)" ] && [ "$(ip rule | grep -c "^52[1-7]0:")" = 4 ]'
-gcheck "R76e: Tailscale's IPv6 rules are those from before, and the translation's two are there beside them" \
+gcheck "R76f, Acceptance 12: Tailscale's IPv6 rules are those from before, and the translation's two are there beside them" \
     '[ "$(ip -6 rule | grep "^52")" = "$(grep "^52" /tmp/r6-before)" ] && [ "$(ip -6 rule | grep -c "^52[1-7]0:")" = 4 ] &&
      [ "$(ip -6 rule | grep -c "^0:.*to .* lookup prelocal")" = 1 ] && [ "$(ip -6 rule | grep -c "^1:.*from all lookup local")" = 1 ]'
 gcheck "R76: IPv4 through the translation works with both sets of rules in place (see PING_OK)" "$PING_OK; ping -c 2 -W 3 8.8.8.8"
-gcheck "R76e: Tailscale is not touched: the same state, the same table 52" \
+gcheck "R76f, Acceptance 12: Tailscale is not touched: the same state, the same table 52" \
     '[ "$(lw-tailscale status | sed -n "s/^state=//p")" = not_added ] && ip -6 route show table 52 >/dev/null 2>&1'
 note "the translation ends by a switch to dual stack: only its own rules go"
 must "a dual-stack session" wwan_mode dual
 must "wwan is up" wwan_up
 check "no translation any more" vm_wait_for "$NOTRANS" 90
-gcheck "R76e: both rule sets are what they were before the translation, byte for byte" \
+gcheck "R76f: both rule sets are what they were before the translation, byte for byte" \
     '[ "$(ip rule)" = "$(cat /tmp/r4-before)" ] && [ "$(ip -6 rule)" = "$(cat /tmp/r6-before)" ]'
 gnote 'ip -6 rule; ip rule'
 pset prefix "$PFX"

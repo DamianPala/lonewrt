@@ -232,11 +232,11 @@ grep -qx "LTE_QUALITY_SKIP=''" <<<"$(out_text)" || fail "missing LTE_QUALITY_SKI
 
 # R56j: BOT_LANG follows the bot, PRESENCE does not; both default as generic.conf does and write
 # their lines as chosen
-expect "BOT_LANG with the token only" "$(visible '[data-key=BOT_LANG]')" 1
+expect "BOT_LANG with token and chat" "$(visible '[data-key=BOT_LANG]')" 1
 expect "PRESENCE without the bot" "$(visible '[data-key=PRESENCE]')" 1
 expect "BOT_LANG default" "$(js 'document.getElementById("f-BOT_LANG").value')" en
 expect "PRESENCE default" "$(js 'document.getElementById("f-PRESENCE").value')" off
-expect "BOT_THEME with the token only" "$(visible '[data-key=BOT_THEME]')" 1
+expect "BOT_THEME with token and chat" "$(visible '[data-key=BOT_THEME]')" 1
 expect "BOT_THEME default" "$(js 'document.getElementById("f-BOT_THEME").value')" light
 ab fill '#f-BOT_LANG' pl >/dev/null
 ab select '#f-BOT_THEME' dark >/dev/null

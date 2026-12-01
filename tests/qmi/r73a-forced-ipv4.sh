@@ -1,4 +1,4 @@
-# R73, R73a, R73g, R73b: forced IPv4 (`ipv4`, the image's default) is one step and makes the calls
+# R73, R73a, R73g, R73b: forced IPv4 (`ipv4`) is one step and makes the calls
 # the stock handler makes, with the same arguments and the same log, and it is what auto does on a
 # SIM that grants only IPv4. The profile is seeded at IPV4V6 so that the write of the stock handler
 # is visible; the reads of the profile and of the SIM that the negotiation adds are left out.

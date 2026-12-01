@@ -1652,7 +1652,7 @@ nt_ts_down_text() {
 
 # nt_ts_cmd (R37, R65a, R69b, R69d, D158): /tailscale and the button of the link message. A router that
 # is not added gets a link made now, an added one its state and never a link, which the service
-# guarantees with its code 2. A command answer is not queued (R51).
+# guarantees with its code 2. A command answer is not queued (R72).
 nt_ts_cmd() {
     if ! nt_ts_image; then
         nt_send "$(nt_t ts.none)"
