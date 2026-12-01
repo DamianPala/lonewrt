@@ -19,13 +19,12 @@
 #   csv stays|hours          the content of presence-stays.csv or presence-hours.csv (R86e, R87g) on
 #                            stdout; exit 1 and a line on stderr when it cannot be made
 #   presence on|off confirm  the switch (R84): `off` only with the word `confirm`, since it deletes the
-#                            presence data and the class settings for good (R84c); a switch already in
-#                            the state asked for writes nothing
+#                            presence data and the class settings for good (R84c)
 #   alert arrived|empty on|off   the alert switch (R85, R87e), `lw_state.settings.alert_*`, committed
 #                            only on a change (R84d, R87i); refused while presence is off
 #   class MAC auto|home|guest    the class setting of a device (R79b), MAC as aa:bb:cc:dd:ee:ff
-# The actions that write take one lock, so two calls never run at once (lw-presence has none between two
-# `class` calls); one that cannot get it in LW_PRESENCE_ACTION_WAIT seconds says so. A write answers
+# The actions that write take one lock; one that cannot get it in LW_PRESENCE_ACTION_WAIT seconds
+# says so. A write answers
 # {"ok":true,...} or, when it could not be done, {"ok":false,"error":"..."} with exit 0; a call the page
 # never makes (an unknown word, a bad MAC, `off` without `confirm`) prints a usage line on stderr and
 # exits 2 and changes nothing.
@@ -43,7 +42,9 @@ usage() {
 }
 
 # the stored settings go through the helpers of the bot (AGENTS.md): nt_ls_get, nt_ls_set, nt_presence_on
+# shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/lang.sh
 . /usr/lib/lw/lang.sh
 LW_STATE_TAG=lw-presence-action
 switch_on() { nt_presence_on; }
@@ -131,12 +132,10 @@ locked() {
 do_presence() {
     case $1 in
         on)
-            ! switch_on || { printf '{"ok":true,"presence":"on"}\n'; return 0; }
             "$LWP" on >/dev/null 2>&1 || { reply_error "on"; return 0; }
             printf '{"ok":true,"presence":"on"}\n'
             ;;
         off)
-            switch_on || { printf '{"ok":true,"presence":"off"}\n'; return 0; }
             "$LWP" off >/dev/null 2>&1 || { reply_error "off"; return 0; }
             printf '{"ok":true,"presence":"off"}\n'
             ;;
@@ -152,8 +151,9 @@ do_alert() {
 }
 
 do_class() {
-    switch_on || { reply_error "presence-off"; return 0; }
-    "$LWP" class "$1" "$2" >/dev/null 2>&1 || { reply_error "class"; return 0; }
+    LW_PRESENCE_CLASS_ID="$3" "$LWP" class "$1" "$2" >/dev/null 2>&1 || {
+        reply_error "class"; return 0;
+    }
     printf '{"ok":true,"class":"%s"}\n' "$2"
 }
 
@@ -187,8 +187,10 @@ case ${1:-}:$# in
     class:3)
         mac_ok "$2" || usage
         case $3 in auto | home | guest) ;; *) usage ;; esac
+        # R84e: a request waiting on the action lock stays bound to its original generation.
+        _id=$("$LWP" _class-admit) || { reply_error "presence-off"; exit 0; }
         _mac=$(printf '%s' "$2" | tr 'A-F' 'a-f')
-        locked do_class "$_mac" "$3"
+        locked do_class "$_mac" "$3" "$_id"
         ;;
     *) usage ;;
 esac

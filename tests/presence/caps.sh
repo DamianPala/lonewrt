@@ -41,6 +41,19 @@ bigfile 202602 1100000
 lw-presence flush
 lw_expect_eq "$(files)" "202603 " "a lone old month over the cap goes, the current month is never deleted"
 
+# R83b/R83e: an interrupted write must neither count against history nor survive startup.
+start
+printf 'V 1\nT %s\n' "$(pr_s -5 0 0)" | gzip > /etc/lw-presence/202602.gz
+published=$(wc -c /etc/lw-presence/* | awk 'END { print $1 }')
+export LW_PRESENCE_HIST_CAP=$((published + 256))
+dd if=/dev/zero of=/etc/lw-presence/devices.tmp.4242 bs=1024 count=1 2>/dev/null
+lw-presence flush
+lw_expect_eq "$(files)" "202602 202603 " "unpublished scratch cannot evict a month"
+rm -rf /tmp/lw-presence
+lw-presence start
+[ ! -e /etc/lw-presence/devices.tmp.4242 ] || lw_fail "startup left interrupted flash scratch"
+unset LW_PRESENCE_HIST_CAP
+
 # the CSV files (R86e): the columns, the stays oldest first, an ongoing stay with no end
 pr_setup 1
 lw-presence class "$TV" home

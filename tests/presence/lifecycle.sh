@@ -9,6 +9,7 @@
 
 CRON_LINE='1-59/5 * * * * /usr/sbin/lw-presence sample'
 cron_count() { grep -c 'lw-presence sample' /etc/crontabs/root || :; }
+# shellcheck disable=SC2012  # the OpenWrt fixture lacks stat, and this reads one known path
 mode_of() { ls -ld "$1" | cut -c1-10; }
 
 # the cron line follows the switch: on adds it once, off removes it
@@ -157,7 +158,9 @@ lw-presence off
 lw_expect_eq "$(uci -q get lw_state.settings.presence)" 0 "presence stored as 0"
 lw_expect_eq "$(cron_count)" 0 "no cron line after off"
 [ ! -e /etc/lw-presence ] || lw_fail "flash data left after off: $(ls /etc/lw-presence)"
-lw_expect_eq "$(ls /tmp/lw-presence 2>/dev/null | grep -v '\.lock$' | tr '\n' ' ')" "" "RAM data left after off"
+for f in /tmp/lw-presence/*; do
+    case $f in */\* | *.lock) ;; *) lw_fail "RAM data left after off: $f" ;; esac
+done
 [ ! -e /etc/lw-presence.deleting ] || lw_fail "the delete mark stays after a finished delete"
 lw_expect_eq "$(uci -q get lw_state.settings.alert_arrived)" 0 "other settings stay"
 # a sample with presence off writes nothing
@@ -226,26 +229,54 @@ wait "$holder"
 lw_expect_eq "$(uci -q get lw_state.settings.presence)" 1 "the switch stays on after a failed off with an old marker"
 rm -f /etc/lw-presence.deleting
 
-# a failed off that cannot remove the marker it made says so in the syslog (R84c, accepted residual risk:
-# the marker stays and a later start acts on it); the result is still the ordinary off failure
+# R84c/D328: only committed off authorizes a wipe. An abandoned UCI delta does not.
+unset LW_STATE_WAIT LW_STATE_LOCK
+lw-presence start
+lw-presence class "$TV" home
+uci set lw_state.settings.presence=0
+lw-presence start
+lw_expect_eq "$(cat /etc/lw-presence/classes)" "$TV home" "startup ignores a staged off"
+uci revert lw_state
+
+# A failed RAM wipe is retried by startup and by on, even when there is no legacy marker.
 mkdir -p /tmp/rmbin
 cat >/tmp/rmbin/rm <<'EOF'
 #!/bin/sh
-case " $* " in *lw-presence.deleting*) exit 1 ;; esac
-exec /bin/rm "$@"
+case "$*" in *retry-record*) exit 1 ;; esac
+exec /bin/busybox rm "$@"
 EOF
 chmod +x /tmp/rmbin/rm
-: >"$T/syslog"
-( flock -x 4; sleep 3 ) 4>"$LW_STATE_LOCK" &
-holder=$!
-sleep 1
+: >/tmp/lw-presence/retry-record
 rc=0
 PATH=/tmp/rmbin:$PATH lw-presence off || rc=$?
-lw_expect_eq "$rc" 1 "an off that cannot store the switch nor remove its marker fails as usual"
-wait "$holder"
-grep -q 'delete mark of a failed off could not be removed' "$T/syslog" || lw_fail "no syslog line for the marker that stayed"
-rm -f /tmp/rmbin/rm /etc/lw-presence.deleting
-unset LW_STATE_WAIT LW_STATE_LOCK
+lw_expect_eq "$rc" 1 "off fails if a RAM record cannot be removed"
+lw_expect_eq "$(uci -q get lw_state.settings.presence)" 0 "committed off authorizes the retry"
+[ ! -e /etc/lw-presence.deleting ] || lw_fail "new transactions created a deletion marker"
+rc=0
+PATH=/tmp/rmbin:$PATH lw-presence start || rc=$?
+lw_expect_eq "$rc" 1 "startup retries the wipe"
+rc=0
+PATH=/tmp/rmbin:$PATH lw-presence on || rc=$?
+lw_expect_eq "$rc" 1 "on cannot outrun the wipe"
+lw_expect_eq "$(uci -q get lw_state.settings.presence)" 0 "a failed cleanup keeps presence off"
+lw-presence on
+[ ! -e /tmp/lw-presence/retry-record ] || lw_fail "the retry left a RAM record"
+[ ! -e /etc/lw-presence/classes ] || lw_fail "the retry left class settings"
+
+# R84c: the first destructive unlink requires a successful durability barrier.
+lw-presence class "$TV" home
+cat >/tmp/rmbin/fsync <<'EOF'
+#!/bin/sh
+case "$*" in /etc/config/lw_state*) exit 1 ;; esac
+exec /bin/busybox fsync "$@"
+EOF
+chmod +x /tmp/rmbin/fsync
+rc=0
+PATH=/tmp/rmbin:$PATH lw-presence off || rc=$?
+lw_expect_eq "$rc" 1 "off fails when it cannot sync the committed switch"
+lw_expect_eq "$(cat /etc/lw-presence/classes)" "$TV home" "durability failure leaves classes intact"
+lw-presence start
+[ ! -e /etc/lw-presence/classes ] || lw_fail "startup did not finish the durable wipe"
 
 # an interrupted delete finishes at the next start (R84c): the mark is there, the data are there
 pr_setup 1

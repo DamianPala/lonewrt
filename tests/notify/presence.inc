@@ -27,9 +27,10 @@ pb_setup() {
     uci set lw_state.settings.alert_empty=0
     [ -z "${1:-}" ] || uci set "lw_state.settings.lang=$1"
     uci commit lw_state
-    export LW_PRESENCE_LEASES=$T/leases
+    export LW_PRESENCE_LEASES="$T/leases"
     qr_on
     pb_clock '2026-11-25 14:00'
+    lw-presence start
     # the first passes start the service's state (the backlog of the chat is skipped)
     passes 2
 }

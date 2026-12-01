@@ -299,6 +299,42 @@ lw_expect_eq "$(answer_text "$(answers)")" '🏠 The presence data are being pre
 lw_expect_eq "$(sent)" "$n" "no list while the cache is made"
 export LW_PRESENCE_CACHE_FG=1
 
+# R84e: a tap must bind to its generation before reading the list of devices.
+pb_ready
+tg_tap "$TG_CHAT" "$SET" hd:new
+pass
+L=$(sent)
+mkdir "$T/pr/bin"
+cat >"$T/pr/bin/awk" <<'HOOK'
+#!/bin/sh
+case "$*" in *'print; exit } /tmp/lw-notify/hd_list.devs')
+    : >/lwtest/pr/tap-reading-list
+    for i in $(seq 1 20); do
+        [ ! -e /lwtest/pr/resume-tap ] || break
+        sleep 1
+    done
+    [ -e /lwtest/pr/resume-tap ] || exit 2
+    ;;
+esac
+exec /bin/busybox awk "$@"
+HOOK
+chmod +x "$T/pr/bin/awk"
+edits_before_tap=$(edits)
+tg_tap "$TG_CHAT" "$L" "$TVD"
+PATH="$T/pr/bin:$PATH" pass &
+tap=$!
+for i in $(seq 1 10); do
+    [ ! -e "$T/pr/tap-reading-list" ] || break
+    sleep 1
+done
+[ -e "$T/pr/tap-reading-list" ] || lw_fail "the tap did not reach the list read"
+lw-presence off
+lw-presence on
+: >"$T/pr/resume-tap"
+wait "$tap"
+[ ! -e /etc/lw-presence/classes ] || lw_fail "a tap from the old list wrote into the next generation"
+lw_expect_eq "$(edits)" "$edits_before_tap" "a revoked tap does not edit the old list"
+
 # --- no device at all
 pb_setup
 lw-presence class "$TV" auto 2>/dev/null || :

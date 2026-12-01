@@ -22,6 +22,7 @@ if [ -n "${LW_TEST:-}" ]; then
     # inside the test sandbox (tests/run-all.sh): the image's files over the rootfs, a short year
     cp -a /fw/src/files/. /
     [ -n "${BENCH_DAYS:-}" ] || DAYS=45
+    BENCH_DIR=${BENCH_DIR:-/tmp/lw-presence.bench}
 fi
 D0=5908020
 B=${BENCH_DIR:-/tmp/lw-presence-bench}
@@ -66,6 +67,12 @@ mkdir -p "$B/flash" "$B/run" "$B/sys" "$B/uci"
 echo "$NOW" >"$B/now"
 # the bench's own switches: presence on, no alert, whatever the router's lw_state says
 printf "config settings 'settings'\n\toption presence '1'\n\toption alert_arrived '0'\n\toption alert_empty '0'\n" >"$B/uci/lw_state"
+
+if [ -n "${LW_TEST:-}" ]; then
+    # The UCI CLI splits an absolute package lookup on dots, including dots in a directory name.
+    "$BIN" cron-sync
+    grep -q 'lw-presence sample' "$B/cron"
+fi
 
 echo "made-up year: $DAYS days, 30 devices, the clock at its end"
 lap generate sh -c "awk -v d0=$D0 -v days=$DAYS -v seed=1 -f '$HERE/genyear.awk' >'$B/year.feed'"

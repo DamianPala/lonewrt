@@ -451,4 +451,45 @@ for bad in "" "frobnicate" "summary extra" "SUMMARY" "summary;id" "csv stays ext
     lw_expect_eq "$OUT" "" "bad call prints nothing on stdout: '$bad'"
     pr_expect_has "$ERR" '^usage: lw-presence-action ' "usage line: '$bad'"
 done
+
+# R84c/R87i: both off-to-on and already-on retries propagate failed provisioning.
+pr_setup 0
+mkdir "$T/pr/bin"
+cat >"$T/pr/bin/mkdir" <<'HOOK'
+#!/bin/sh
+case "$*" in *'/etc/lw-presence'*) exit 1 ;; esac
+exec /bin/busybox mkdir "$@"
+HOOK
+chmod +x "$T/pr/bin/mkdir"
+old_path=$PATH
+PATH="$T/pr/bin:$PATH"
+act presence on
+lw_expect_eq "$OUT" '{"ok":false,"error":"on"}' "failed provisioning"
+lw_expect_eq "$(uci -q get lw_state.settings.presence)" 0 "no enabled switch before provisioning"
+uci set lw_state.settings.presence=1
+uci commit lw_state
+act presence on
+lw_expect_eq "$OUT" '{"ok":false,"error":"on"}' "retry reconciles even with the switch on"
+PATH=$old_path
+act presence on
+lw_expect_eq "$OUT" '{"ok":true,"presence":"on"}' "retry provisions successfully"
+[ -d /etc/lw-presence ] || lw_fail "retry did not provision flash"
+grep -q 'lw-presence sample' /etc/crontabs/root || lw_fail "retry did not install cron"
+
+# D328: UI reads use committed state, and explicit retries discard abandoned deltas.
+uci set lw_state.settings.presence=0
+act summary
+pr_expect_has "$OUT" '^\{"presence":"on"' "summary ignores an abandoned staged off"
+act presence on
+lw_expect_eq "$OUT" '{"ok":true,"presence":"on"}' "on reconciles committed on"
+lw_expect_eq "$(uci -q changes lw_state)" "" "already-on discarded the delta"
+act summary
+pr_expect_has "$OUT" '^\{"presence":"on"' "summary remains on after successful on"
+act presence off confirm
+uci set lw_state.settings.presence=1
+act presence off confirm
+lw_expect_eq "$OUT" '{"ok":true,"presence":"off"}' "off reconciles committed off"
+lw_expect_eq "$(uci -q changes lw_state)" "" "already-off discarded the delta"
+act summary
+lw_expect_eq "$OUT" '{"presence":"off"}' "summary remains off after successful off"
 echo ok

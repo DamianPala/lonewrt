@@ -878,6 +878,13 @@ nt_hd_tap() {
         nt_hd_open
         return 0
     fi
+    # R84e: bind a device tap before the list read can outlast an off/on cycle.
+    case $_hdt in
+        *[!0-9a-f]* | '') ;;
+        ????????????)
+            _hdi=$("$NT_PR_BIN" _class-admit) || { nt_hd_expired; return 0; }
+            ;;
+    esac
     # R84c: presence turned off deleted every setting; a list still open must not write one again
     if ! nt_presence_on || ! nt_hd_load || [ "$NT_CBMSG" != "$NT_HD_MSG" ]; then
         nt_hd_expired
@@ -897,7 +904,8 @@ nt_hd_tap() {
                 _hds=$(printf '%s' "$_hdl" | cut -f2)
                 _hdx=$(nt_hd_next "$_hds")
                 nt_pres_reset
-                if ! flock "$NT_RUN/class.lock" timeout 15 "$NT_PR_BIN" class "$_hdm" "$_hdx" >/dev/null 2>&1; then
+                if ! LW_PRESENCE_CLASS_ID="$_hdi" flock "$NT_RUN/class.lock" timeout 15 \
+                    "$NT_PR_BIN" class "$_hdm" "$_hdx" >/dev/null 2>&1; then
                     nt_answer "$NT_CB" "&show_alert=true&text=$(nt_urlencode "$(nt_t hd.fail)")"
                     return 0
                 fi

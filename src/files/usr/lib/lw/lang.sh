@@ -36,7 +36,7 @@ nt_theme() {
 
 # nt_presence_on: presence is switched on (R84): the LuCI switch or the profile set it, no command of
 # the bot does (R84b).
-nt_presence_on() { [ "$(nt_ls_get presence 0)" = 1 ]; }
+nt_presence_on() { [ "$(lw_presence_committed)" = 1 ]; }
 
 # nt_pa_on arrived|empty: that presence alert (R85) is on, which it can be only while presence is.
 nt_pa_on() { nt_presence_on && [ "$(nt_ls_get "alert_$1" 0)" = 1 ]; }

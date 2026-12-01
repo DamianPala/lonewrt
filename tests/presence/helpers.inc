@@ -7,7 +7,7 @@ PR_TZ='CET-1CEST,M3.5.0,M10.5.0/3'
 PR_D0=5908020
 PR_E0=1772406000
 export LW_PRESENCE_TZ=$PR_TZ
-export LW_PRESENCE_NOW_FILE=$T/pr/now
+export LW_PRESENCE_NOW_FILE="$T/pr/now"
 export LW_PRESENCE_SRC_LIMIT=3
 # a pass makes the cache in the foreground, so a test sees it (lifecycle.sh also runs the detached way)
 export LW_PRESENCE_CACHE_FG=1
@@ -29,7 +29,7 @@ pr_setup() {
     mkdir -p "$T/pr/ap" "$T/pr/sys/br-lan/brif/lan" /var/state
     : >/var/state/dnsmasqsec
     echo 3 >"$T/pr/sys/br-lan/brif/lan/port_no"
-    export LW_PRESENCE_SYS=$T/pr/sys
+    export LW_PRESENCE_SYS="$T/pr/sys"
     : >/etc/config/lw_state
     uci set lw_state.settings=settings
     uci set "lw_state.settings.presence=${1:-1}"
@@ -42,6 +42,7 @@ pr_setup() {
     mkdir -p /etc/crontabs
     : >/etc/crontabs/root
     pr_now $((PR_E0 + 60))
+    if [ "${1:-1}" = 1 ]; then lw-presence start; fi
 }
 
 pr_now() { echo "$1" >"$T/pr/now"; }

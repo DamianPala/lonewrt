@@ -187,6 +187,9 @@ lw_write_atomic() {
 LW_STATE_LOCK=${LW_STATE_LOCK:-/tmp/lw-state.lock}
 LW_STATE_WAIT=${LW_STATE_WAIT:-10}
 
+# R84c/D328: the absolute package path excludes staged UCI changes from the switch read.
+lw_presence_committed() { uci -q get /etc/config/lw_state.settings.presence; }
+
 # lw_state_set OPTION VALUE [DEFAULT]: stores one setting of /etc/config/lw_state (R84d, D261, D328).
 # Flash is written only when the value changes, an option that is not there counting as DEFAULT. Every
 # runtime writer of the file (the bot, the LuCI action, `lw-presence on|off`) comes through here, and

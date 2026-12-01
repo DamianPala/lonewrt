@@ -15,7 +15,7 @@
 #   on | off               the presence switch (R84, R84c): sets lw_state.settings.presence, adds or
 #                          removes the cron line; off deletes the history, the RAM samples, the class
 #                          settings and the events
-#   cron-sync              the cron line follows the stored switch (the first start runs it)
+#   cron-sync              the cron line follows the stored switch
 #   class MAC auto|home|guest   the class setting of a device (R79b); written to flash only on a change;
 #                          it makes the class table again (detached, see the cache below); a lock
 #                          serialises the writers, and one that waits more than 10 s (LW_PRESENCE_CLASS_WAIT)
@@ -151,6 +151,7 @@ PR_LIB=${LW_PRESENCE_LIB:-/usr/share/lw/presence}
 PR_CRON=${LW_PRESENCE_CRON:-/etc/crontabs/root}
 PR_CRON_LINE='1-59/5 * * * * /usr/sbin/lw-presence sample'
 PR_OFFMARK=${LW_PRESENCE_OFFMARK:-/etc/lw-presence.deleting}
+PR_ADMISSION=$PR_RUN/admission
 PR_NTP=${LW_PRESENCE_NTP:-/var/state/dnsmasqsec}
 PR_LEASES=${LW_PRESENCE_LEASES:-/tmp/dhcp.leases}
 PR_NAMES=${LW_PRESENCE_NAMES:-/etc/lw-notify/devnames}
@@ -181,7 +182,7 @@ pr_get() {
         uci -q get "lw_state.settings.$1"
     fi
 }
-pr_enabled() { [ "$(pr_get presence)" = 1 ]; }
+pr_enabled() { [ "$(pr_committed)" = 1 ]; }
 # R85: the alerts are sent only with Telegram keys, so no event is detected without them
 pr_tg_keys() { [ -n "$(uci -q get lonewrt.notify.token)" ] && [ -n "$(uci -q get lonewrt.notify.chat)" ]; }
 pr_clock_ok() { [ -f "$PR_NTP" ]; }
@@ -206,15 +207,6 @@ pr_mkdir() {
     for _md in "$@"; do
         mkdir -p "$_md" && chmod 700 "$_md" || return 1
     done
-}
-
-pr_dirs() {
-    pr_mkdir "$PR_RUN" 2>/dev/null || :
-    if [ -d "$PR_FLASH" ]; then
-        chmod 700 "$PR_FLASH"
-        chmod 600 "$PR_FLASH"/* 2>/dev/null || :
-        rm -f "$PR_FLASH"/.tmp.* "$PR_FLASH"/*.tmp.* 2>/dev/null || :
-    fi
 }
 
 # --- the sources (R78a) ---------------------------------------------------------------------------
@@ -351,6 +343,7 @@ pr_prune() {
     while :; do
         _pt=0
         for _pg in "$PR_FLASH"/*; do
+            case ${_pg##*/} in *.tmp.*) continue ;; esac
             [ -f "$_pg" ] || continue
             _ps=$(wc -c <"$_pg")
             _pt=$((_pt + _ps))
@@ -401,6 +394,7 @@ pr_flush() {
     [ "${1:-}" != hook ] || _fw=15
     (
         timeout "$_fw" flock -x 8 || exit 0
+        pr_enabled || exit 0
         pr_flush_locked "$1"
     ) 8>"$PR_RUN/data.lock"
 }
@@ -422,7 +416,7 @@ pr_key() {
     for _kf in "$_kd"/[0-9][0-9][0-9][0-9][0-9][0-9].gz "$_kd"/first "$_kd"/classes; do
         [ -f "$_kf" ] && set -- "$@" "$_kf"
     done
-    [ $# -eq 0 ] || md5sum "$@" | awk '{ n = split($2, p, "/"); print p[n], $1 }'
+    [ $# -eq 0 ] || md5sum "$@" 2>/dev/null | awk '{ n = split($2, p, "/"); print p[n], $1 }'
 }
 # pr_dkey [KEYFILE]: the key (stdin without a file) without the `classes` line. A cache whose data key
 # is the flash's, and only its class settings differ, still answers while the new one is made (R83j)
@@ -511,7 +505,9 @@ pr_stream_month() {
 # It is made at the write to flash (the pass starts it detached), at a class-setting change, at the
 # first pass after a start, and by a read that finds the key of the flash is not its own.
 pr_cache_fresh() {
-    [ -f "$PR_RUN/cache/key" ] && [ "$(pr_key "$PR_FLASH")" = "$(cat "$PR_RUN/cache/key")" ]
+    # R83j: the cache can be between the two renames that swap it.
+    _fresh_key=$(cat "$PR_RUN/cache/key" 2>/dev/null) || return 1
+    [ "$(pr_key "$PR_FLASH")" = "$_fresh_key" ]
 }
 
 # pr_cache_make: with cbuild.lock held; the new directory replaces the old one under cswap.lock
@@ -553,6 +549,7 @@ pr_cache_build() {
     pr_mkdir "$PR_RUN" || return 1
     (
         if [ "${1:-}" = --nowait ]; then flock -n 7 || exit 0; else timeout "$PR_CACHE_WAIT" flock -x 7 || exit 1; fi
+        pr_enabled || exit 1
         pr_cache_fresh && exit 0
         pr_cache_make
     ) 7>"$PR_RUN/cbuild.lock"
@@ -618,7 +615,10 @@ pr_read() {
     _rt=0
     while :; do
         rm -rf "$_vd/f" "$_vd/r" "$_vd/c"
-        ( timeout "$PR_READ_WAIT" flock -s 8 || exit 1; pr_snap_copy "$_vd" "$_rm" ) 8>"$PR_RUN/data.lock" ||
+        (
+            timeout "$PR_READ_WAIT" flock -s 8 || exit 1
+            [ -d "$_vd" ] && pr_snap_copy "$_vd" "$_rm"
+        ) 8>"$PR_RUN/data.lock" ||
             { echo "lw-presence: the data are busy" >&2; return 1; }
         pr_cache_take "$_vd" && break
         _rt=$((_rt + 1))
@@ -761,7 +761,11 @@ pr_query() {
 }
 
 pr_status() {
-    if pr_enabled; then echo presence=on; else echo presence=off; fi
+    if ! pr_enabled; then
+        printf 'presence=off\nT\t0\t0\t0\t0\n'
+        return
+    fi
+    echo presence=on
     pr_view status "" ""
 }
 
@@ -826,6 +830,7 @@ pr_sample() {
     pr_mkdir "$PR_RUN" 2>/dev/null || :
     exec 9>"$PR_RUN/pass.lock"
     flock -n 9 || return 0
+    pr_enabled || return 0
     pr_clock_ok || return 0
     _ss=$(pr_slot "$(pr_now)")
     _src=$PR_RUN/src.$$
@@ -849,8 +854,10 @@ pr_sample() {
 # _feed: finished samples from stdin, `<slot> <mac>:<p|a>[:<w|c>] ...`; the way the tests and the bench
 # put a made-up history in. With an alert switch on, the alert rules see every sample, and the cache
 # is made in the foreground when the write to flash changed the history.
-pr_feed() {
-    pr_dirs
+pr_feed() (
+    pr_mkdir "$PR_RUN" || exit 1
+    exec 9>"$PR_RUN/pass.lock" || exit 1
+    flock -x 9 && pr_enabled || exit 1
     _fa=$(pr_get alert_arrived)
     _fe=$(pr_get alert_empty)
     if [ "$_fa" = 1 ] || [ "$_fe" = 1 ]; then
@@ -870,118 +877,202 @@ pr_feed() {
     else
         ( timeout 20 flock -x 8 || exit 1; pr_apply - ) 8>"$PR_RUN/data.lock"
     fi
-}
+)
 
 # --- the switch, the classes, the events ----------------------------------------------------------
-pr_cron_sync() {
-    [ -f "$PR_CRON" ] || : >"$PR_CRON"
-    _cn=$PR_CRON.new.$$
-    { sed '/lw-presence sample/d' "$PR_CRON"; ! pr_enabled || echo "$PR_CRON_LINE"; } >"$_cn"
-    if cmp -s "$_cn" "$PR_CRON"; then rm -f "$_cn"; else mv -f "$_cn" "$PR_CRON"; fi
-}
+pr_cron_sync() (
+    _cron_tmp=$PR_CRON.new.$$
+    trap 'rm -f "$_cron_tmp"' EXIT
+    {
+        if [ -e "$PR_CRON" ]; then sed '/lw-presence sample/d' "$PR_CRON" || exit 1; fi
+        [ "$1" != 1 ] || printf '%s\n' "$PR_CRON_LINE"
+    } >"$_cron_tmp" || exit 1
+    cmp -s "$_cron_tmp" "$PR_CRON" || mv -f "$_cron_tmp" "$PR_CRON"
+)
 
-# the data of presence: RAM, flash, the class settings and the events
-pr_wipe() {
-    pr_mkdir "$PR_RUN"
-    (
-        timeout 20 flock -x 8 || exit 1
-        flock -x 6 || exit 1    # a builder swaps its cache in under this lock: none comes after the delete
-        for _wf in "$PR_RUN"/*; do
-            case ${_wf##*/} in *.lock) ;; *) rm -rf "$_wf" ;; esac
-        done
-        rm -rf "$PR_FLASH"
-    ) 8>"$PR_RUN/data.lock" 6>"$PR_RUN/cswap.lock"
-}
+# R84c: keep the lock inodes stable across deletion and drain publishers before removing their data.
+pr_wipe() (
+    flock -x 9 && flock -x 7 && timeout 20 flock -x 8 && flock -x 6 && flock -x 4 || exit 1
+    for _wf in "$PR_RUN"/*; do
+        case ${_wf##*/} in *.lock) ;; *) rm -rf "$_wf" || exit 1 ;; esac
+    done
+    rm -rf "$PR_FLASH" && fsync "${PR_FLASH%/*}"
+) 9>"$PR_RUN/pass.lock" 7>"$PR_RUN/cbuild.lock" 8>"$PR_RUN/data.lock" \
+    6>"$PR_RUN/cswap.lock" 4>"$PR_RUN/event-sent.lock"
 
-# an interrupted delete (R84c): the mark is there, so the switch goes off and the data go
-pr_finish_off() {
-    [ -e "$PR_OFFMARK" ] || return 0
-    pr_set_presence 0 || return 1
-    pr_cron_sync
-    pr_wipe && rm -f "$PR_OFFMARK"
+pr_committed() {
+    if [ -n "$PR_STATE_DIR" ]; then
+        # R84c: UCI splits absolute package names on dots, which the benchmark path may contain.
+        _committed=$(pr_get presence) || return 1
+    else
+        _committed=$(lw_presence_committed) || return 1
+    fi
+    case $_committed in 0 | 1) printf '%s\n' "$_committed" ;; *) return 1 ;; esac
 }
 
 pr_set_presence() { LW_STATE_TAG=lw-presence lw_state_set presence "$1" 2>/dev/null; }
 
-pr_on() {
-    pr_finish_off || return 1
-    pr_set_presence 1 || return 1
-    pr_mkdir "$PR_FLASH"
-    pr_dirs
-    pr_cron_sync
+pr_sync_switch() (
+    timeout "$LW_STATE_WAIT" flock -x 4 || exit 1
+    [ "$(pr_committed)" = "$1" ] || exit 1
+    _state_dir=${PR_STATE_DIR:-/etc/config}
+    fsync "$_state_dir/lw_state" && fsync "$_state_dir"
+) 4>"$LW_STATE_LOCK"
+
+pr_class_admit() {
+    _admission=$(cat "$PR_ADMISSION" 2>/dev/null) || return 1
+    case $_admission in '' | *[!0-9a-f-]*) return 1 ;; esac
+    printf '%s\n' "$_admission"
 }
 
-# R84c: under the class lock, so a change of a class setting is either finished before the delete or
-# sees presence off after it; a writer that cannot get the lock in time does not stop a confirmed off.
-# When the switch itself cannot be stored (the state lock, D328) the request is dropped before anything
-# is deleted: the mark this call made is removed, the switch stays on and the history stays (R84c). A
-# mark that was there before (an earlier, interrupted off) stays, for the next start to finish.
-pr_off() {
-    pr_mkdir "$PR_RUN" || return 1
-    (
-        timeout "$PR_CLASS_WAIT" flock -x 5 || :
-        _had=0
-        [ ! -e "$PR_OFFMARK" ] || _had=1
-        : >"$PR_OFFMARK"
-        pr_set_presence 0 || {
-            [ "$_had" = 1 ] || rm -f "$PR_OFFMARK" ||
-                lw_log lw-presence "the delete mark of a failed off could not be removed"
-            exit 1
-        }
-        pr_cron_sync
-        pr_wipe && rm -f "$PR_OFFMARK"
-    ) 5>"$PR_RUN/class.lock"
+# R84e: an expired writer must lose both its source and its destination before off can commit.
+pr_retire() {
+    for _stage in "$PR_FLASH"/.class-*; do
+        [ -d "$_stage" ] || continue
+        [ "$_stage" != "$PR_FLASH/.class-${1:-}" ] || continue
+        mv "$_stage" "$PR_FLASH/.retired-${_stage##*/.class-}" || return 1
+    done
+    for _stage in "$PR_FLASH"/.retired-*; do
+        [ -d "$_stage" ] || continue
+        rm -rf "$_stage" && [ ! -e "$_stage" ] || return 1
+    done
 }
 
-pr_start() {
-    pr_finish_off || return 1
-    pr_dirs
-    pr_cron_sync
+pr_close() {
+    printf 'closed\n' | lw_write_atomic "$PR_ADMISSION" || return 1
+    ( timeout "$PR_CLASS_WAIT" flock -x 5 || : ) 5>"$PR_RUN/class.lock" || return 1
+    pr_retire
 }
 
-# pr_class_write MAC SETTING, with the class lock held: the read, change and rename of `classes`
-# (R79b). Returns 10 when the file already has that setting and nothing was written, 11 when presence is off
-pr_class_write() {
-    # R84c: a change that waited for a confirmed off must not bring the settings back after the delete
-    pr_enabled || return 11
-    _cf=$PR_FLASH/classes
-    # R79b: the setting it already has writes nothing (a rewrite would also reorder the lines)
-    [ "$(awk -v m="$1" '$1 == m { print $2 }' "$_cf" 2>/dev/null)" != "${2#auto}" ] || return 10
-    pr_mkdir "$PR_FLASH"
-    {
-        grep -v "^$1 " "$_cf" 2>/dev/null || :
-        [ "$2" = auto ] || echo "$1 $2"
-    } >"$_cf.tmp.$$"
-    if cmp -s "$_cf.tmp.$$" "$_cf" 2>/dev/null || { [ ! -s "$_cf.tmp.$$" ] && [ ! -f "$_cf" ]; }; then
-        rm -f "$_cf.tmp.$$"
-    elif [ -s "$_cf.tmp.$$" ]; then
-        mv -f "$_cf.tmp.$$" "$_cf"
-    else
-        rm -f "$_cf.tmp.$$" "$_cf"
+pr_finish_off() {
+    # R84c: neither a failed UCI write nor abandoned scratch gives permission to wipe.
+    pr_sync_switch 0 && pr_wipe && pr_cron_sync 0 || return 1
+    [ ! -e "$PR_OFFMARK" ] || { rm -f "$PR_OFFMARK" && fsync "${PR_OFFMARK%/*}"; }
+}
+
+pr_create_stage() {
+    _new_id=$(cat /proc/sys/kernel/random/uuid) || return 1
+    mkdir -m 700 "$PR_FLASH/.class-$_new_id" && printf '%s\n' "$_new_id"
+}
+
+pr_publish_generation() { printf '%s\n' "$1" | lw_write_atomic "$PR_ADMISSION"; }
+
+# R83e: clear interrupted flash writes when provisioning, once their publishers are idle.
+pr_clean_flash_scratch() (
+    flock -x 9 && timeout 20 flock -x 8 && flock -x 4 || exit 1
+    rm -f "$PR_FLASH"/.tmp.* "$PR_FLASH"/*.tmp.*
+) 9>"$PR_RUN/pass.lock" 8>"$PR_RUN/data.lock" 4>"$PR_RUN/event-sent.lock"
+
+pr_enable() {
+    _generation=$(pr_class_admit) || _generation=
+    pr_mkdir "$PR_FLASH" || return 1
+    pr_retire "$_generation" || return 1
+    if [ -z "$_generation" ] || [ ! -d "$PR_FLASH/.class-$_generation" ]; then
+        pr_clean_flash_scratch || return 1
+        # R83: kept history from older installations must have owner-only file modes.
+        for _file in "$PR_FLASH"/*; do
+            [ ! -f "$_file" ] || chmod 600 "$_file" || return 1
+        done
+        _generation=$(pr_create_stage) || return 1
     fi
-    return 0
+    pr_cron_sync 1 || return 1
+    if [ "$1" = on ]; then pr_set_presence 1 || return 1; fi
+    # R84c/D328: UCI renamed its file, so sync its directory before admitting writers.
+    pr_sync_switch 1 && pr_publish_generation "$_generation"
 }
+
+pr_commit_off() {
+    pr_close || return 1
+    [ "$1" = off ] || [ "$2" = 1 ] || return 0
+    pr_set_presence 0
+}
+
+pr_restore_admission() {
+    [ ! -e "$PR_OFFMARK" ] && pr_enabled || return 1
+    # R84c: previous admission proves on was durable. The state lock may still be busy.
+    [ -n "$1" ] || pr_sync_switch 1 || return 1
+    # R84c/R84e: a failed retirement can leave scratch behind. Give new writes their own
+    # directory without retrying the operation that just failed.
+    pr_mkdir "$PR_FLASH" || return 1
+    _replacement=$(pr_create_stage) || return 1
+    pr_publish_generation "$_replacement"
+}
+
+pr_lifecycle() (
+    pr_mkdir "$PR_RUN" || exit 1
+    exec 3>"$PR_RUN/lifecycle.lock" || exit 1
+    flock -x 3 || exit 1
+    _switch=$(pr_committed) || exit 1
+    case $1 in
+        cron-sync) pr_cron_sync "$_switch"; exit "$?" ;;
+    esac
+    if [ "$1" = off ] || [ "$_switch" = 0 ] || [ -e "$PR_OFFMARK" ]; then
+        _admitted=$(pr_class_admit) || _admitted=
+        pr_commit_off "$1" "$_switch" || { pr_restore_admission "$_admitted" || :; exit 1; }
+        pr_finish_off || exit 1
+        _switch=0
+    fi
+    case $1:$_switch in on:* | start:1) pr_enable "$1" ;; esac
+)
+
+# R79b/R84e: the rename determines publication in either direction. A failed candidate
+# computation cannot be mistaken for removing the final setting.
+pr_class_write() {
+    _candidate=$PR_FLASH/.class-$1/classes
+    _last=$PR_FLASH/.class-$1/last
+    _cf=$PR_FLASH/classes
+    _input=$_cf
+    [ -e "$_input" ] || _input=/dev/null
+    # R79b/R84e: BusyBox awk can ignore a buffered write error. Compute in RAM so
+    # only a successfully computed empty result can remove the last setting.
+    _updated=$(awk -v m="$2" -v setting="${3#auto}" '
+        $1 == m { old = $2; n++; next }
+        { print }
+        END {
+            if (old == setting && n <= 1) exit 10
+            if (setting != "") print m, setting
+        }
+    ' "$_input") || return "$?"
+    trap 'rm -f "$_candidate" "$_last"' EXIT
+    if [ -n "$_updated" ]; then
+        printf '%s\n' "$_updated" >"$_candidate" || return 1
+        [ -f "$_candidate" ] && [ -r "$_candidate" ] || return 1
+        mv -f "$_candidate" "$_cf"
+    else
+        mv -f "$_cf" "$_last"
+    fi
+}
+
+pr_class_locked() (
+    exec 5>"$PR_RUN/class.lock" || exit 1
+    timeout "$PR_CLASS_WAIT" flock -x 5 || exit 3
+    [ "$1" = "$(pr_class_admit)" ] && pr_enabled || exit 11
+    pr_class_write "$@" && exit 0
+    _write_rc=$?
+    [ -d "$PR_FLASH/.class-$1" ] || exit 11
+    exit "$_write_rc"
+) 2>/dev/null
 
 pr_class() {
+    _id=${LW_PRESENCE_CLASS_ID-}
+    if [ "${LW_PRESENCE_CLASS_ID+x}" != x ]; then _id=$(pr_class_admit) || _id=; fi
     _cm=$(printf '%s' "${1:-}" | tr -d : | tr 'A-F' 'a-f')
     case $_cm in *[!0-9a-f]* | '') _cm= ;; esac
     [ "${#_cm}" = 12 ] || { echo "usage: lw-presence class MAC auto|home|guest" >&2; return 2; }
     case ${2:-} in auto | home | guest) ;; *) echo "usage: lw-presence class MAC auto|home|guest" >&2; return 2 ;; esac
-    pr_mkdir "$PR_RUN" || return 1
-    # R79b: two changes at once never lose a setting; the lock is the writer's alone (the cache build
-    # starts after it, so the detached child does not inherit it)
-    (
-        timeout "$PR_CLASS_WAIT" flock -x 5 || exit 3
-        pr_class_write "$_cm" "$2"
-    ) 5>"$PR_RUN/class.lock"
-    case $? in
-        0) ;;
+    _class_rc=11
+    if [ -n "$_id" ]; then
+        _class_rc=0
+        pr_class_locked "$_id" "$_cm" "$2" || _class_rc=$?
+    fi
+    case $_class_rc in
+        0) pr_cache_kick; return 0 ;;
         10) return 0 ;;
-        3) echo "lw-presence: another change of a class setting is running, try again" >&2; return 1 ;;
-        11) echo "lw-presence: presence is off, the setting was not stored" >&2; return 1 ;;
-        *) return 1 ;;
+        3) echo "lw-presence: another change of a class setting is running, try again" >&2 ;;
+        11) echo "lw-presence: presence is off, the setting was not stored" >&2 ;;
+        *) echo "lw-presence: the class setting could not be stored" >&2 ;;
     esac
-    pr_cache_kick
+    return 1
 }
 
 # pr_ready: a read can answer now (S3). 0 when the cache is of the flash as it is; 3 when the previous
@@ -1002,21 +1093,24 @@ pr_ready() {
     return 1
 }
 
-pr_event_sent() {
-    [ -f "$PR_FLASH/events" ] || return 0
+pr_event_sent() (
+    pr_enabled && [ -f "$PR_FLASH/events" ] || exit 0
+    pr_mkdir "$PR_RUN" || exit 1
+    # R84c/R85c: the wipe drains acknowledgements without queuing them behind a long sample.
+    exec 4>"$PR_RUN/event-sent.lock" || exit 1
+    flock -x 4 || exit 1
+    pr_enabled && [ -f "$PR_FLASH/events" ] || exit 0
     awk -F'\t' -v OFS='\t' -v k="$1" '$1 == k { $4 = "sent" } { print }' "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" &&
         pr_replace "$PR_FLASH/events.tmp.$$" "$PR_FLASH/events"
     rm -f "$PR_FLASH/events.tmp.$$"
-}
+)
 
 case ${1:-} in
     sample) pr_sample ;;
     flush) pr_flush "${2#--}" ;;
-    start) pr_start ;;
     stop) pr_flush ;;
-    on) pr_on ;;
-    off) pr_off ;;
-    cron-sync) pr_cron_sync ;;
+    start | on | off | cron-sync) pr_lifecycle "$1" ;;
+    _class-admit) pr_class_admit ;;
     class) shift; pr_class "$@" ;;
     events) awk -F'\t' '$4 == "pending"' "$PR_FLASH/events" 2>/dev/null || : ;;
     event-sent) pr_event_sent "${2:-}" ;;
