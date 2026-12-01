@@ -298,18 +298,15 @@ lk_snapshot() {
     done
 }
 
-# lk_v6_silent: R49d, true only when a family check of this very session, taken after the loss was
-# seen, got no IPv6 answer. The checks write one line to $LK_V6_RESULT: the session (client/handle
-# of the IPv4 call as netifd published it), its birth (or -), the second on the clock of
-# common.sh when the check's IPv6 pings started (R14g), and `answer` or `none`. A missing or
-# unreadable file, another word, an older check, one of another session, a file in a directory that
-# is not root's: not silent, so the sibling is kept (D196).
-lk_v6_silent() {
+# lk_v6_result WORD: R49d/R49j use the same evidence for silence and for a working sibling.
+# A check must belong to this session, start at or after the loss, and come from guarded RAM
+# (R14g/R14h). An unusable result leaves IPv6 alone.
+lk_v6_result() {
     lw_state_dir_ok "${LK_V6_RESULT%/*}" || return 1
     [ -r "$LK_V6_RESULT" ] || return 1
     _lk_rs='' _lk_rb='' _lk_rt='' _lk_rr=''
     read -r _lk_rs _lk_rb _lk_rt _lk_rr <"$LK_V6_RESULT" || :
-    [ "$_lk_rr" = none ] || return 1
+    [ "$_lk_rr" = "$1" ] || return 1
     lk_num "$_lk_rt" && [ -n "$_lk_rb" ] || return 1
     lk_same "$_lk_rs" "$_lk_rb" || return 1
     [ "$_lk_rt" -ge $((LK_T0 / 100)) ]
@@ -338,7 +335,7 @@ lk_escalate() {
     # so the passes after it (and after a respawn) feed the bounded reconnect and read the family
     # result against that second
     _lk_kept=
-    [ -z "$LK_SIB" ] || lk_v6_silent || _lk_kept=kept
+    [ -z "$LK_SIB" ] || lk_v6_result none || _lk_kept=kept
     ! lk_run_ok || echo "$LK_SID0 ${LK_BIRTH0:--}${_lk_kept:+ $_lk_kept $((LK_T0 / 100))}" >"$LK_RUN/escalated"
     if [ -n "$_lk_kept" ]; then
         lw_log "$LK_TAG" "data session lost, $1, IPv6 kept, no ifup"
@@ -493,8 +490,8 @@ lk_v4_reserve() {
 }
 
 # lk_v4_go: a reconnect that is due. Everything is looked at again right before it: nothing else is
-# restarting wwan, this session still has both calls, the IPv6 family result still does not show
-# silence. `once` stops there and says what the service would do. The service then writes the mark of
+# restarting wwan, this session still has both calls, and the IPv6 family result shows an
+# answer. `once` stops there and says what the service would do. The service then writes the mark of
 # the start (watchcat's restart waits for it) and the reservation (the ladder of wwan-recover waits for
 # it), looks at wwan-recover's lock once more (the ladder takes its lock first and reads the
 # reservation before it runs `ifup`, so of the two at least one sees the other), saves the count and
@@ -502,7 +499,7 @@ lk_v4_reserve() {
 lk_v4_go() {
     lk_v4_guards || return 0
     lk_own && lk_v6_complete || return 0
-    ! lk_v6_silent || return 0
+    lk_v6_result answer || return 0
     lk_cs
     _lk_now=$((LK_CS / 100))
     _lk_for=$(((_lk_now - LK_T0 / 100) / 60))
@@ -517,10 +514,12 @@ lk_v4_go() {
     lk_v4_save "$_lk_nth" "$_lk_now" || return 0
     LK_V4N=$_lk_nth LK_V4LAST=$_lk_now LK_V4OK=
     lw_log "$LK_TAG" "IPv4 lost for $_lk_for min while IPv6 works, ifup $LK_IFACE, reconnect $_lk_nth of $LK_V4_MAX"
+    _lk_rc=0
+    timeout 20 ifup "$LK_IFACE" || _lk_rc=$?
     if [ "$_lk_nth" -ge "$LK_V4_MAX" ]; then
         lw_log "$LK_TAG" "IPv4 stays lost, no more reconnects until it works for $((LK_V4_HEALTHY / 60)) min or a restart"
     fi
-    timeout 20 ifup "$LK_IFACE"
+    return "$_lk_rc"
 }
 
 lk_restored() {

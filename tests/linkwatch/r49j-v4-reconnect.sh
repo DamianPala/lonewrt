@@ -24,6 +24,8 @@ last_line() { lk_lines | tail -n "${1:-1}" | head -n 1; }
 # the changes of the world that an item of pass_at can make between two passes
 HEAL="echo up >$T/uqmi/session; echo registered >$T/uqmi/reg; echo $OLD_ADDR >$T/uqmi/addr; echo $OLD_ADDR >$T/addr/wwan0"
 LOSE="echo down >$T/uqmi/session"
+ANSWER_5600="echo '$SID - 5600 answer' >/var/run/lw-family/ipv6"
+ANSWER_OTHER="echo '19/3203210528 - 1700 answer' >/var/run/lw-family/ipv6"
 WWAN_DOWN="sed -i 's/\"up\":true/\"up\":false/' $T/ifstatus/wwan.json"
 WWAN_UP="sed -i 's/\"up\":false/\"up\":true/' $T/ifstatus/wwan.json"
 OTHER_SESSION="sed -i 's/\"cid_4\":\"17\"/\"cid_4\":\"19\"/' $T/ifstatus/wwan.json"
@@ -85,8 +87,17 @@ expect_line() {
 
 # the schedule: 10 min, then 30 min after the 1st, then 60 min after the 2nd, then none
 failing
+mkdir -p "$T/bin"
+cat >"$T/bin/ifup" <<'HOOK'
+#!/bin/sh
+if [ "$(grep -c '^ifup wwan$' /lwtest/events || true)" = 2 ]; then
+    grep -c 'IPv4 stays lost, no more reconnects' /lwtest/syslog >/lwtest/exhausted-during-ifup
+fi
+exec /fw/tests/stubs/ifup "$@"
+HOOK
+chmod +x "$T/bin/ifup"
 # shellcheck disable=SC2046  # a list of seconds
-pass_at 1000 1599 1600 1601 3399 3400 3401 6999 7000 7001 $((7000 + 3600)) $((7000 + 18000)) $((7000 + 86400))
+PATH=$T/bin:$PATH pass_at 1000 1599 1600 1601 3399 3400 3401 6999 7000 7001 $((7000 + 3600)) $((7000 + 18000)) $((7000 + 86400))
 lw_expect_eq "$(snap_ifups 1000)" 0 "ifup wwan events after the incident"
 lw_expect_eq "$(snap_chain 1000)" - "chain after the incident (written when it changes)"
 lw_expect_eq "$(snap_ifups 1599)" 0 "ifup wwan events 599 s into the loss"
@@ -102,6 +113,8 @@ lw_expect_eq "$(snap_chain 7000)" "3 7000" "chain after the 3rd reconnect"
 lw_expect_eq "$(ifups)" 3 "ifup wwan events after the third reconnect (the bound)"
 lw_expect_eq "$(reconnects)" 3 "reconnect lines"
 lw_expect_eq "$(exhausted)" 1 "lines about the used-up reconnects"
+lw_expect_eq "$(cat "$T/exhausted-during-ifup")" 0 "exhaustion is logged after the last ifup"
+rm -f "$T/bin/ifup"
 lw_expect_eq "$(chain)" "3 7000" "reconnects in the chain"
 lw_expect_eq "$(lk_info)" 5 "watcher syslog lines: the incident, 3 reconnects, the used-up line"
 # the used-up line comes with the 3rd reconnect, not after another signal of the loss
@@ -110,6 +123,21 @@ expect_line 1 "IPv4 stays lost, no more reconnects until it works for 60 min or 
 lw_expect_eq "$(ls -ld /var/run/lw-linkwatch | cut -c1-10)" drwx------ "mode of the state directory"
 lw_expect_eq "$(cat "$MARK")" 7030 "negotiation mark of the latest reconnect (R14f)"
 [ ! -e /var/run/lw-linkwatch/v4lock ] || lw_fail "a lock file of the chain"
+
+# R49j: uncertain IPv6 keeps the sibling and leaves the next reconnect available.
+for evidence in missing unknown nodev stale foreign; do
+    failing
+    case $evidence in
+        missing) rm /var/run/lw-family/ipv6 ;;
+        stale) lk_v6result "$SID" - 999 answer ;;
+        foreign) lk_v6result 19/3203210528 - 1005 answer ;;
+        *) lk_v6result "$SID" - 1005 "$evidence" ;;
+    esac
+    pass_at 1000 1600 "1601|echo '$SID - 1601 answer' >/var/run/lw-family/ipv6"
+    lw_expect_eq "$(snap_ifups 1600)" 0 "ifup with $evidence IPv6 evidence"
+    lw_expect_eq "$(snap_chain 1600)" - "chain with $evidence IPv6 evidence"
+    lw_expect_eq "$(snap_chain 1601)" "1 1601" "the first attempt after IPv6 answers"
+done
 
 # the first line: lost for 10 min, reconnect 1 of 3
 failing
@@ -153,7 +181,7 @@ lw_expect_eq "$(chain)" "1 660" "chain of the new boot"
 # A new loss after it starts a new chain, the 1st reconnect again.
 failing
 # shellcheck disable=SC2046
-pass_at 1000 1600 "1700|$HEAL" $(seqs 1850 150 5150) 5300 5450 "5600|$LOSE" 6199 6200
+pass_at 1000 1600 "1700|$HEAL" $(seqs 1850 150 5150) 5300 5450 "5600|$LOSE; $ANSWER_5600" 6199 6200
 lw_expect_eq "$(snap_chain 1700)" "1 1600" "chain while IPv4 is working again"
 lw_expect_eq "$(snap_chain 5150)" "1 1600" "chain after 3450 s of a working IPv4"
 lw_expect_eq "$(snap_chain 5300)" - "chain after 3600 s of a working IPv4"
@@ -209,13 +237,14 @@ lw_expect_eq "$(snap_chain 9150)" - "chain 3750 s after that look"
 failing
 mkdir -p /var/run/lw-linkwatch
 echo "1 100" >"$CHAIN"
+lk_v6result "$SID" - 5005 answer
 pass_at 5000 5020 5599 5600
 lw_expect_eq "$(snap_ifups 5020)" 0 "ifup wwan events at the first look after the loss (a gap that is long over)"
 lw_expect_eq "$(snap_ifups 5599)" 0 "ifup wwan events 599 s into the loss of a new session"
 lw_expect_eq "$(snap_ifups 5600)" 1 "ifup wwan events 600 s into the loss of a new session"
 lw_expect_eq "$(chain)" "2 5600" "chain of a new session"
 failing
-pass_at 1000 1600 "1700|$OTHER_SESSION; $LOSE" 2300 3399 3400
+pass_at 1000 1600 "1700|$OTHER_SESSION; $LOSE; $ANSWER_OTHER" 2300 3399 3400
 lw_expect_eq "$(snap_ifups 2300)" 1 "ifup wwan events 600 s into the loss of the second session (the gap of the chain holds)"
 lw_expect_eq "$(snap_ifups 3399)" 1 "ifup wwan events 1799 s after the 1st"
 lw_expect_eq "$(snap_ifups 3400)" 2 "ifup wwan events 1800 s after the 1st, in the second session"
@@ -293,14 +322,16 @@ pass_at 1000 1700 100000
 lw_expect_eq "$(ifups)" 0 "ifup wwan events with a half IPv6 call"
 lw_expect_eq "$(chain)" - "chain with a half IPv6 call"
 
-# a respawn of the watcher: the marker keeps the second the incident began (R49d), so a family result
-# from before the incident does not hold the reconnect, and one from after it still does
+# After a respawn, a kept marker still supplies the loss time for qualifying IPv6 evidence.
 failing
 pass_at 1000
 grep -qx "$SID - kept 1000" /var/run/lw-linkwatch/escalated || lw_fail "the marker: $(cat /var/run/lw-linkwatch/escalated)"
 lk_v6result $SID - 990 none
 pass_at 1700
-lw_expect_eq "$(ifups)" 1 "ifup wwan events with a silence from before the incident"
+lw_expect_eq "$(ifups)" 0 "ifup wwan events with a silence from before the incident"
+lk_v6result "$SID" - 1700 answer
+pass_at 1700
+lw_expect_eq "$(ifups)" 1 "ifup wwan events with an answer after the incident and a respawn"
 failing
 pass_at 1000
 lk_v6result $SID - 1100 none
