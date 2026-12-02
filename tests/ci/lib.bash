@@ -63,7 +63,8 @@ ci_repo() {
     fi
     git -C "$REPO" init -q -b main
     git -C "$REPO" add -A
-    git -C "$REPO" -c user.name=ci-test -c user.email=ci-test@example.invalid commit -q -m scratch
+    git -C "$REPO" -c user.name=ci-test -c user.email=ci-test@example.invalid \
+        commit -q -m 'test(ci): initialize fixture repository'
 }
 
 # variant FILE SED_EXPRESSION...: the run fixture with changes, written to FILE
