@@ -46,10 +46,12 @@ While IPv4 is healthy and netifd still lists an IPv6 call, `lw-linkwatch` reads 
 The withdrawal starts at a hotplug event of `wwan`, its children or `lan`, a change of the DHCP, network or system config, or the watcher's confirmed loss; an unreadable netifd status keeps the LAN as it is.
 A change that did not reach odhcpd stays pending in RAM and the watcher or `wwan-recover` repeats it, so a withdrawal cut off between its two advertisements still completes.
 
-A flash that keeps settings preserves the saved PDP type, including the `ipv4` that 0.6.x and older images set.
-The stock 0.6.1 LAN settings (`ip6assign=60` with RA and DHCPv6 disabled) move to the conditional /64 policy.
-The 0.6.0 stock LAN with RA and DHCPv6 in server mode and the stock SLAAC flags also moves to this policy.
-A custom setting identical to the old defaults is treated as a default.
+A flash that keeps settings preserves the saved PDP type, including the `ipv4` that 0.6.0 and older images set.
+The migration to the conditional /64 policy requires `dhcp.lan.interface=lan`, `ip6assign=60`, and no extra IPv6 policy options on the main LAN.
+It matches the stock 0.6.0 settings, with RA and DHCPv6 in server mode and the stock SLAAC settings.
+It also matches when RA and DHCPv6 are both disabled and the SLAAC settings are either stock or absent.
+The migration checks the saved values, so a manually configured LAN that matches also moves to the new policy.
+Each flash applies the profile's LAN address.
 The unchanged stock ESP and UDP port 500 rules are limited to IPv4.
 The image replaces odhcpd's init script. Running `apk upgrade odhcpd-ipv6only` restores the stock script, leaving the managed LAN IPv4-only until the next image flash.
 

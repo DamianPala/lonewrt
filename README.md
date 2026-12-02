@@ -141,7 +141,7 @@ In Tailscale, **[limit what the router can reach](docs/tailscale.md#limit-what-t
 - **IP versions.** A clean flash or button reset starts in Auto, using IPv4, IPv6 or both, depending on what your operator provides.
   To force one version, go to **Network → Interfaces**, edit **WWAN** and set **PDP Type** to **IPv4** or **IPv6**. Choose **IPv4/IPv6** for Auto.
   With an IPv6-only operator, the router uses CLAT to give your devices IPv4 access automatically. This needs DNS64 and IPv4 translation from the operator. The IPv6 path has yet to be tried on a live operator network.
-  An upgrade with **Keep settings** keeps your saved PDP type, including the IPv4 that 0.6.x and older images set, so such a router stays on IPv4 until you choose Auto. It updates the stock 0.6.0 and 0.6.1 LAN settings to share IPv6 when available and limits the stock IPsec firewall rules to IPv4. Custom LAN settings and edited or deleted rules stay as you left them. [LAN IPv6 and upgrade defaults](docs/network.md#ipv6-on-the-lan).
+  An upgrade with **Keep settings** keeps your saved PDP type, including the IPv4 that 0.6.0 and older images set, so such a router stays on IPv4 until you choose Auto. It updates the stock 0.6.0 LAN IPv6 policy so the LAN can share IPv6 when available, and limits the two firewall rules that match the stock IPsec rules to IPv4. Each flash applies the profile's LAN address. [LAN IPv6 and upgrade defaults](docs/network.md#ipv6-on-the-lan).
 - **Settings live in the image.** A button reset brings back the profile's settings, so a lasting change means a new build and a flash.
 
 ## Docs
