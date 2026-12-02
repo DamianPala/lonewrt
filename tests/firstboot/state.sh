@@ -64,4 +64,19 @@ state_expect 0 en 0 0
 
 # --- sysupgrade keeps the file (R84d)
 grep -qx '/etc/config/lw_state' /lib/upgrade/keep.d/lw-state || lw_fail "lw_state is not on the keep list"
+
+# R37f, R44c: stock sysupgrade includes bot state, saved SMS and the monthly counter database.
+mkdir -p /etc/lw-notify /etc/nlbwmon /root/sms-archive
+touch /etc/lw-notify/started /etc/lw-notify/names /etc/lw-notify/no-2g \
+    /etc/lw-notify/data-since /etc/lw-notify/devnames \
+    /etc/nlbwmon/20261201.db.gz /root/openwrt.log /root/sms-archive/saved.txt
+backup_list=$(sysupgrade -l)
+for path in /etc/lw-notify/started /etc/lw-notify/names /etc/lw-notify/no-2g \
+    /etc/lw-notify/data-since /etc/lw-notify/devnames \
+    /etc/nlbwmon/20261201.db.gz /root/openwrt.log /root/sms-archive/saved.txt; do
+    printf '%s\n' "$backup_list" | grep -qxF "$path" || lw_fail "$path is not on the backup list"
+done
+# D359: the stored balance has no SIM identity, so a replacement SIM must not inherit it.
+touch /etc/lw-notify/lastbal
+sysupgrade -l | grep -qxF /etc/lw-notify/lastbal && lw_fail "lastbal is on the backup list"
 echo ok

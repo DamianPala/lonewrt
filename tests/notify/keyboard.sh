@@ -142,19 +142,23 @@ expect_sent $((n + 1))
 lw_expect_eq "$(sent_text $((n + 1)))" "$HELLO" "greeting alone after the note went out"
 [ ! -e /etc/lw-notify/reset-note ] || lw_fail "reset note left after the greeting"
 
-# ---- not a reset: an image flashed with its state kept (sysupgrade -o) has state on flash but no
-# flag (an earlier image had no keyboard): the greeting alone, without the reset lines
-n=$(sent)
-rm -rf /etc/lw-notify /tmp/lw-notify
-mkdir -p /etc/lw-notify /tmp/lw-notify
-: >/etc/lw-notify/seen
-pass
-expect_sent $((n + 1))
-lw_expect_eq "$(sent_text $((n + 1)))" "$HELLO" "greeting on an image that kept its state"
-[ -e /etc/lw-notify/keyboard ] || lw_fail "no flag on an image that kept its state"
-[ ! -e /etc/lw-notify/reset-note ] || lw_fail "reset note on an image that kept its state"
-passes 2
-expect_sent $((n + 1))
+# ---- a kept-state flash with a missing or outdated keyboard marker sends the greeting alone
+for marker in missing old-keyboard; do
+    n=$(sent)
+    rm -rf /etc/lw-notify /tmp/lw-notify
+    mkdir -p /etc/lw-notify /tmp/lw-notify
+    [ "$marker" = missing ] || echo "$marker" >/etc/lw-notify/keyboard
+    data_since '2026-11-15 12:53'
+    pass
+    expect_sent $((n + 1))
+    lw_expect_eq "$(sent_text $((n + 1)))" "$HELLO" "greeting with $marker"
+    [ -s /etc/lw-notify/keyboard ] || lw_fail "no keyboard flag after the greeting"
+    [ "$(cat /etc/lw-notify/keyboard)" != old-keyboard ] || lw_fail "old keyboard flag was not replaced"
+    lw_expect_eq "$(cat /etc/lw-notify/data-since)" '2026-11-15 12:53' "kept data-since marker"
+    [ ! -e /etc/lw-notify/reset-note ] || lw_fail "reset note on an image that kept its state"
+    passes 2
+    expect_sent $((n + 1))
+done
 
 # ---- /help and /start carry the keyboard, also with the bot's name; an unknown command does not
 n=$(sent)

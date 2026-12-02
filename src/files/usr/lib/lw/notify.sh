@@ -31,7 +31,7 @@ NT_WALL=${LW_NOTIFY_WALL:-}
 NT_NTP=${LW_NOTIFY_NTP:-/var/state/dnsmasqsec}
 NT_OUT=$NT_DIR/outage
 NT_LASTBAL=$NT_DIR/lastbal
-# Present = the 2G backup message is off (R37c); a reset or a new flash removes /etc/lw-notify
+# Present = the 2G backup message is off (R37c); it follows the saved bot state (D359).
 NT_NO2G=$NT_DIR/no-2g
 # Who asked for the last restart from the chat, and when (R45a); present from the tap to the message
 # after the boot
@@ -659,22 +659,26 @@ nt_bot_name() {
     cat "$NT_RUN/botname"
 }
 
-# R37f: the first greeting also says the router was reset. The router cannot tell a button reset from
-# a flash (both start with an empty $NT_DIR), but an empty $NT_DIR with no flag is the only sign it
-# can trust: an image flashed with its state kept (sysupgrade -o, from an image before the keyboard)
-# has files there, and the greeting is sent for it too. A plain sysupgrade keeps /etc/config but not
-# $NT_DIR, so it counts as fresh. The mark is written at the first pass, before anything else writes
-# there, and lives until the greeting went out, so a Telegram outage or a restart of the router in
-# between does not lose it.
+# R37f, D359: a button reset or a flash without kept state starts with an empty $NT_DIR.
+# Kept-settings upgrades carry durable files and omit the keyboard flag. A populated
+# directory distinguishes that first greeting from a reset. Write the mark before anything
+# else writes there, so an outage or restart before the greeting does not lose the note.
 NT_KB_RESET=$NT_DIR/reset-note
+# R37f: kept by every kept-state path, so a kept flash is told from a reset even when no other
+# retained bot file existed yet.
+NT_STARTED=$NT_DIR/started
 
-# nt_reset_mark (R37f): at the first pass of a fresh state, the note that the greeting must carry the
-# reset lines. A flash that cannot be written leaves no note, so the lines are never claimed falsely.
+# nt_reset_mark (R37f): at the first pass with fresh state, record that the separate reset note is
+# due. If flash cannot be written, omit the note.
 nt_reset_mark() {
-    [ "$NT_TG" = 1 ] && [ ! -e "$NT_KB_FLAG" ] && [ ! -e "$NT_KB_RESET" ] || return 0
-    [ -z "$(ls -A "$NT_DIR" 2>/dev/null)" ] || return 0
+    if [ "$NT_TG" = 1 ] && [ ! -e "$NT_KB_FLAG" ] && [ ! -e "$NT_KB_RESET" ] &&
+        [ -z "$(ls -A "$NT_DIR" 2>/dev/null)" ]; then
+        mkdir -p "$NT_DIR"
+        : | lw_write_atomic "$NT_KB_RESET" || :
+    fi
+    [ -e "$NT_STARTED" ] && return 0
     mkdir -p "$NT_DIR"
-    : | lw_write_atomic "$NT_KB_RESET" || :
+    : | lw_write_atomic "$NT_STARTED" || :
 }
 
 # nt_reset_note_due: the state was fresh and the note has not gone out yet (R37f). The file holds

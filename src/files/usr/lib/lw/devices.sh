@@ -233,10 +233,9 @@ nt_cable_stations() {
     done
 }
 
-# R44c: when the counters started. nlbwmon's database and $NT_DIR are wiped by the same resets
-# (sysupgrade with or without -n, a factory reset; -o keeps both), so a missing mark means the
-# counters began at this boot. Written once, at the first pass with a synced clock, and after
-# nt_reset_mark in the pass, which reads an empty $NT_DIR as a reset (R37f).
+# R44c, D359: keep the start marker with bot state. A button reset or a fresh flash clears
+# both the marker and the separate nlbwmon database. Record the start after nt_reset_mark,
+# which relies on an empty $NT_DIR to detect a reset (R37f).
 NT_DATA_SINCE=$NT_DIR/data-since
 nt_data_mark() {
     [ ! -e "$NT_DATA_SINCE" ] && nt_clock_ok || return 0

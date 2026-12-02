@@ -1,0 +1,8 @@
+/etc/lw-notify/devnames
+/etc/lw-notify/names
+/etc/lw-notify/data-since
+/etc/lw-notify/no-2g
+/etc/lw-notify/started
+/etc/nlbwmon/
+/root/openwrt.log
+/root/sms-archive

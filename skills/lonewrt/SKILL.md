@@ -233,18 +233,35 @@ ssh root@<router> 'sysupgrade -n /tmp/fw.bin </dev/null >/tmp/lw-flash.log 2>&1 
 
 `-n` drops the old settings: the image sets everything from the profile at its first start. With presence on, that also erases the presence history and the device settings, as step 7.0b says.
 
-**Tailscale kept (R59b, D164).** When the new image has Tailscale (`grep -q '^tailscale ' image/<name>.manifest`, or the artifact's manifest) and the router is in an account (`ssh root@<router> test -s /etc/tailscale/tailscaled.state` exits 0), keep the Tailscale state, the root shell history (R32a, when the file exists), the presence history and the stored settings (R59h, when they exist), so the router stays in the account with its name, tag and key expiry and keeps its presence history; everything else still comes from the profile:
+**Tailscale kept (R59b, D164).** When the new image has Tailscale (`grep -q '^tailscale ' image/<name>.manifest`, or the artifact's manifest) and the router is in an account (`ssh root@<router> test -s /etc/tailscale/tailscaled.state` exits 0), keep the Tailscale state so the router stays in the account with its name, tag and key expiry. Also keep the root shell history (R32a), presence history, stored settings, saved device names, the 2G alert setting, monthly data counters and their start date, log and SMS archive when they exist (R59h). Settings outside the archive come from the profile.
 
 ```sh
-ssh root@<router> 'archive=$(mktemp /tmp/lw-ts-keep.XXXXXX) &&
-    tar -czf "$archive" -C / etc/tailscale $(test -f /root/.ash_history && echo root/.ash_history) $(test -d /etc/lw-presence && echo etc/lw-presence) $(test -f /etc/config/lw_state && echo etc/config/lw_state) &&
+ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
+    archive=$(mktemp /tmp/lw-ts-keep.XXXXXX) &&
+    trap "rm -f -- \"\$archive\"" EXIT &&
+    tar -czf "$archive" -C / etc/tailscale \
+        $(test -f /root/.ash_history && echo root/.ash_history) \
+        $(test -d /etc/lw-presence && echo etc/lw-presence) \
+        $(test -f /etc/config/lw_state && echo etc/config/lw_state) \
+        $(test -f /etc/lw-notify/devnames && echo etc/lw-notify/devnames) \
+        $(test -f /etc/lw-notify/names && echo etc/lw-notify/names) \
+        $(test -f /etc/lw-notify/data-since && echo etc/lw-notify/data-since) \
+        $(test -f /etc/lw-notify/no-2g && echo etc/lw-notify/no-2g) \
+        $(test -f /etc/lw-notify/started && echo etc/lw-notify/started) \
+        $(test -d /etc/nlbwmon && echo etc/nlbwmon) \
+        $(test -f /root/openwrt.log && echo root/openwrt.log) \
+        $(test -d /root/sms-archive && echo root/sms-archive) &&
+    bytes=$(wc -c <"$archive") &&
+    space=$(df -Pk /tmp) &&
+    free=$(printf "%s\n" "$space" | awk "NR == 2 { print \$4 }") &&
+    [ "$free" -ge "$(((bytes + 1023) / 1024))" ] &&
     mv -f "$archive" /tmp/lw-ts-keep.tar.gz &&
-    tar -tzf /tmp/lw-ts-keep.tar.gz | grep -qx etc/tailscale/tailscaled.state && echo kept'
+    tar -tzf /tmp/lw-ts-keep.tar.gz | grep -qx etc/tailscale/tailscaled.state && echo kept' &&
 ssh root@<router> 'sysupgrade -f /tmp/lw-ts-keep.tar.gz /tmp/fw.bin </dev/null >/tmp/lw-flash.log 2>&1 &'
 ```
 
-No `kept` line means no flash: report it. When the person wants the router out of the account (another account, a router given away), use `-n` as above.
-The archive holds the presence files as they are on the flash at this moment, which is the state the backup of 7.2 saved. Presence samples taken after that backup are lost, and the skill takes no step for them (R59h).
+The archive check requires room in `/tmp` for the copy OpenWrt makes during the flash. No `kept` line means no flash: report it. When the person wants the router out of the account (another account, a router given away), use `-n` as above.
+The flash archive captures the presence files in step 7.4. Presence samples taken after that archive is created are lost (R59h).
 After the start, `ssh root@<router> lw-tailscale status` shows `state=added` with the same `name=` within about 5 minutes, and the chat gets no new link.
 
 The router is back after about 2 minutes; LTE and the tunnel are up then or within another minute. Tell the person; do not poll in a loop for longer than a few minutes.
