@@ -39,24 +39,31 @@ done
 [ ${#scenarios[@]} -gt 0 ] || { echo "no scenario matches: ${picks[*]}" >&2; exit 2; }
 
 # shellcheck disable=SC2329 # called from the trap below
-descendants() {
-    local c
-    for c in $(pgrep -P "$1"); do
-        echo "$c"
-        descendants "$c"
+interrupt() {
+    local pid
+    trap '' INT TERM
+    for pid in $(jobs -pr); do
+        kill -TERM -- "-$pid" 2>/dev/null || true
     done
+    wait || true
+    exit 130
 }
-# Scenarios stop their guests on TERM; pass an INT or TERM on to the build and all scenarios, so no
-# QEMU outlives the run. Everything long runs as a background job: bash runs a trap only after a
-# foreground child has finished, but at once while it sits in `wait`.
-# shellcheck disable=SC2046 # one PID per word
-trap 'kill $(descendants $$) 2>/dev/null; wait; exit 130' INT TERM
+# Give each background job its own group so a signal reaches builds launched by scenarios too.
+# Scenario TERM handlers stop their guests. Bash handles signals promptly while waiting for jobs.
+set -m
+trap interrupt INT TERM
 
 t0=$SECONDS
 mkdir -p "$VMWORK/logs"
-"$VMDIR/build-image.sh" "${overlay[@]}" >"$VMWORK/logs/build-image.out" &
+build_out=
+trap '[ -z "$build_out" ] || rm -f -- "$build_out"' EXIT
+# Another runner can publish to build-image.out before this one reads its own builder's result.
+build_out=$(mktemp "$VMWORK/logs/build-image.XXXXXX")
+"$VMDIR/build-image.sh" "${overlay[@]}" >"$build_out" &
 wait $!
-img=$(tail -n1 "$VMWORK/logs/build-image.out")
+img=$(tail -n1 "$build_out")
+mv -f -- "$build_out" "$VMWORK/logs/build-image.out"
+build_out=
 export LWVM_IMAGE_DIR=$img
 echo "image $img ($(cat "$img/overlay.txt")), build/check $((SECONDS - t0)) s"
 

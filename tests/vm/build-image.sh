@@ -12,6 +12,8 @@ VMDIR="$(cd "$(dirname "$0")" && pwd)"
 FW="$(cd "$VMDIR/../.." && pwd)"
 LW_WORK=${LW_WORK:-$FW/work}
 VMWORK=${LWVM_WORK:-$LW_WORK/vm}
+# shellcheck source=tests/vm/build-lock.bash
+source "$VMDIR/build-lock.bash"
 IB_TAR=$VMWORK/dl/openwrt-imagebuilder-25.12.6-x86-64.Linux-x86_64.tar.zst
 IB=$VMWORK/ib
 # shellcheck disable=SC2034  # read by install_extra_packages in pinned-packages.sh
@@ -187,4 +189,4 @@ prune_images() {
     done
 }
 
-main "$@"
+vm_locked_build "$VMWORK" main "$@"

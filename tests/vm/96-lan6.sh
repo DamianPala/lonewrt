@@ -158,15 +158,13 @@ served() {
 # ---- the scenario ----------------------------------------------------------------------------------
 
 mkdir -p "$VMWORK/logs"
-lock=()
-[ -z "${LWVM_BUILD_LOCK:-}" ] || lock=(flock "$LWVM_BUILD_LOCK")
 # run-all.sh builds the image of this tree (or of its --overlay) once and hands it over in
 # LWVM_IMAGE_DIR; started alone, the scenario builds its own
 if [ -f "${LWVM_IMAGE_DIR:-/nonexistent}/disk.img" ]; then
     IMG=$LWVM_IMAGE_DIR
     echo "  ok    image of the runner ($IMG)"
 else
-    IMG=$(LWVM_NO_CURRENT=1 "${lock[@]}" "$VMDIR/build-image.sh" 2>"$VMWORK/logs/lan6-image.log" | tail -n1) || true
+    IMG=$(LWVM_NO_CURRENT=1 "$VMDIR/build-image.sh" 2>"$VMWORK/logs/lan6-image.log" | tail -n1) || true
     [ -f "$IMG/disk.img" ] || { echo "  FAIL  image build (see $VMWORK/logs/lan6-image.log)"; exit 1; }
     echo "  ok    image build (the render of this tree)"
 fi

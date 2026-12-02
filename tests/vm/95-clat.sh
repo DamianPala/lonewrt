@@ -266,10 +266,22 @@ check "R76c: one helper, one device, one set of rules after the second setup" on
 gcheck "R12c, R76c: wwan was not restarted by it (its uptime kept counting from $UP0), no failure counted" \
     "[ \"\$(ubus call network.interface.wwan status | jsonfilter -e '@.uptime')\" -gt $UP0 ] && [ ! -e /etc/wwan-recover.state ]"
 gcheck "R76: TCP to 8.8.8.8 works again" 'r=$(echo hello | timeout 6 nc 8.8.8.8 80); [ "$r" = "lwvm-nat64 8.8.8.8" ]'
-gcheck "the helper dies twice more: three setups leave one helper, one device, one set of rules" \
-    'for _ in 1 2; do kill "$(cat /var/run/464-wwan_6_4.pid)"; sleep 1; /usr/sbin/wwan-recover; sleep 3; done
-     [ "$(ps w | grep -c "[4]64xlatcfg")" = 1 ] && [ "$(ip -o link show | grep -c " 464-wwan_6_4")" = 1 ] &&
-     [ "$(ip -6 rule | grep -c "lookup prelocal")" = 1 ]' 240
+gcheck "the helper dies twice more: each recovery leaves one helper, one device, one set of rules" \
+    'for setups in 3 4; do
+        kill "$(cat /var/run/464-wwan_6_4.pid)" || exit 1
+        i=0
+        until [ "$(ps w | grep -c "[4]64xlatcfg")" = 0 ]; do
+            i=$((i + 1)); [ "$i" -lt 20 ] || exit 1; sleep 1
+        done
+        /usr/sbin/wwan-recover
+        i=0
+        until [ "$(logread | grep -c "lw-clat: translated IPv4 is up")" = "$setups" ] &&
+            [ "$(ps w | grep -c "[4]64xlatcfg")" = 1 ] &&
+            [ "$(ip -o link show | grep -c " 464-wwan_6_4")" = 1 ] &&
+            [ "$(ip -6 rule | grep -c "lookup prelocal")" = 1 ]; do
+            i=$((i + 1)); [ "$i" -lt 20 ] || exit 1; sleep 2
+        done
+     done' 240
 
 # ---- the end of a session (R76b, R76c) -----------------------------------------------------------------------
 echo "# the session ends: ifdown of wwan, no ifup after it"
