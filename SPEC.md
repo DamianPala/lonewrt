@@ -737,7 +737,7 @@ The image relies on these fields of Tailscale's state as `tailscale status --jso
   - **R63e:** Tailscale failures cannot restart the router, change the modem or `wwan`, or delay link repair (R14 to R21) or the session watcher (R49). Link repair and the session watcher read no Tailscale state.
     - *scenario* given a tailscale image whose Tailscale service is killed every minute, when the router runs for an hour with working LTE, then `wwan-recover` logs no offline cycle and the router does not restart
   - **R63f:** A profile with `TS_ENABLED='0'` and a non-empty `TS_AUTHKEY` or `TS_ADVERTISE_LAN='1'` stops the build with the key's name.
-  - **R63g:** When the `tailscale` package of a build has a version other than those the tests' stand-in CLI was made from (now 1.104.1), `build.sh` writes a warning that names the version and builds the image.
+  - **R63g:** When the `tailscale` package of a build has a version other than those the tests' stand-in CLI was made from or that were checked against it (now 1.104.1, and 1.104.6, whose release notes for 1.104.2 to 1.104.6 change none of the commands `lw-tailscale` runs: `status --json`, `set`, `up`; checked 2026-12-03 at tailscale.com/changelog), `build.sh` writes a warning that names the version and builds the image.
     - *cmd* `tests/build/run.sh` expects the warning for a package version not on the list and no warning for 1.104.1 (expected)
 
 #### Settings and firewall
