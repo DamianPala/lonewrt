@@ -108,6 +108,10 @@ The transcript format and the options are in `tools/tg-preview/README.md`; `tool
 The texts in the presence pictures are DejaVu Sans, pre-rendered into `src/files/usr/share/lw/presence/glyphs.txt` (SPEC R86f, D316); the router has no font engine and the image no font package.
 `tools/glyph-atlas/atlas.py` writes that file from the shipped dictionaries; run it by hand (`uv run --with pillow --with fonttools python tools/glyph-atlas/atlas.py`) when a dictionary brings a new letter into a month, weekday or legend text. `build.sh` never runs it. `tests/notify/pic-atlas.sh` fails until you do. Details: `tools/glyph-atlas/README.md`.
 
+## Flash budget
+
+The tailscale image shares 180 flash blocks between its root and the writable overlay; [`flash-budget.md`](flash-budget.md) has the split, what grows on the overlay and how far the root size limit (R63a) can move.
+
 ## Release
 
 The release version is the one line of `VERSION` at the repository root (`0.6.0`; a pre-release is `0.7.0-rc.1`, SPEC R3b).
