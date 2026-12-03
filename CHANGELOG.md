@@ -5,6 +5,7 @@
 ### Changed
 
 - **Licence:** lonewrt is now under the PolyForm Noncommercial License 1.0.0: free for personal, noncommercial use and for noncommercial organisations; commercial use needs a licence (office@damianpala.com). Version 0.9.0 and earlier stay under MIT
+- The size limit of a Tailscale image's root is 16 300 000 bytes instead of 15 500 000, which leaves room for new packages while the router keeps at least 3 MiB of free space
 
 ## [0.9.0] - 2026-11-30
 

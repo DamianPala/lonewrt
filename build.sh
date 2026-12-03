@@ -69,7 +69,7 @@ TS_MARKER_REL=etc/config/tailscale
 # stand-in against it.
 TS_STANDIN_VERSIONS=(1.104.1)
 # R63a, D138: the most the root file system of a tailscale image may take, in bytes
-TS_ROOT_MAX_BYTES=15500000
+TS_ROOT_MAX_BYTES=16300000
 
 # Scratch directory of this run: the rendered overlay with the profile's secrets, ImageBuilder output
 TMP=

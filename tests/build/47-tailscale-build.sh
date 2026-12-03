@@ -7,7 +7,7 @@
 #   - /etc/lw-build of a tailscale image gets the line tailscale=<package version> (R63b), another
 #     image keeps its four lines, and the overlay of the other image holds no Tailscale file;
 #   - the key file is 0600 (R64b);
-#   - a root file system of 15 500 000 bytes passes, one byte more stops the build with no new
+#   - a root file system of 16 300 000 bytes passes, one byte more stops the build with no new
 #     image (R63a), and only for a tailscale image;
 #   - a package version other than 1.104.1 builds with a warning that names it, a revision of
 #     1.104.1 and 1.104.10 are told apart (R63g);
@@ -98,12 +98,12 @@ key=$FAKE_LOG/files/etc/tailscale/lw-authkey
 [ -f "$I/fake-full-sysupgrade.bin" ] || fail "a good tailscale build published no image"
 ! grep -qF "$FAKE_TS_AUTHKEY" <<<"$err" || fail "the build output shows the auth key"
 
-# R63a: 15 500 000 bytes pass, one more stops the build with nothing new in image/
+# R63a: 16 300 000 bytes pass, one more stops the build with nothing new in image/
 newlog
-FAKE_ROOT_SIZE=15500000 tsbuild fake-full >/dev/null 2>&1 || fail "R63a: a root of 15 500 000 bytes was refused"
+FAKE_ROOT_SIZE=16300000 tsbuild fake-full >/dev/null 2>&1 || fail "R63a: a root of 16 300 000 bytes was refused"
 before=$(listing "$I")
 newlog
-FAKE_ROOT_SIZE=15500001 expect_fail_with "the root file system of the image is 15500001 bytes, over the limit of 15500000" \
+FAKE_ROOT_SIZE=16300001 expect_fail_with "the root file system of the image is 16300001 bytes, over the limit of 16300000" \
     tsbuild fake-full
 [ "$(listing "$I")" = "$before" ] || fail "R63a: a root over the limit changed image/: $(listing "$I")"
 

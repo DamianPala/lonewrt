@@ -302,6 +302,6 @@ grep -qF "option log_stdout '0'" "$R/etc/config/tailscale" || fail "R63h: the im
 [ "$(grep -rlaF "$FAKE_TS_AUTHKEY" "$R")" = "$R/etc/tailscale/lw-authkey" ] ||
     fail "R64b: the auth key is in other files than lw-authkey"
 root_bytes=$(tar -tvf "$I/fake-full-sysupgrade.bin" --wildcards '*/root' | awk '{print $3}')
-[ "$root_bytes" -le 15500000 ] || fail "R63a: the root of the tailscale image is $root_bytes bytes"
+[ "$root_bytes" -le 16300000 ] || fail "R63a: the root of the tailscale image is $root_bytes bytes"
 echo "tailscale image: tailscale $ts_version, root $root_bytes bytes" >&2
 echo "ok: $(stat -c %s "$DI/generic-sysupgrade.bin") bytes (scratch image, removed with the test)"

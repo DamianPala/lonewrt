@@ -59,7 +59,7 @@ They are the only packages in the image that do not come from OpenWrt's signed f
 
 An image is about 9.9 MB.
 What it does not take of the router's system partition (29 MiB) holds the settings, the persistent log, the data counters and the SMS archive: about 12.5 MiB with the package set of release 0.2.1, where it was measured; `tmux`, `mtr-nojson` and `vim` add about 0.7 MB to the root, so expect about 0.6 MiB less (estimate, D167).
-An image with `TS_ENABLED='1'` has a root file system about 8 MB larger (D134), and `build.sh` stops above 15 500 000 bytes of it (R63a).
+An image with `TS_ENABLED='1'` has a root file system about 8 MB larger (D134), and `build.sh` stops above 16 300 000 bytes of it (R63a).
 
 ## Changing the list
 
