@@ -21,19 +21,24 @@ fb_expect system.@system[0].log_size 1024
 fb_expect lonewrt.log.level info
 fb_expect system.@system[0].cronloglevel 9
 
-# WiFi: both radios, one SSID and the card's key, psk2, 802.11r, PL, schedule off
+# WiFi: both radios, one SSID and the card's key, psk2, 802.11r, k and v, PL, schedule off; the
+# range defaults of D362 (5 GHz on channel 100 at 40 MHz), no noscan (D363)
 for r in radio0 radio1; do
     fb_expect wireless.$r.country PL
-    fb_expect wireless.$r.channel auto
     fb_expect wireless.$r.disabled "<unset>"
     fb_expect wireless.default_$r.ssid OpenWrt-LTE
     fb_expect wireless.default_$r.key "$wifi"
     fb_expect wireless.default_$r.encryption psk2
     fb_expect wireless.default_$r.ieee80211r 1
+    fb_expect wireless.default_$r.ieee80211k 1
+    fb_expect wireless.default_$r.bss_transition 1
     fb_expect wireless.default_$r.disabled "<unset>"
 done
+fb_expect wireless.radio0.channel auto
 fb_expect wireless.radio0.htmode HT20
-fb_expect wireless.radio1.htmode VHT80
+fb_expect wireless.radio0.noscan "<unset>"
+fb_expect wireless.radio1.channel 100
+fb_expect wireless.radio1.htmode VHT40
 fb_expect wifi_schedule.@global[0].enabled 0
 
 # LTE: QMI, LTE only, empty APN; no band target

@@ -15,8 +15,8 @@ A missing key, an unknown key, a key given twice, an empty value where none is a
 | `WIFI_SSID` | the Wi-Fi name, one network on both bands; 1 to 32 characters | not allowed |
 | `WIFI_KEY` | the Wi-Fi password, 8 to 63 printable ASCII characters | drawn, see [Passwords and the card](#passwords-and-the-card) |
 | `WIFI_COUNTRY` | two-letter regulatory country in capitals, e.g. `PL`; set it to the country the router runs in | not allowed |
-| `WIFI_CHANNEL_2G`, `WIFI_CHANNEL_5G` | `auto` or a channel number | not allowed |
-| `WIFI_HTMODE_2G`, `WIFI_HTMODE_5G` | the channel width: `HT20`, `HT40`, `VHT80`... | not allowed |
+| `WIFI_CHANNEL_2G`, `WIFI_CHANNEL_5G` | `auto` or a channel number; `generic.conf` has `auto` for 2.4 GHz and `100` for 5 GHz, a DFS channel with the highest power in Europe: the 5 GHz network starts 1 to 2 minutes after each start (radar check) and moves when radar appears | not allowed |
+| `WIFI_HTMODE_2G`, `WIFI_HTMODE_5G` | the channel width: `HT20`, `HT40`, `VHT40`, `VHT80`... `generic.conf` has `HT20` and `VHT40`, which favour range over speed; `VHT80` is faster and reaches less far | not allowed |
 | `ROOT_PASSWORD` | the root password in clear text, 8 to 63 printable ASCII characters; the build hashes it and the image holds only the hash. Set this or `ROOT_PASSWORD_HASH`, not both | drawn when both are empty |
 | `ROOT_PASSWORD_HASH` | the root password as a crypt(3) hash (it starts with `$`), e.g. from `openssl passwd -6` | drawn when both are empty |
 | `SSH_KEYS` | public SSH keys of the people who may log in as root, separated by `;`, see [SSH keys](#ssh-keys) | only the keys of the profile's folder, if any |

@@ -55,7 +55,7 @@ These move with small edits:
 ### 1. Target, packages and image name
 
 - `build.sh`: `IB_TAR` (the ImageBuilder file name), `PROFILE=zte_mf289f` in the ImageBuilder call, and the glob that finds the image after `make image` (`*-$name-*-squashfs-sysupgrade.bin`; other routers name it `.itb` or differently). `build.sh` always publishes it as `image/<name>-sysupgrade.bin`, so nothing after it depends on the ImageBuilder's name.
-- `deps.lst`: the ImageBuilder URL and sha256. The `dl.eko.one.pl` folder of `modemband` and `modemdata` carries the CPU architecture (`arm_cortex-a7_neon-vfpv4` for ipq40xx). The `rescue` group holds MF289F images.
+- `deps.lst`: the ImageBuilder URL and sha256. The `dl.eko.one.pl` folder of `modemband`, `modemdata` and `usteer-ng` carries the CPU architecture (`arm_cortex-a7_neon-vfpv4` for ipq40xx). The `rescue` group holds MF289F images.
 - Packages: the ImageBuilder's device profile brings the modem and Wi-Fi drivers. Check its default packages for `kmod-usb-net-qmi-wwan` (or the MBIM one), `kmod-usb-serial-option` and `uqmi`.
   - A driver the new profile lacks goes into `PACKAGES` of `build.sh` and its own row of `packages.md`.
   - `tests/build/60-images.sh` (full `tests/build/run.sh` only) compares the two but leaves the device's default set out of the comparison; its filter changes with the default set.

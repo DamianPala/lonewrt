@@ -1,6 +1,6 @@
 # What goes over the network
 
-The build downloads the ImageBuilder and the official packages from `downloads.openwrt.org`, the modem tools `modemband` and `modemdata` from `dl.eko.one.pl`, the Polish OpenWrt site that packages them, and three LuCI apps for the modem, the bands and SMS from 4IceG's GitHub releases.
+The build downloads the ImageBuilder and the official packages from `downloads.openwrt.org`, the modem tools `modemband` and `modemdata` and the Wi-Fi steering daemon `usteer-ng` with its LuCI app from `dl.eko.one.pl`, the Polish OpenWrt site that packages them, and three LuCI apps for the modem, the bands and SMS from 4IceG's GitHub releases.
 When the host has no GNU awk, `fetch-deps.sh` also downloads gawk from `archive.ubuntu.com`.
 
 The ImageBuilder, the third-party packages and the test files are pinned by sha256 in `deps.lst`.

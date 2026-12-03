@@ -128,7 +128,7 @@ This is why images are flashed only after `sysupgrade -T` passes, and why the ke
 ## New OpenWrt version
 
 1. Change the version in `build.sh` and `tests/vm/build-image.sh` (`IB_TAR`), `fetch-deps.sh` (file names in `unpack_rootfs`) and `deps.lst` (URLs and sha256 from the `sha256sums` file of each download directory).
-2. Fetch the third-party `.apk` files again for that version: the feed `dl.eko.one.pl/openwrt-<release>/packages/<arch>/base/` for `modemband` and `modemdata`, the GitHub releases of 4IceG for the `luci-app-*`.
+2. Fetch the third-party `.apk` files again for that version: the feed `dl.eko.one.pl/openwrt-<release>/packages/<arch>/base/` for `modemband`, `modemdata`, `usteer-ng` and `luci-app-usteer-ng`, the GitHub releases of 4IceG for the `luci-app-*`.
 3. Compare the default configuration with what `zz-lw-config` changes (it sets only the differences).
 4. Refresh the x86 rootfs for the tests. Then `tests/configurator/run.sh` compares the configurator's zone table with LuCI's `zoneinfo.uc` of that rootfs; copy the new table into `configurator/index.html` when they differ (the build fills an empty `TIMEZONE` from it, SPEC R3c).
 5. Read `/usr/bin/watchcat.sh` and `/etc/init.d/watchcat` of the new `watchcat` package against the five edits of `watchcat-handler.sh` (the build stops, naming the file, on another sha256 or an anchor not exactly once): the loop over `$ping_hosts` of `watchcat_monitor_network` still emptied by the line after `mm_iface_name`, the silence test still after it, the instance of `restart_iface` still ending at the anchor. Change the edits and the pins; `tests/run-all.sh watchcat` runs the worker and the init script from the cached package.

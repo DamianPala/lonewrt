@@ -22,6 +22,8 @@ extra e1b0313ff57fe362b301fce26370c9149025b9837d52995e15eaa5bec7d0bc00 dl/extra/
 extra 1bdc224d1843c0d4a92d0312de6a266c761c08ece22ad330eb523d5a6d2dbea2 dl/extra/luci-app-modemband-1.0.31-r20260215.apk https://github.com/4IceG/luci-app-modemband/releases/download/1.0.31-r20260215/luci-app-modemband-1.0.31-r20260215.apk
 extra 9842b779b2218d6a73dde70bbd4569d98fc3047ba139c951b8c374edc93d8132 dl/extra/luci-app-modemdata-1.0.32-r20260709.apk https://github.com/4IceG/luci-app-modemdata/releases/download/1.0.32-r20260709/luci-app-modemdata-1.0.32-r20260709.apk
 extra 3335a54b49725e6b1d0fe582e54edd6a9db2e257fd5eb8bf8a0f955a98053160 dl/extra/luci-app-sms-tool-js-2.0.42-r20260831.apk https://github.com/4IceG/luci-app-sms-tool-js/releases/download/2.0.42-r20260831/luci-app-sms-tool-js-2.0.42-r20260831.apk
+extra e73095a5b3cbdb30370a6a256de7cbbd68c417f3edb36d11f17941b78ed7fa3a dl/extra/usteer-ng-2026.08.10~2ad4a528-r1.apk https://dl.eko.one.pl/openwrt-25.12/packages/arm_cortex-a7_neon-vfpv4/base/usteer-ng-2026.08.10~2ad4a528-r1.apk
+extra 86ec74fdf5ae2a40a7182ac10159db9737a7816075a32adcd213c9ed0b57521d dl/extra/luci-app-usteer-ng-0.260329.74742.apk https://dl.eko.one.pl/openwrt-25.12/packages/arm_cortex-a7_neon-vfpv4/base/luci-app-usteer-ng-0.260329.74742.apk
 
 gawk 125782ea78a32a9df4e9b7ef49f458dc57f2b81473658c73a5a5930f950ea330 tools/deb/gawk_1%3a5.3.2-1ubuntu1.1_amd64.deb https://archive.ubuntu.com/ubuntu/pool/main/g/gawk/gawk_5.3.2-1ubuntu1.1_amd64.deb
 gawk 03da23292f00cfbc2cc96379d2f1fdf9595a06498e218779408c58228525efa8 tools/deb/libsigsegv2_2.15-1build1_amd64.deb https://archive.ubuntu.com/ubuntu/pool/universe/libs/libsigsegv/libsigsegv2_2.15-1build1_amd64.deb

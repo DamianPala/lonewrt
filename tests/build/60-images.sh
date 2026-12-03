@@ -127,6 +127,21 @@ check_luci() {
         fail "R89: the presence page names an address outside the router"
 }
 
+# check_wifi ROOTFS: R99, R101, D360, D361. Every image holds the mesh-capable wpad (the string is
+# from the mesh code the basic build leaves out), usteer-ng's daemon with its init script enabled
+# for every start and its LuCI page, and the first-start script writes no usteer setting, so the
+# package's defaults rule. The manifest check says the package names; this says what is in the files.
+check_wifi() {
+    local r=$1
+    [ -x "$r/usr/sbin/wpad" ] || fail "R99: the image has no /usr/sbin/wpad"
+    grep -qa 'Failed to init mesh in driver' "$r/usr/sbin/wpad" || fail "R99: /usr/sbin/wpad is not the mesh build"
+    [ -x "$r/sbin/usteerd" ] || fail "R101: the image has no /sbin/usteerd"
+    [ -x "$r/etc/init.d/usteer" ] || fail "R101: the image has no usteer init script"
+    compgen -G "$r/etc/rc.d/S[0-9][0-9]usteer" >/dev/null || fail "R101: the image does not enable usteer in /etc/rc.d"
+    [ -f "$r/www/luci-static/resources/view/usteer/usteer.js" ] || fail "R101: the image has no LuCI page of usteer-ng"
+    ! grep -qE '^[^#]*usteer' "$r/$UD" || fail "R101: the first-start script writes a usteer setting"
+}
+
 # check_clat ROOTFS: R76e, R76 to R76d. Every image holds what the translation of an IPv6-only
 # session needs: netifd's protocol 464xlat with its helper, the kernel module nat46 of the kernel of
 # this very image, and lonewrt's check and the hotplug file that starts it, which pass the syntax
@@ -180,7 +195,7 @@ done
 
 # build.sh installs exactly the "Included" table minus the default-set row and the rows marked as a
 # tailscale image's only, which it adds as TS_PACKAGES for a tailscale profile (R63)
-DEFAULT_SET='uqmi|kmod-usb-net-qmi-wwan|kmod-usb-serial-option|wpad-basic-mbedtls|firewall4|dnsmasq|dropbear'
+DEFAULT_SET='uqmi|kmod-usb-net-qmi-wwan|kmod-usb-serial-option|firewall4|dnsmasq|dropbear'
 packages_in Included | grep -qxE "$DEFAULT_SET" || fail "packages.md \"Included\" has no row of the default set"
 ts_want=$(ts_packages_in | sort)
 [ -n "$ts_want" ] || fail "packages.md \"Included\" has no row marked $TS_NOTE"
@@ -190,11 +205,11 @@ have=$(packages_of "$FW/build.sh")
 ts_have=$(sed -n 's/^TS_PACKAGES=(\(.*\))$/\1/p' "$FW/build.sh" | tr ' ' '\n' | sort)
 [ "$ts_want" = "$ts_have" ] || fail "build.sh TS_PACKAGES differ from packages.md: $(diff <(echo "$ts_want") <(echo "$ts_have") | tr '\n' ' ')"
 
-# The VM bench installs the same list without the packages no VM test uses, plus the device
-# defaults that the x86 profile does not bring (tests/vm/README.md)
+# The VM bench installs the same list without the packages no VM test uses (usteer-ng is built for
+# the router's CPU), plus the device defaults that the x86 profile does not bring (tests/vm/README.md)
 vm_want=$({
-    grep -vxE 'speedtestcpp|qrencode|libjpeg-turbo-utils|tmux|mtr-nojson|vim' <<<"$have"
-    printf '%s\n' uqmi kmod-usb-net-qmi-wwan kmod-usb-serial-option wpad-basic-mbedtls
+    grep -vxE 'speedtestcpp|qrencode|libjpeg-turbo-utils|tmux|mtr-nojson|vim|usteer-ng|luci-app-usteer-ng' <<<"$have"
+    printf '%s\n' uqmi kmod-usb-net-qmi-wwan kmod-usb-serial-option
 } | sort)
 vm_have=$(packages_of "$FW/tests/vm/build-image.sh")
 [ "$vm_want" = "$vm_have" ] ||
@@ -218,6 +233,7 @@ check_qmi "$R"
 check_watchcat "$R"
 check_clat "$R"
 check_luci "$R"
+check_wifi "$R"
 cmp -s "$R/etc/init.d/odhcpd" "$FW/src/files/etc/init.d/odhcpd" ||
     fail "generic image does not contain the LAN IPv6 odhcpd init"
 assert_absent "$R" "${LW_VALUES[@]}" "${FAKE_VALUES[@]}"
@@ -271,6 +287,7 @@ check_qmi "$R"
 check_watchcat "$R"
 check_clat "$R"
 check_luci "$R"
+check_wifi "$R"
 assert_present "$R" "${FAKE_VALUES[@]}"
 assert_absent "$R" "${LW_VALUES[@]}"
 grep -qxF '0 10 * * 1 /usr/sbin/lw-notify balance' "$R/etc/crontabs/root" ||

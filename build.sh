@@ -44,6 +44,7 @@ IB_TAR=$LW_WORK/dl/openwrt-imagebuilder-25.12.6-ipq40xx-generic.Linux-x86_64.tar
 
 # The "Included" table of packages.md (SPEC R2); the device profile adds the default set.
 PACKAGES=(
+    wpad-mesh-mbedtls usteer-ng luci-app-usteer-ng
     luci luci-ssl luci-proto-qmi luci-proto-wireguard wireguard-tools
     watchcat luci-app-watchcat
     sms-tool comgt luci-app-sms-tool-js
@@ -56,9 +57,9 @@ PACKAGES=(
     tmux mtr-nojson vim
     464xlat kmod-nat46
 )
-# The "Removed" table of packages.md (SPEC R2, D167): packages of the device's default set the image
-# does not want; run_imagebuilder passes each to ImageBuilder as -name
-REMOVED_PACKAGES=(ppp ppp-mod-pppoe kmod-ppp kmod-pppoe kmod-pppox)
+# The "Removed" table of packages.md (SPEC R2, D167, D360): packages of the device's default set the
+# image does not want; run_imagebuilder passes each to ImageBuilder as -name
+REMOVED_PACKAGES=(ppp ppp-mod-pppoe kmod-ppp kmod-pppoe kmod-pppox wpad-basic-mbedtls)
 # The "Included" rows marked "only with TS_ENABLED='1'" (SPEC R63): added for a tailscale image only
 TS_PACKAGES=(tailscale kmod-tun)
 # A file only a tailscale image has, in the overlay render.py made (src/render.py TS_CONFIG_REL): the

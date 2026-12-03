@@ -215,7 +215,8 @@ if uci -q get uhttpd.main >/dev/null; then
     uci commit uhttpd
 fi
 
-# WiFi: both radios (radio0 2.4 GHz, radio1 5 GHz on the MF289F), one SSID, fast roaming
+# WiFi: both radios (radio0 2.4 GHz, radio1 5 GHz on the MF289F), one SSID, fast roaming and the
+# 802.11k and 802.11v reports usteer-ng steers by (R99 to R102)
 for r in radio0 radio1; do
     uci set wireless."$r".country="$P_WIFI_COUNTRY"
     uci set wireless."$r".cell_density='0'
@@ -223,7 +224,9 @@ for r in radio0 radio1; do
 done
 uci set wireless.radio0.channel="$P_WIFI_CHANNEL_2G"
 uci set wireless.radio0.htmode="$P_WIFI_HTMODE_2G"
-uci set wireless.radio0.noscan='1'
+# D363: no noscan, so a 40 MHz profile on 2.4 GHz gives way to neighbours as 802.11n requires;
+# deleted also on a kept flash, which runs this block again
+uci -q delete wireless.radio0.noscan
 uci set wireless.radio1.channel="$P_WIFI_CHANNEL_5G"
 uci set wireless.radio1.htmode="$P_WIFI_HTMODE_5G"
 for iface in default_radio0 default_radio1; do
@@ -236,6 +239,9 @@ for iface in default_radio0 default_radio1; do
     uci set wireless."$iface".ieee80211r='1'
     uci set wireless."$iface".ft_over_ds='0'
     uci set wireless."$iface".ft_psk_generate_local='1'
+    # R100, D360: 802.11k neighbour reports and 802.11v BSS transition; the second needs the mesh wpad
+    uci set wireless."$iface".ieee80211k='1'
+    uci set wireless."$iface".bss_transition='1'
     uci -q delete wireless."$iface".disabled
 done
 uci commit wireless

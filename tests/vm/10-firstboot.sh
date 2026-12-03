@@ -36,20 +36,22 @@ gcheck "watchcat wwan_soft restarts the interface after ${link_after}s (R14a)" \
      [ \"\$(uci get watchcat.wwan_soft.mode)\" = restart_iface ] &&
      [ \"\$(uci get watchcat.wwan_soft.period)\" = '$link_after' ]"
 
-# WiFi: both bands, one SSID and key, psk2, 802.11r, country and channels from the profile
+# WiFi: both bands, one SSID and key, psk2, 802.11r, k and v (R100), country and channels from the profile
 card_wifi=$(card_value wifi)
 card_root=$(card_value root)
 # an empty password in the profile means a drawn one on the card; without it the checks below skip
 [ -n "$(profile_value WIFI_KEY)" ] || check "password card has wifi= (R33)" test -n "$card_wifi"
 [ -n "$(profile_value ROOT_PASSWORD_HASH)" ] ||
     check "password card has root= (R33)" test -n "$card_root"
-gcheck "WiFi: every AP is OpenWrt-LTE, psk2, 802.11r, key from the password card" \
+gcheck "WiFi: every AP is OpenWrt-LTE, psk2, 802.11r, k and v, key from the password card" \
     "n=0
      for s in \$(uci show wireless | sed -n \"s/^wireless\\.\\([^.=]*\\)=wifi-iface\$/\\1/p\"); do
          n=\$((n + 1))
          [ \"\$(uci get wireless.\$s.ssid)\" = OpenWrt-LTE ] || { echo \"\$s ssid\"; exit 1; }
          [ \"\$(uci get wireless.\$s.encryption)\" = psk2 ] || { echo \"\$s enc\"; exit 1; }
          [ \"\$(uci -q get wireless.\$s.ieee80211r)\" = 1 ] || { echo \"\$s 11r\"; exit 1; }
+         [ \"\$(uci -q get wireless.\$s.ieee80211k)\" = 1 ] || { echo \"\$s 11k\"; exit 1; }
+         [ \"\$(uci -q get wireless.\$s.bss_transition)\" = 1 ] || { echo \"\$s 11v\"; exit 1; }
          [ \"\$(uci -q get wireless.\$s.disabled)\" != 1 ] || { echo \"\$s disabled\"; exit 1; }
          k=\$(uci -q get wireless.\$s.key); [ -n \"\$k\" ] || { echo \"\$s no key\"; exit 1; }
          [ -z '$card_wifi' ] || [ \"\$k\" = '$card_wifi' ] || { echo \"\$s key != card\"; exit 1; }
@@ -63,6 +65,7 @@ gcheck "WiFi radios: country '$country', channels '$ch2'/'$ch5' from generic.con
      [ \"\$(uci get wireless.radio1.country)\" = '$country' ] &&
      [ \"\$(uci get wireless.radio0.channel)\" = '$ch2' ] &&
      [ \"\$(uci get wireless.radio1.channel)\" = '$ch5' ] &&
+     [ -z \"\$(uci -q get wireless.radio0.noscan)\" ] &&
      [ \"\$(uci -q get wireless.radio0.disabled)\" != 1 ] &&
      [ \"\$(uci -q get wireless.radio1.disabled)\" != 1 ]"
 gcheck "WiFi schedule off" '[ "$(uci -q get wifi_schedule.@global[0].enabled)" != 1 ]'

@@ -7,7 +7,9 @@ Both tables are binding (SPEC R2): the full build test compares them with the pa
 
 | Package | Why | Source |
 |---|---|---|
-| `uqmi`, `kmod-usb-net-qmi-wwan`, `kmod-usb-serial-option`, `wpad-basic-mbedtls`, `firewall4`, `dnsmasq`, `dropbear` (with the rest of the default 25.12.6 set for the MF289F, which the device profile brings) | system, LTE over QMI, Wi-Fi; `uqmi` also serves `lw-linkwatch` (R49), and its `qmi.sh` goes into the image with one line removed (R12d) | official |
+| `uqmi`, `kmod-usb-net-qmi-wwan`, `kmod-usb-serial-option`, `firewall4`, `dnsmasq`, `dropbear` (with the rest of the default 25.12.6 set for the MF289F, which the device profile brings) | system, LTE over QMI; `uqmi` also serves `lw-linkwatch` (R49), and its `qmi.sh` goes into the image with one line removed (R12d) | official |
+| `wpad-mesh-mbedtls` (replaces the device's `wpad-basic-mbedtls`) | Wi-Fi access point and client: the variant with 802.11s mesh (LuCI then offers "Mesh Point") and 802.11v BSS transition, which steering needs; `wpad-basic` has neither, and with `bss_transition` set hostapd on it does not start the interface (R99, D360) | official |
+| `usteer-ng`, `luci-app-usteer-ng` | steering of Wi-Fi devices between access points of one network, and between the two bands of one router: usteer-ng runs from the first start with its own defaults (R101, D361); the LuCI app shows the devices and its settings | eko.one.pl feed, third-party |
 | `luci`, `luci-proto-qmi` | web panel, LTE interface in LuCI | official |
 | `luci-ssl` | HTTPS in LuCI (pulls in `px5g-mbedtls` for the certificate); without it the router's https:// address does not work | official |
 | `wireguard-tools`, `luci-proto-wireguard` | remote access through a WireGuard server | official |
@@ -35,6 +37,7 @@ The device profile brings these packages; `build.sh` removes them (`-name` in th
 | Package | Why |
 |---|---|
 | `ppp`, `ppp-mod-pppoe`, `kmod-ppp`, `kmod-pppoe`, `kmod-pppox` | the LTE link is QMI, and no interface of the image uses PPP or PPPoE (D167) |
+| `wpad-basic-mbedtls` | replaced by `wpad-mesh-mbedtls`, which has the mesh and the BSS transition the basic build lacks (D360) |
 
 ## Left out (present in eko.one.pl, not needed here)
 
@@ -51,7 +54,8 @@ lonewrt was compared with its image, and this table says what that image has and
 
 ## Third-party packages
 
-`modemdata` and `modemband` come from the eko.one.pl feed, the three `luci-app-*` for the modem, the bands and SMS from 4IceG's GitHub releases.
+`modemdata`, `modemband`, `usteer-ng` and `luci-app-usteer-ng` come from the eko.one.pl feed, the three `luci-app-*` for the modem, the bands and SMS from 4IceG's GitHub releases.
+`usteer-ng` is a build of the steering daemon with the fix that makes it send BSS transition requests with "disassociation imminent" (iPhones and some Intel cards ignore them without it); the official `usteer` of 25.12 lacks it (D361).
 They are the only packages in the image that do not come from OpenWrt's signed feeds: `deps.lst` pins each file by sha256, and the build stops when a file differs (SPEC R2a).
 [docs/network.md](docs/network.md) says what else the build downloads.
 
