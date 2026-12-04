@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0] - 2026-12-04
 
 ### Added
 
@@ -199,6 +199,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.10.0]: https://github.com/DamianPala/lonewrt/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/DamianPala/lonewrt/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/DamianPala/lonewrt/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/DamianPala/lonewrt/compare/v0.6.0...v0.7.0
