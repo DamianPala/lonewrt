@@ -3,8 +3,8 @@
 A profile is `profiles/<name>.conf`: lines `KEY='value'` (single quotes, no `'` inside), `#` comments.
 The [configurator](https://damianpala.github.io/lonewrt/) writes one for you; by hand, start from a copy of `profiles/generic.conf`.
 `build.sh` parses the file and never sources it.
-Every key of `profiles/generic.conf` must be present, once.
-A missing key, an unknown key, a key given twice, an empty value where none is allowed or a malformed value stops the build with the key's name, never its value.
+Every key of `profiles/generic.conf` must be present once, except the six Wi-Fi steering keys, which default as shown below.
+A missing required key, an unknown key, a key given twice, an empty value where none is allowed or a malformed value stops the build with the key's name, never its value.
 
 | Key | Meaning | When empty |
 |---|---|---|
@@ -17,6 +17,12 @@ A missing key, an unknown key, a key given twice, an empty value where none is a
 | `WIFI_COUNTRY` | two-letter regulatory country in capitals, e.g. `PL`; set it to the country the router runs in | not allowed |
 | `WIFI_CHANNEL_2G`, `WIFI_CHANNEL_5G` | `auto` or a channel number; `generic.conf` has `auto` for 2.4 GHz and `100` for 5 GHz, a DFS channel with the highest power in Europe: the 5 GHz network starts 1 to 2 minutes after each start (radar check) and moves when radar appears | not allowed |
 | `WIFI_HTMODE_2G`, `WIFI_HTMODE_5G` | the channel width: `HT20`, `HT40`, `VHT40`, `VHT80`... `generic.conf` has `HT20` and `VHT40`, which favour range over speed; `VHT80` is faster and reaches less far | not allowed |
+| `WIFI_STEERING` | `1` runs steering, `0` stops it. The other five keys are still checked when off and have no effect. | not allowed (omitted: `1`) |
+| `WIFI_BAND_STEERING` | `1` lets the router suggest moves to a higher band, `0` turns this off. | not allowed (omitted: `1`) |
+| `WIFI_BAND_STEERING_MIN_DBM` | minimum signal for suggesting a move to 5 GHz, whole number from `-85` to `-40` dBm | not allowed (omitted: `-60`) |
+| `WIFI_ROAM_START_DBM` | signal below which the router asks a device to look for a better connection, whole number from `-85` to `-40` dBm | not allowed (omitted: `-65`) |
+| `WIFI_ROAM_DIFF_DB` | required signal improvement for a move, whole number from `3` to `20` dB | not allowed (omitted: `8`) |
+| `WIFI_STEER_AGGRESSIVENESS` | how firmly the router asks a device to move, whole number from `0` to `4` | not allowed (omitted: `3`) |
 | `ROOT_PASSWORD` | the root password in clear text, 8 to 63 printable ASCII characters; the build hashes it and the image holds only the hash. Set this or `ROOT_PASSWORD_HASH`, not both | drawn when both are empty |
 | `ROOT_PASSWORD_HASH` | the root password as a crypt(3) hash (it starts with `$`), e.g. from `openssl passwd -6` | drawn when both are empty |
 | `SSH_KEYS` | public SSH keys of the people who may log in as root, separated by `;`, see [SSH keys](#ssh-keys) | only the keys of the profile's folder, if any |
@@ -44,6 +50,9 @@ A missing key, an unknown key, a key given twice, an empty value where none is a
 | `ROUTER_NAME` | the router's name at the start of its SMS replies (`<name>: internet OK ...`), so a reply that reaches another router running this image is not answered back; 1 to 20 ASCII letters, digits, spaces and `-`, starting with a letter or digit, e.g. `Home 2-b` | not allowed |
 | `LINK_RESTART_AFTER_S` | seconds without an answer to the pings after which the router restarts its mobile connection, see [Link restart](#link-restart); `120` to `900`, `generic.conf` has `120` | not allowed |
 | `LOG_LEVEL` | `info` or `debug`; `debug` is for a test period, see [Log level](#log-level) | not allowed |
+
+The Wi-Fi steering keys take effect on every flash, including one that keeps settings.
+Turning off usteer leaves both Wi-Fi bands and 802.11k/v/r available.
 
 `WIFI_KEY`, `ROOT_PASSWORD`, `ROOT_PASSWORD_HASH`, `WWAN_PASSWORD`, `WWAN_PIN`, `WG_PRIVATE_KEY`, `TS_AUTHKEY`, `TG_BOT_TOKEN`, `HC_PING_URL` and `SMS_ADMINS` are secrets or private data.
 They end up in the image as root-readable files (`ROOT_PASSWORD` as its hash), so an image built from a profile with them is private too, and git ignores every profile except `generic.conf`.

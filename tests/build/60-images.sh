@@ -129,8 +129,8 @@ check_luci() {
 
 # check_wifi ROOTFS: R99, R101, D360, D361. Every image holds the mesh-capable wpad (the string is
 # from the mesh code the basic build leaves out), usteer-ng's daemon with its init script enabled
-# for every start and its LuCI page, and the first-start script writes no usteer setting, so the
-# package's defaults rule. The manifest check says the package names; this says what is in the files.
+# in the package and its LuCI page. The packaged first-start script carries the steering profile
+# (R106); tests/firstboot/wifi.sh checks what it applies.
 check_wifi() {
     local r=$1
     [ -x "$r/usr/sbin/wpad" ] || fail "R99: the image has no /usr/sbin/wpad"
@@ -139,7 +139,10 @@ check_wifi() {
     [ -x "$r/etc/init.d/usteer" ] || fail "R101: the image has no usteer init script"
     compgen -G "$r/etc/rc.d/S[0-9][0-9]usteer" >/dev/null || fail "R101: the image does not enable usteer in /etc/rc.d"
     [ -f "$r/www/luci-static/resources/view/usteer/usteer.js" ] || fail "R101: the image has no LuCI page of usteer-ng"
-    ! grep -qE '^[^#]*usteer' "$r/$UD" || fail "R101: the first-start script writes a usteer setting"
+    for key in WIFI_STEERING WIFI_BAND_STEERING WIFI_BAND_STEERING_MIN_DBM \
+        WIFI_ROAM_START_DBM WIFI_ROAM_DIFF_DB WIFI_STEER_AGGRESSIVENESS; do
+        grep -q "^P_$key=" "$r/$UD" || fail "R106: the first-start script has no $key"
+    done
 }
 
 # check_clat ROOTFS: R76e, R76 to R76d. Every image holds what the translation of an IPv6-only

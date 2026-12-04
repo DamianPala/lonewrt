@@ -9,7 +9,7 @@ Both tables are binding (SPEC R2): the full build test compares them with the pa
 |---|---|---|
 | `uqmi`, `kmod-usb-net-qmi-wwan`, `kmod-usb-serial-option`, `firewall4`, `dnsmasq`, `dropbear` (with the rest of the default 25.12.6 set for the MF289F, which the device profile brings) | system, LTE over QMI; `uqmi` also serves `lw-linkwatch` (R49), and its `qmi.sh` goes into the image with one line removed (R12d) | official |
 | `wpad-mesh-mbedtls` (replaces the device's `wpad-basic-mbedtls`) | Wi-Fi access point and client: the variant with 802.11s mesh (LuCI then offers "Mesh Point") and 802.11v BSS transition, which steering needs; `wpad-basic` has neither, and with `bss_transition` set hostapd on it does not start the interface (R99, D360) | official |
-| `usteer-ng`, `luci-app-usteer-ng` | steering of Wi-Fi devices between access points of one network, and between the two bands of one router: usteer-ng runs from the first start with its own defaults (R101, D361); the LuCI app shows the devices and its settings | eko.one.pl feed, third-party |
+| `usteer-ng`, `luci-app-usteer-ng` | steering of Wi-Fi devices between access points of one network, and between the two bands of one router: first start applies the profile settings for usteer-ng (R101, R106, R107); the LuCI app shows the devices and its settings | eko.one.pl feed, third-party |
 | `luci`, `luci-proto-qmi` | web panel, LTE interface in LuCI | official |
 | `luci-ssl` | HTTPS in LuCI (pulls in `px5g-mbedtls` for the certificate); without it the router's https:// address does not work | official |
 | `wireguard-tools`, `luci-proto-wireguard` | remote access through a WireGuard server | official |

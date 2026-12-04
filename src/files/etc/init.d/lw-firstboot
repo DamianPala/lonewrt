@@ -26,6 +26,10 @@ log_build() {
     # shellcheck source=src/files/usr/lib/lw/common.sh
     . /usr/lib/lw/common.sh
     lw_log lw-firstboot "$(tr '\n' ' ' <"$BUILD" | sed 's/ *$//')"
+    # R106: uci-defaults runs before logd and queues its warning in the first-boot marker.
+    if grep -qx usteer "$PENDING"; then
+        lw_log lw-firstboot "warning: could not apply usteer settings"
+    fi
     rm -f "$PENDING"
 }
 

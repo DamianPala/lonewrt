@@ -27,6 +27,16 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+# R105: older profiles inherit these values from generic.conf.
+DEFAULT_IF_MISSING = {
+    "WIFI_STEERING",
+    "WIFI_BAND_STEERING",
+    "WIFI_BAND_STEERING_MIN_DBM",
+    "WIFI_ROAM_START_DBM",
+    "WIFI_ROAM_DIFF_DB",
+    "WIFI_STEER_AGGRESSIVENESS",
+}
+
 MAY_BE_EMPTY = {
     "WIFI_KEY",
     "ROOT_PASSWORD",
@@ -120,6 +130,10 @@ FORMATS = {
     "WIFI_CHANNEL_5G": r"auto|[0-9]{1,3}",
     "WIFI_HTMODE_2G": r"[A-Z0-9+-]{2,10}",
     "WIFI_HTMODE_5G": r"[A-Z0-9+-]{2,10}",
+    "WIFI_BAND_STEERING_MIN_DBM": r"-[1-9][0-9]",
+    "WIFI_ROAM_START_DBM": r"-[1-9][0-9]",
+    "WIFI_ROAM_DIFF_DB": r"[1-9][0-9]?",
+    "WIFI_STEER_AGGRESSIVENESS": r"[0-9]",
     "ROOT_PASSWORD": PASSWORD,
     "ROOT_PASSWORD_HASH": r"\$[A-Za-z0-9./$]+",
     "WWAN_AUTH": r"none|pap|chap|both",
@@ -168,10 +182,18 @@ FORMATS = {
 # the lower bound is two ping periods of the watchcat entry (60 s), the upper bound keeps the
 # interface restart ahead of the first router restart of wwan-recover (6 cycles of 5 min), also
 # for a failure already there at boot.
-RANGES = {"LINK_RESTART_AFTER_S": (120, 900)}
+RANGES = {
+    "LINK_RESTART_AFTER_S": (120, 900),
+    "WIFI_BAND_STEERING_MIN_DBM": (-85, -40),
+    "WIFI_ROAM_START_DBM": (-85, -40),
+    "WIFI_ROAM_DIFF_DB": (3, 20),
+    "WIFI_STEER_AGGRESSIVENESS": (0, 4),
+}
 # Keys that take one of a few words (SPEC R3, R29c); an exact match, so DEBUG is refused.
 # BOT_THEME: the bot's presence pictures, light or dark (SPEC R86c, R91c, D327)
 CHOICES = {
+    "WIFI_STEERING": ("0", "1"),
+    "WIFI_BAND_STEERING": ("0", "1"),
     "LTE_QUALITY": ("off", "observe", "auto"),
     "LOG_LEVEL": ("info", "debug"),
     "PRESENCE": ("on", "off"),
@@ -787,6 +809,8 @@ def shell_command(rootfs: Path | None) -> list[str]:
 def render(args: argparse.Namespace) -> None:
     template = parse_profile(args.profiles / "generic.conf")
     values = parse_profile(args.profiles / f"{args.name}.conf")
+    for key in template.keys() & DEFAULT_IF_MISSING:
+        values.setdefault(key, template[key])
     validate(values, list(template), args.name)
     check_bot_lang(values, args.src / LANG_DIR, args.name)
     values["TS_LAN_PREFIX"] = lan_prefix(values["LAN_IP"])

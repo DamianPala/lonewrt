@@ -97,6 +97,35 @@ expect "keys in the form" "$(js 'document.querySelectorAll("[data-key]").length'
 expect "version shown" "$(js 'document.getElementById("version").textContent')" "$(cat "$FW/VERSION")"
 hook_save
 
+# R108: turning steering off hides even changed values. Band steering has its own switch.
+steer_fields='[data-key^=WIFI_STEER], [data-key^=WIFI_BAND_STEER], [data-key^=WIFI_ROAM_]'
+expect "steering fields visible" "$(visible "$steer_fields")" 6
+ab fill '#f-WIFI_BAND_STEERING_MIN_DBM' '-55' >/dev/null
+ab select '#f-WIFI_BAND_STEERING' 0 >/dev/null
+expect "band threshold hidden" "$(visible '[data-key=WIFI_BAND_STEERING_MIN_DBM]')" 0
+ab select '#f-WIFI_STEERING' 0 >/dev/null
+expect "only the main switch visible" "$(visible "$steer_fields")" 1
+grep -qx "WIFI_BAND_STEERING_MIN_DBM='-55'" <(out_text) || fail "hidden threshold lost"
+ab select '#f-WIFI_STEERING' 1 >/dev/null
+ab select '#f-WIFI_BAND_STEERING' 1 >/dev/null
+expect "band threshold visible again" "$(visible '[data-key=WIFI_BAND_STEERING_MIN_DBM]')" 1
+for pair in WIFI_BAND_STEERING_MIN_DBM:-39:-60 WIFI_ROAM_START_DBM:-86:-65 \
+    WIFI_ROAM_DIFF_DB:21:8 WIFI_STEER_AGGRESSIVENESS:1.5:3; do
+    IFS=: read -r key bad default <<<"$pair"
+    ab fill "#f-$key" "$bad" >/dev/null
+    expect "$key range mark" "$(at_key "$key" err)" 1
+    expect "$key blocks profile text" "$(out_text)" ""
+    ab fill "#f-$key" "$default" >/dev/null
+done
+ab fill '#f-WIFI_ROAM_DIFF_DB' 21 >/dev/null
+ab select '#f-WIFI_STEERING' 0 >/dev/null
+expect "hidden invalid threshold blocks profile text" "$(out_text)" ""
+grep -qF 'WIFI_ROAM_DIFF_DB' <(js 'document.getElementById("out-status").textContent') ||
+    fail "the status does not name the hidden invalid setting"
+ab select '#f-WIFI_STEERING' 1 >/dev/null
+expect "invalid threshold retained" "$(js 'document.getElementById("f-WIFI_ROAM_DIFF_DB").value')" 21
+ab fill '#f-WIFI_ROAM_DIFF_DB' 8 >/dev/null
+
 # R56a, R57a: the unchanged form: generic.conf's values for every key, a note and no mark at the
 # empty passwords, the text made anyway, and build.sh accepts it saved as profiles/cfg.conf
 expect "marks on the unchanged form" "$(visible '[data-key] .err')" 0

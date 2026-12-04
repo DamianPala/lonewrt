@@ -17,6 +17,12 @@ P_WIFI_CHANNEL_2G='@WIFI_CHANNEL_2G@'
 P_WIFI_HTMODE_2G='@WIFI_HTMODE_2G@'
 P_WIFI_CHANNEL_5G='@WIFI_CHANNEL_5G@'
 P_WIFI_HTMODE_5G='@WIFI_HTMODE_5G@'
+P_WIFI_STEERING='@WIFI_STEERING@'
+P_WIFI_BAND_STEERING='@WIFI_BAND_STEERING@'
+P_WIFI_BAND_STEERING_MIN_DBM='@WIFI_BAND_STEERING_MIN_DBM@'
+P_WIFI_ROAM_START_DBM='@WIFI_ROAM_START_DBM@'
+P_WIFI_ROAM_DIFF_DB='@WIFI_ROAM_DIFF_DB@'
+P_WIFI_STEER_AGGRESSIVENESS='@WIFI_STEER_AGGRESSIVENESS@'
 P_ROOT_PASSWORD_HASH='@ROOT_PASSWORD_HASH@'
 P_WWAN_APN='@WWAN_APN@'
 P_WWAN_AUTH='@WWAN_AUTH@'
@@ -252,6 +258,46 @@ for iface in default_radio0 default_radio1; do
     uci -q delete wireless."$iface".disabled
 done
 uci commit wireless
+
+# R106, R107: kept settings can override the package, so apply the profile before S50usteer.
+# The VM image leaves the target-only package out.
+configure_usteer() {
+    local steer steer_interval config
+    steer='usteer.@usteer[-1]'
+    [ -e /etc/config/usteer ] || touch /etc/config/usteer || return 1
+    # R106: a read failure must not be mistaken for an absent section.
+    config=$(uci -q show usteer) || return 1
+    if ! printf '%s\n' "$config" | grep -qE '^usteer\.[^.]+=usteer$'; then
+        uci add usteer usteer >/dev/null && uci set "$steer.network=lan" || return 1
+    fi
+    # R106: usteer-ng 2ad4a52 band_steering.c:94 returns early for a zero interval.
+    steer_interval=0
+    [ "$P_WIFI_BAND_STEERING" = 0 ] || steer_interval=30000
+    # R107: the package also checks its UCI switch before starting or reloading.
+    uci set "$steer.enabled=$P_WIFI_STEERING" &&
+        uci set "$steer.band_steering_interval=$steer_interval" &&
+        uci set "$steer.band_steering_min_snr=$P_WIFI_BAND_STEERING_MIN_DBM" &&
+        uci set "$steer.roam_scan_snr=$P_WIFI_ROAM_START_DBM" &&
+        uci set "$steer.signal_diff_threshold=$P_WIFI_ROAM_DIFF_DB" &&
+        uci set "$steer.aggressiveness=$P_WIFI_STEER_AGGRESSIVENESS" &&
+        uci set "$steer.min_snr=0" &&
+        uci set "$steer.roam_trigger_snr=0" || return 1
+    if [ "$P_WIFI_STEERING" = 1 ]; then
+        /etc/init.d/usteer enable || return 1
+    else
+        /etc/init.d/usteer disable || return 1
+        if /etc/init.d/usteer running; then
+            /etc/init.d/usteer stop || return 1
+        fi
+    fi
+}
+
+# R106: commit only after the service changes succeed, so failures can discard the UCI delta.
+if [ -x /etc/init.d/usteer ] && ! { configure_usteer && uci commit usteer; }; then
+    # R106: boot commits all packages later, and lw-firstboot can warn once logd is ready.
+    uci -q revert usteer || :
+    printf '%s\n' usteer >/etc/lw-firstboot.pending
+fi
 
 # WiFi schedule stays installed for LuCI but off (SPEC R7 table)
 if uci -q get wifi_schedule.@global[0] >/dev/null; then

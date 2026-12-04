@@ -615,6 +615,35 @@ err=$(build --render-only lan-warn-192_168_1_1 "$SCRATCH/lan-warn-again" 2>&1 >/
 grep -qF "192.168.1.0/24" <<<"$err" || fail "the LAN warning does not name the network"
 ! grep -qF "$FAKE_TS_AUTHKEY" <<<"$err" || fail "the LAN warning shows the auth key"
 
+# R105: older profiles get the defaults, and bad values are rejected even with steering off.
+sed '/^WIFI_\(STEERING\|BAND_STEERING\|ROAM_\|STEER_AGGRESSIVENESS\)/d' \
+    "$P/generic.conf" >"$P/old-steering.conf"
+build --render-only old-steering "$SCRATCH/old-steering" 2>/dev/null
+for pair in WIFI_STEERING:1:0:1 WIFI_BAND_STEERING:1:0:1 WIFI_BAND_STEERING_MIN_DBM:-60:-85:-40 \
+    WIFI_ROAM_START_DBM:-65:-85:-40 WIFI_ROAM_DIFF_DB:8:3:20 WIFI_STEER_AGGRESSIVENESS:3:0:4; do
+    IFS=: read -r key default low high <<<"$pair"
+    grep -qxF "P_$key='$default'" "$SCRATCH/old-steering/etc/uci-defaults/zz-lw-config" ||
+        fail "$key is missing its default for old profiles"
+    for good in "$low" "$high"; do
+        sed -e '/^WIFI_STEERING=/d' -e "/^$key=/d" "$P/generic.conf" >"$P/steering-good.conf"
+        [ "$key" = WIFI_STEERING ] || echo "WIFI_STEERING='0'" >>"$P/steering-good.conf"
+        echo "$key='$good'" >>"$P/steering-good.conf"
+        build --render-only steering-good "$SCRATCH/good-$key-$good" 2>/dev/null ||
+            fail "$key rejected endpoint $good"
+        grep -qxF "P_$key='$good'" "$SCRATCH/good-$key-$good/etc/uci-defaults/zz-lw-config" ||
+            fail "$key did not render endpoint $good"
+    done
+    for bad in "$((low - 1))" "$((high + 1))" '1.5' 'invalid-q7x9' '１' ''; do
+        sed -e '/^WIFI_STEERING=/d' -e "/^$key=/d" "$P/generic.conf" >"$P/steering-bad.conf"
+        [ "$key" = WIFI_STEERING ] || echo "WIFI_STEERING='0'" >>"$P/steering-bad.conf"
+        echo "$key='$bad'" >>"$P/steering-bad.conf"
+        out=$(build --render-only steering-bad "$SCRATCH/bad-steering" 2>&1) &&
+            fail "$key accepted an invalid value"
+        [[ $out == *"key $key "* && $out != *"unknown key"* && $out != *"'$bad'"* ]] ||
+            fail "unexpected validation message for $key: $out"
+    done
+done
+
 # The same checks guard --render-only
 expect_fail_with "key LAN_IP is missing" build --render-only no-lan "$SCRATCH/render"
 [ ! -e "$SCRATCH/render" ] || fail "--render-only left output after a profile error"

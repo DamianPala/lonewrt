@@ -179,6 +179,32 @@ ol { padding-left: 1.4rem; }
   {"key": "WIFI_HTMODE_5G", "group": "wifi", "default": "VHT40", "empty": false, "suggest": ["VHT40", "VHT20", "VHT80", "HT20", "HT40"],
    "help": "The channel width mode of the 5 GHz band: `VHT40` (the default, about 3 dB more range than `VHT80`), `VHT80` for the top speed..."},
 
+  {"key": "WIFI_STEERING", "group": "wifi", "default": "1", "empty": false,
+   "range": [0, 1], "options": ["0", "1"],
+   "labels": {"0": "0 (off)", "1": "1 (on)"},
+   "help": "Use `0` if devices switch too often and you want them to choose where to connect."},
+  {"key": "WIFI_BAND_STEERING", "group": "wifi", "default": "1", "empty": false,
+   "range": [0, 1], "options": ["0", "1"],
+   "labels": {"0": "0 (off)", "1": "1 (on)"},
+   "when": ["WIFI_STEERING=1"], "strictWhen": true,
+   "help": "Use `0` if devices keep moving to 5 GHz where it is weaker."},
+  {"key": "WIFI_BAND_STEERING_MIN_DBM", "group": "wifi", "default": "-60", "empty": false,
+   "range": [-85, -40], "suggest": ["-60", "-85", "-40"],
+   "when": ["WIFI_STEERING=1", "WIFI_BAND_STEERING=1"], "strictWhen": true,
+   "help": "Try `-55` if walls make 5 GHz weak in other rooms so phones there stay on 2.4 GHz."},
+  {"key": "WIFI_ROAM_START_DBM", "group": "wifi", "default": "-65", "empty": false,
+   "range": [-85, -40], "suggest": ["-65", "-85", "-40"],
+   "when": ["WIFI_STEERING=1"], "strictWhen": true,
+   "help": "Try `-60` if calls break up before your phone looks for a better connection."},
+  {"key": "WIFI_ROAM_DIFF_DB", "group": "wifi", "default": "8", "empty": false,
+   "range": [3, 20], "suggest": ["8", "3", "20"],
+   "when": ["WIFI_STEERING=1"], "strictWhen": true,
+   "help": "Lower it to move devices more often or raise it if they switch too much."},
+  {"key": "WIFI_STEER_AGGRESSIVENESS", "group": "wifi", "default": "3", "empty": false,
+   "range": [0, 4], "suggest": ["3", "0", "4"],
+   "when": ["WIFI_STEERING=1"], "strictWhen": true,
+   "help": "Lower it if a device drops Wi-Fi. Raise it if phones ignore move requests."},
+
   {"key": "ROOT_PASSWORD", "group": "passwords", "default": "", "empty": true, "secret": true, "draw": true, "when": ["ROOT_PASSWORD_HASH="],
    "help": "The root password, 8 to 63 printable ASCII characters. The image holds only its hash."},
   {"key": "ROOT_PASSWORD_HASH", "group": "passwords", "default": "", "empty": true, "secret": true, "when": ["ROOT_PASSWORD="],
@@ -491,13 +517,18 @@ const $ = (id) => document.getElementById(id);
 const inputs = {};
 const parts = {};
 
-// R57, D100: only what no profile can hold. The rest (formats, ranges) is build.sh's to decide, so a
-// value it accepts is never refused here.
+// R57, R108: steering values use the same ranges as the build so they can be fixed here.
 const LINE_BREAK = /[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
 function roughError(field, value) {
   if (value.includes("'")) return "A ' cannot be in a value: the profile format has no way to write it.";
   if (LINE_BREAK.test(value)) return 'A line break cannot be in a value: put it on one line.';
   if (value === '' && !field.empty) return 'Required: build.sh refuses a profile with this value empty.';
+  if (field.range) {
+    const [low, high] = field.range;
+    if (!/^(?:0|-?[1-9][0-9]*)$/.test(value) || Number(value) < low || Number(value) > high) {
+      return 'Use a whole number from ' + low + ' to ' + high + '.';
+    }
+  }
   return '';
 }
 
@@ -636,9 +667,9 @@ function tailscaleNotes(values) {
 }
 
 // A field with `when` is shown while every condition holds (`KEY=value`, `KEY!=value`), or while it
-// holds something else than its default, so a value in the text is never out of sight.
+// holds something else than its default. R108 hides steering settings even when customised.
 function shown(field, values) {
-  if (!field.when || values[field.key] !== field.default) return true;
+  if (!field.when || (!field.strictWhen && values[field.key] !== field.default)) return true;
   return field.when.every((condition) => {
     const [, key, op, value] = /^([A-Z0-9_]+)(!?=)(.*)$/.exec(condition);
     return (values[key] === value) === (op === '=');
@@ -848,12 +879,12 @@ function refresh() {
   for (const field of FIELDS) parts[field.key].wrap.hidden = !shown(field, values);
   parts.TIMEZONE.wrap.hidden = notes.TIMEZONE === '';
   const lines = [];
-  let problems = 0;
+  const problems = [];
   for (const field of FIELDS) {
     const value = values[field.key];
     const error = roughError(field, value);
     const slots = parts[field.key].slots;
-    if (error) problems += 1;
+    if (error) problems.push(field.key);
     showMessage(slots.err, error);
     showMessage(slots.note, notes[field.key] || '');
     showMessage(slots.new, parts[field.key].isNew ? 'New in this release: your profile had no line for it, so it holds the default.' : '');
@@ -867,15 +898,16 @@ function refresh() {
   showMessage($('op-result'), previewText(values, $('op-reply').value));
   showNameNote($('name').value.trim());
   // R57: a marked value means no text at all, so a text that build.sh must refuse is never handed out
-  $('out').value = problems ? '' : lines.join('\n') + '\n';
+  const blocked = problems.length > 0;
+  $('out').value = blocked ? '' : lines.join('\n') + '\n';
   const status = $('out-status');
-  status.className = problems ? 'msg err' : 'msg';
-  status.textContent = problems
-    ? 'No text yet: fix the ' + problems + ' marked value' + (problems > 1 ? 's' : '') + ' above.'
+  status.className = blocked ? 'msg err' : 'msg';
+  status.textContent = blocked
+    ? 'Fix these settings to generate the profile: ' + problems.join(', ') + '.'
     : '';
-  status.hidden = !problems;
-  $('copy-btn').disabled = problems > 0;
-  $('save-btn').disabled = problems > 0;
+  status.hidden = !blocked;
+  $('copy-btn').disabled = blocked;
+  $('save-btn').disabled = blocked;
 }
 
 // R56d, D109: the same line rule as render.py's parse_profile: KEY='value', comments and blank lines skipped.
