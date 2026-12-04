@@ -97,6 +97,7 @@ echo "aa:bb:cc:00:00:01 100 200" >/tmp/nlbw-mem
 ACTION=stratum sh "$HOOK"
 lw_expect_eq "$(calls)" 1 "restarts on the first stratum"
 lw_expect_grep "$SYSLOG" "lw-nlbwmon: restarted after the first NTP sync of this boot"
+lw_expect_grep "$LW_TEST/syslog.prio" "^daemon\.notice lw-nlbwmon: restarted after the first NTP sync of this boot$"
 ACTION=stratum sh "$HOOK"
 ACTION=stratum sh "$HOOK"
 lw_expect_eq "$(calls)" 1 "restarts on the next stratum events of the same boot"

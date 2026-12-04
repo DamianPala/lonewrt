@@ -3,7 +3,8 @@
 # handshake age (SPEC R28, D17). RAM only, so the NAND is not worn, and trimmed to the last 5000
 # lines (R28a). Every read has a limit, so the line comes also without modem or internet and a run
 # ends well before the next one (R28b); a field without a reading is '?'. With the debug log level
-# the line goes to syslog too (R29c). The run ends with the silent overlay guard (R104).
+# a short entry goes to syslog on the first run after boot, every 60 min and on change (R29c, D385).
+# The run ends with the silent overlay guard (R104).
 
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
@@ -12,9 +13,181 @@
 
 LOG=/tmp/lw-signal.log
 LOG_LINES=5000
+# R29c, D385: last logged debug sample in RAM only; cleared at boot so the first run always logs
+SIG_STATE=${LW_SIGLOG_STATE:-/tmp/lw-siglog.state}
+SIG_EVERY=${LW_SIGLOG_EVERY:-3600}
 # seconds per modem read, lock wait included (R12b); tests shorten it
 LIMIT=${LW_SIGLOG_LIMIT:-30}
 AT_LIMIT=${LW_SIGLOG_AT_LIMIT:-20}
+
+# sig_int_clean N: strip leading zeros so ash arithmetic never reads 08 as octal
+sig_int_clean() {
+    _sc_s='' _sc_v=$1
+    case $_sc_v in -*) _sc_s=- _sc_v=${_sc_v#-} ;; esac
+    case $_sc_v in '' | *[!0-9]*) return 1 ;; esac
+    while [ "${#_sc_v}" -gt 1 ] && [ "${_sc_v#0}" != "$_sc_v" ]; do _sc_v=${_sc_v#0}; done
+    [ "$_sc_v" != 0 ] || _sc_s=''
+    printf '%s%s' "$_sc_s" "$_sc_v"
+}
+
+# sig_round VAL: round decimal VAL to an integer, or '?' when absent
+sig_round() {
+    case $1 in
+        '' | '?') printf '?' ; return 0 ;;
+    esac
+    _sr_s='' _sr_v=$1
+    case $_sr_v in -*) _sr_s=- _sr_v=${_sr_v#-} ;; esac
+    _sr_i=${_sr_v%%.*}
+    _sr_f=
+    case $_sr_v in *.*) _sr_f=${_sr_v#*.} ;; esac
+    _sr_i=$(sig_int_clean "$_sr_i") || { printf '%s' "$1"; return 0; }
+    case $_sr_f in
+        [5-9]*) _sr_i=$((_sr_i + 1)) ;;
+    esac
+    [ "$_sr_i" != 0 ] || _sr_s=''
+    printf '%s%s' "$_sr_s" "$_sr_i"
+}
+
+# sig_tenths VAL: decimal VAL as integer tenths (5.4 -> 54, -0.5 -> -5), or '?' when non-numeric
+sig_tenths() {
+    case $1 in
+        '' | '?') printf '?' ; return 0 ;;
+    esac
+    _st_s='' _st_v=$1
+    case $_st_v in -*) _st_s=- _st_v=${_st_v#-} ;; esac
+    _st_i=${_st_v%%.*}
+    _st_f=0
+    case $_st_v in
+        *.*)
+            _st_f=${_st_v#*.}
+            _st_f=${_st_f%"${_st_f#?}"}
+            case $_st_f in [0-9]) ;; *) printf '?' ; return 0 ;; esac
+            ;;
+    esac
+    _st_i=$(sig_int_clean "$_st_i") || { printf '?' ; return 0; }
+    _st_n=$((_st_i * 10 + _st_f))
+    [ "$_st_n" != 0 ] || _st_s=''
+    printf '%s%s' "$_st_s" "$_st_n"
+}
+
+# sig_abs_ge CUR PREV LIMIT: true when CUR and PREV differ by at least LIMIT, or numeric <-> '?'
+sig_abs_ge() {
+    [ "$1" = '?' ] && [ "$2" = '?' ] && return 1
+    [ "$1" != '?' ] && [ "$2" != '?' ] || return 0
+    _sa_d=$(($1 - $2))
+    [ "$_sa_d" -ge 0 ] || _sa_d=$((- _sa_d))
+    [ "$_sa_d" -ge "$3" ]
+}
+
+# sig_rtt_trig CUR PREV: R29c, D385: true when RTT >= 100 ms, recovered below 100, |dRTT| >= 50,
+# or numeric <-> '?'
+sig_rtt_trig() {
+    [ "$1" = '?' ] && [ "$2" = '?' ] && return 1
+    [ "$1" != '?' ] && [ "$2" != '?' ] || return 0
+    [ "$1" -ge 100 ] || [ "$2" -ge 100 ] || sig_abs_ge "$1" "$2" 50
+}
+
+# sig_debug_log: R29c, D385: short self-describing syslog entry at debug, only on first run after
+# boot, every SIG_EVERY seconds of uptime, or when a meaningful LTE or WireGuard field changed.
+sig_debug_log() {
+    lw_is_debug || return 0
+    _sd_rat=${net%%_*}
+    _sd_pb=${pb%%(*}
+    _sd_s1=${s1%%(*}
+    _sd_bands=''
+    if [ -n "$_sd_pb" ] && [ "$_sd_pb" != '?' ]; then
+        _sd_bands=$_sd_pb
+        if [ -n "$_sd_s1" ] && [ "$_sd_s1" != '?' ] && [ "$_sd_s1" != '-' ]; then
+            _sd_bands="$_sd_bands+$_sd_s1"
+        fi
+    elif [ -n "$_sd_s1" ] && [ "$_sd_s1" != '?' ] && [ "$_sd_s1" != '-' ]; then
+        _sd_bands="?$_sd_s1"
+    fi
+    if [ -n "$_sd_bands" ]; then
+        _sd_net="${_sd_rat:-?}/$_sd_bands"
+    else
+        _sd_net="${_sd_rat:-?}"
+    fi
+    _sd_rsrp=${rsrp%dBm}
+    [ -n "$_sd_rsrp" ] || _sd_rsrp='?'
+    _sd_rsrq=${rsrq%dB}
+    [ -n "$_sd_rsrq" ] || _sd_rsrq='?'
+    _sd_sinr=${sinr%dB}
+    [ -n "$_sd_sinr" ] || _sd_sinr='?'
+    _sd_rssi=${rssi%dBm}
+    [ -n "$_sd_rssi" ] || _sd_rssi='?'
+    _sd_rtt=$(sig_round "${rtt:-?}")
+    _sd_rtt6=$(sig_round "${rtt6:-?}")
+
+    _sd_wgon=0
+    if [ -n "$age" ]; then
+        _sd_wgon=1
+    elif [ "$(uci -q get network.wg0.proto)" = wireguard ] &&
+        [ "$(uci -q get network.wg0.disabled)" != 1 ]; then
+        _sd_wgon=1
+    fi
+    _sd_wgbad=0
+    if [ "$_sd_wgon" = 1 ]; then
+        _sd_wgs=${age%s}
+        _sd_wgn=$(sig_int_clean "$_sd_wgs") || _sd_wgn=
+        if [ -z "$_sd_wgn" ] || [ "$_sd_wgn" -gt 240 ]; then
+            _sd_wgbad=1
+        fi
+    fi
+
+    _sd_rsrp_i=$(sig_round "$_sd_rsrp")
+    case ${_sd_rsrp_i#-} in '' | *[!0-9]*) _sd_rsrp_i='?' ;; esac
+    _sd_sinr_10=$(sig_tenths "$_sd_sinr")
+    _sd_rtt_i=$_sd_rtt
+    case ${_sd_rtt_i#-} in '' | *[!0-9]*) _sd_rtt_i='?' ;; esac
+    _sd_rtt6_i=$_sd_rtt6
+    case ${_sd_rtt6_i#-} in '' | *[!0-9]*) _sd_rtt6_i='?' ;; esac
+    _sd_up=$(lw_uptime)
+    case $_sd_up in '' | *[!0-9]*) _sd_up=0 ;; esac
+
+    _sd_emit=0
+    if [ ! -f "$SIG_STATE" ]; then
+        _sd_emit=1
+    else
+        _pt='' _pm='' _pnet='' _ppci='' _prsrp='' _psinr='' _ploss='' _prtt='' _pboth='' \
+            _ploss6='' _prtt6='' _pwgon='' _pwgb=''
+        read -r _pt _pm _pnet _ppci _prsrp _psinr _ploss _prtt _pboth _ploss6 _prtt6 _pwgon _pwgb \
+            <"$SIG_STATE" 2>/dev/null || _sd_emit=1
+        case $_pt in '' | *[!0-9]*) _sd_emit=1 ;; esac
+        if [ "$_sd_emit" = 0 ]; then
+            if [ "$_sd_up" -lt "$_pt" ] || [ $((_sd_up - _pt)) -ge "$SIG_EVERY" ]; then
+                _sd_emit=1
+            elif [ "${mode:-?}" != "$_pm" ] || [ "$_sd_net" != "$_pnet" ] ||
+                [ "${pci:-?}" != "$_ppci" ] || [ "$both" != "$_pboth" ]; then
+                _sd_emit=1
+            elif [ "${loss:-?}" != '0%' ] || [ "$_ploss" != '0%' ]; then
+                _sd_emit=1
+            elif [ "$both" = 1 ] && { [ "${loss6:-?}" != '0%' ] || [ "$_ploss6" != '0%' ]; }; then
+                _sd_emit=1
+            elif sig_abs_ge "$_sd_rsrp_i" "$_prsrp" 5 || sig_abs_ge "$_sd_sinr_10" "$_psinr" 40; then
+                _sd_emit=1
+            elif sig_rtt_trig "$_sd_rtt_i" "$_prtt"; then
+                _sd_emit=1
+            elif [ "$both" = 1 ] && sig_rtt_trig "$_sd_rtt6_i" "$_prtt6"; then
+                _sd_emit=1
+            elif [ "$_sd_wgon" != "$_pwgon" ] || [ "$_sd_wgbad" != "$_pwgb" ]; then
+                _sd_emit=1
+            fi
+        fi
+    fi
+
+    [ "$_sd_emit" = 1 ] || return 0
+    _sd_line=$(printf 'zsnt=%s net=%s pci=%s rsrp=%s rsrq=%s sinr=%s rssi=%s loss=%s rtt=%s' \
+        "${mode:-?}" "$_sd_net" "${pci:-?}" "$_sd_rsrp" "$_sd_rsrq" "$_sd_sinr" "$_sd_rssi" \
+        "${loss:-?}" "$_sd_rtt")
+    [ "$both" = 0 ] || _sd_line="$_sd_line loss6=${loss6:-?} rtt6=$_sd_rtt6"
+    [ "$_sd_wgon" = 0 ] || _sd_line="$_sd_line wg=${age:-?}"
+    lw_debug lw-siglog "$_sd_line"
+    printf '%s %s %s %s %s %s %s %s %s %s %s %s %s\n' \
+        "$_sd_up" "${mode:-?}" "$_sd_net" "${pci:-?}" "$_sd_rsrp_i" "$_sd_sinr_10" \
+        "${loss:-?}" "$_sd_rtt_i" "$both" "${loss6:-?}" "$_sd_rtt6_i" "$_sd_wgon" "$_sd_wgbad" |
+        lw_write_atomic "$SIG_STATE" || :
+}
 
 # modemdata sends several AT commands itself, so it holds the shared lock for the whole read
 md=$(timeout "$LIMIT" flock "$LW_AT_LOCK" md_serial_ecm "$LW_AT_PORT" </dev/null 2>/dev/null)
@@ -62,9 +235,7 @@ line=$(printf '%s zsnt=%s net=%s pb=%s s1=%s rsrp=%s rsrq=%s sinr=%s rssi=%s pci
 [ "$both" = 0 ] || line="$line loss6=${loss6:-?} rtt6=${rtt6:-?}"
 printf '%s\n' "$line" >>"$LOG"
 tail -n "$LOG_LINES" "$LOG" | lw_write_atomic "$LOG"
-# R29c: at the debug level the sample also goes to syslog, so the persistent log keeps the signal
-# history that the RAM log loses at a restart
-lw_debug lw-siglog "$line"
+sig_debug_log
 # R104: last, so the line above is there whatever the guard does; its own lock and a limit that
 # ends it well before the next run (this one ends within 240 s, R28b)
 timeout "${LW_SPACE_LIMIT:-30}" /usr/sbin/lw-space || :

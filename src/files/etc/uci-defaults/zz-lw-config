@@ -113,6 +113,11 @@ if [ -z "$kept" ] || stock_lan6; then
     set_list network.lan.ip6class 'wwan wwan_6'
     uci set network.lan.lw_ipv6='1'
 fi
+# R29e, D387: suppress routine DHCP lease renewals in syslog; DHCP errors and DNS logs stay
+if uci -q get dhcp.@dnsmasq[0] >/dev/null; then
+    uci set dhcp.@dnsmasq[0].quietdhcp='1'
+    uci commit dhcp
+fi
 
 # LAN, in the CIDR list form config_generate writes on 25.12; after the IPv6 options, so a second
 # run keeps the option order (R8a)
@@ -220,6 +225,8 @@ fi
 for r in radio0 radio1; do
     uci set wireless."$r".country="$P_WIFI_COUNTRY"
     uci set wireless."$r".cell_density='0'
+    # R29d, D387: suppress routine hostapd info steps; AP-STA-CONNECTED (notice) and errors stay
+    uci set wireless."$r".log_level='3'
     uci -q delete wireless."$r".disabled
 done
 uci set wireless.radio0.channel="$P_WIFI_CHANNEL_2G"

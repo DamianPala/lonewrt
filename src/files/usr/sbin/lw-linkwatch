@@ -39,7 +39,9 @@ LK_KILL=${LW_LINKWATCH_KILL:-kill}
 LK_PERIOD=${LW_LINKWATCH_PERIOD:-5}
 LK_STEP=${LW_LINKWATCH_STEP:-2}
 LK_SETTLE=${LW_LINKWATCH_SETTLE:-1}
-LK_HEARTBEAT=${LW_LINKWATCH_HEARTBEAT:-300}
+# R49g, D386: heartbeat every 60 min while healthy, after 5 min when bad calls or repeats exist
+LK_HEARTBEAT=${LW_LINKWATCH_HEARTBEAT:-3600}
+LK_HEARTBEAT_BAD=${LW_LINKWATCH_HEARTBEAT_BAD:-300}
 LK_AT_LIMIT=${LW_LINKWATCH_AT_LIMIT:-5}
 # timeout around each uqmi call; empty = the call's own -t plus 2 s
 LK_UQMI_LIMIT=${LW_LINKWATCH_UQMI_LIMIT:-}
@@ -83,6 +85,10 @@ LK_RECOVER_LOCK=${LW_RECOVER_LOCK:-/tmp/wwan-recover.lock}
 LK_PASSES=0
 LK_BAD=0
 LK_SLOWEST=0
+LK_UQMI_LOGGED=0
+LK_ERR_KEY=
+LK_ERR_REP=0
+LK_ERR_PASS=0
 LK_NAP=
 LK_NOTED=
 LK_OUT=
@@ -145,6 +151,36 @@ lk_idbg() {
     lw_debug "$LK_TAG" "+${LK_EL}s $*"
 }
 
+# lk_err_flush: R49g, D386: emit the count of consecutive identical debug errors suppressed since
+# the first line or the last heartbeat.
+lk_err_flush() {
+    [ "$LK_ERR_REP" -gt 0 ] || return 0
+    lk_dbg "last error repeated ${LK_ERR_REP}x"
+    LK_ERR_REP=0
+}
+
+# lk_err_clear: flush any pending repeat count and clear the dedup key on return to healthy state.
+lk_err_clear() {
+    lk_err_flush
+    LK_ERR_KEY=
+}
+
+# lk_err KEY [SUFFIX]: R49g, D386: deduplicate consecutive identical debug errors. KEY excludes
+# variable call timing so identical failures collapse even when latency jitters; SUFFIX is logged
+# on the first occurrence only.
+lk_err() {
+    lw_is_debug || return 0
+    LK_ERR_PASS=1
+    if [ "$1" = "$LK_ERR_KEY" ]; then
+        LK_ERR_REP=$((LK_ERR_REP + 1))
+        return 0
+    fi
+    lk_err_flush
+    LK_ERR_KEY=$1
+    LK_ERR_REP=0
+    lk_dbg "$1${2:-}"
+}
+
 # lk_ascii TEXT: TEXT as one printable-ASCII line of at most 300 bytes (R29b): the modem and the
 # operator can send any byte, and a log line must not carry them
 lk_ascii() {
@@ -158,6 +194,7 @@ lk_uqmi() {
     _lk_label=$1
     _lk_ms=$2
     shift 2
+    LK_UQMI_LOGGED=0
     lk_cs
     _lk_c0=$LK_CS
     _lk_rc=0
@@ -169,7 +206,8 @@ lk_uqmi() {
     [ "$_lk_dt" -le "$LK_SLOWEST" ] || LK_SLOWEST=$_lk_dt
     if [ "$_lk_rc" != 0 ] || [ -z "$LK_OUT" ] || [ "$_lk_dt" -ge "$LK_SLOW_CS" ]; then
         LK_BAD=$((LK_BAD + 1))
-        lk_dbg "uqmi $_lk_label: answer '$(lk_ascii "$LK_OUT")', exit $_lk_rc, $((_lk_dt * 10)) ms"
+        LK_UQMI_LOGGED=1
+        lk_err "uqmi $_lk_label: answer '$(lk_ascii "$LK_OUT")', exit $_lk_rc" ", $((_lk_dt * 10)) ms"
     fi
     return "$_lk_rc"
 }
@@ -238,6 +276,7 @@ lk_own() {
 # lk_call LABEL MS ARGS...: lk_uqmi after the ownership check; nothing is asked of the modem when
 # the session is not ours any more (LK_ENDED says so).
 lk_call() {
+    LK_UQMI_LOGGED=0
     lk_own || return 1
     lk_uqmi "$@" || :
 }
@@ -831,7 +870,7 @@ lk_v6_watch() {
             lk_v6_set lost || return 0
             lw_log "$LK_TAG" "IPv6 call lost, IPv4 kept, the LAN stops advertising IPv6"
             ;;
-        *) lk_dbg "IPv6 data status: no usable answer '$(lk_ascii "$LK_OUT")', no action" ;;
+        *) [ "$LK_UQMI_LOGGED" = 1 ] || lk_err "IPv6 data status: no usable answer '$(lk_ascii "$LK_OUT")', no action" ;;
     esac
 }
 
@@ -839,6 +878,7 @@ lk_v6_watch() {
 # anything else, a hung or confused uqmi included, changes nothing.
 lk_pass() {
     LK_PASSES=$((LK_PASSES + 1))
+    LK_ERR_PASS=0
     lk_replay
     # R49j: wwan down (or not readable), no native IPv4 call and a start negotiating are looks at an
     # interface that is not simply working: the working time of IPv4 starts over
@@ -871,19 +911,20 @@ lk_pass() {
             lk_healthy
             lk_v4_ok
             lk_v6_watch
+            [ "$LK_ERR_PASS" = 1 ] || lk_err_clear
             return 0
             ;;
         '"disconnected"') lk_v4_break ;;
         *)
             lk_v4_break
-            lk_dbg "data status: no usable answer '$(lk_ascii "$LK_OUT")', no action"
+            [ "$LK_UQMI_LOGGED" = 1 ] || lk_err "data status: no usable answer '$(lk_ascii "$LK_OUT")', no action"
             return 0
             ;;
     esac
     lk_call settings 3000 --set-client-id "wds,$LK_CID" --get-current-settings
     [ -z "$LK_ENDED" ] || return 0
     if [ "$LK_OUT" != '"Out of call"' ]; then
-        lk_dbg "data status disconnected but settings answer '$(lk_ascii "$LK_OUT")', no action"
+        [ "$LK_UQMI_LOGGED" = 1 ] || lk_err "data status disconnected but settings answer '$(lk_ascii "$LK_OUT")', no action"
         return 0
     fi
     if [ -f "$LK_RUN/escalated" ] && lw_state_dir_ok "$LK_RUN"; then
@@ -905,17 +946,25 @@ lk_pass() {
         LK_NOTED=
         lk_dbg "the escalation was for another session, watching this one"
     fi
+    lk_err_clear
     lk_incident
 }
 
-# lk_heartbeat: R49g, a line every LK_HEARTBEAT seconds at the debug level, so a quiet log still
-# shows that the watcher runs and how the modem answers.
+# lk_heartbeat: R49g, D386: short debug line every 60 min while healthy, or after 5 min when bad
+# calls or suppressed error repeats exist, so a quiet log still shows that the watcher runs.
 lk_heartbeat() {
     lw_is_debug || return 0
     lk_cs
-    [ $((LK_CS - LK_HB_AT)) -ge $((LK_HEARTBEAT * 100)) ] || return 0
-    lk_dbg "heartbeat: $LK_PASSES passes, $LK_BAD failed or slow uqmi calls, slowest answer $((LK_SLOWEST * 10)) ms"
-    LK_PASSES=0 LK_BAD=0 LK_SLOWEST=0
+    _lk_hb_iv=$LK_HEARTBEAT
+    if [ "$LK_BAD" -gt 0 ] || [ "$LK_ERR_REP" -gt 0 ]; then
+        _lk_hb_iv=$LK_HEARTBEAT_BAD
+        [ "$_lk_hb_iv" -le "$LK_HEARTBEAT" ] || _lk_hb_iv=$LK_HEARTBEAT
+    fi
+    [ $((LK_CS - LK_HB_AT)) -ge $((_lk_hb_iv * 100)) ] || return 0
+    _lk_hb_rep=
+    [ "$LK_ERR_REP" -eq 0 ] || _lk_hb_rep=" rep=$LK_ERR_REP"
+    lk_dbg "hb ${LK_PASSES}p ${LK_BAD}bad max=$((LK_SLOWEST * 10))ms$_lk_hb_rep"
+    LK_PASSES=0 LK_BAD=0 LK_SLOWEST=0 LK_ERR_REP=0
     LK_HB_AT=$LK_CS
 }
 

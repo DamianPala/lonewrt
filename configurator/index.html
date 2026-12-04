@@ -277,7 +277,7 @@ ol { padding-left: 1.4rem; }
   {"key": "LINK_RESTART_AFTER_S", "group": "advanced", "default": "120", "empty": false,
    "help": "The seconds without an answer to the pings after which the router restarts its mobile connection. A whole number from `120` to `900`. Shorter heals a dropped data session sooner but restarts on glitches that would pass alone."},
   {"key": "LOG_LEVEL", "group": "advanced", "default": "info", "empty": false, "options": ["info", "debug"],
-   "help": "`info` or `debug`. `debug` is for a test period: every signal sample in the persistent log and every step of a data session repair. All of it is extra flash writes, so go back to `info` afterwards."}
+   "help": "`info` or `debug`. `debug` is for a test period: signal samples in the persistent log (on change and once an hour) and every step of a data session repair. All of it is extra flash writes, so go back to `info` afterwards."}
 ],
 "zones": {
 "UTC": "UTC",

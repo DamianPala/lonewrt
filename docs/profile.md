@@ -109,8 +109,32 @@ The pings go to 8.8.8.8 and 1.1.1.1 (and to the same services over IPv6 when the
 ## Log level
 
 `LOG_LEVEL` takes `info` or `debug`, exactly; any other value, `DEBUG` included, stops the build.
-With `debug` every 5-minute signal sample is written to the persistent log as well, and `lw-linkwatch` (the watcher that restores a data session the network dropped) logs each step, a snapshot of the modem and a heartbeat every 5 minutes.
+With `debug`, `lw-siglog` writes a short signal line to the persistent log on the first run after boot, once every 60 minutes and whenever mode, bands, PCI, signal, packet loss, RTT or WireGuard handshake age changes meaningfully (`/tmp/lw-signal.log` in RAM still keeps every 5-minute sample).
+`lw-linkwatch` (the watcher that restores a data session the network dropped) logs each step of an incident, a snapshot of the modem, deduplicated `uqmi` errors and a short heartbeat every 60 minutes while healthy (after 5 minutes when `uqmi` had failed or slow calls).
 All of it is extra flash writes, so go back to `info` after the test period.
+
+### Wi-Fi and DHCP log verbosity
+
+To keep the persistent log short, first boot sets `wireless.radio0.log_level='3'`, `wireless.radio1.log_level='3'` (routine `hostapd` association steps stay out of syslog while `AP-STA-CONNECTED`/`DISCONNECTED` and errors stay) and `dhcp.@dnsmasq[0].quietdhcp='1'` (routine DHCP renewals stay out of syslog while DHCP errors and DNS logs stay).
+
+When debugging a Wi-Fi client that fails to associate, raise `hostapd` verbosity temporarily (`2` for info, `1` for debug):
+
+```sh
+uci set wireless.radio0.log_level='2'
+uci set wireless.radio1.log_level='2'
+uci commit wireless
+wifi
+```
+
+When debugging a device that does not get a DHCP address, re-enable routine DHCP logging temporarily:
+
+```sh
+uci set dhcp.@dnsmasq[0].quietdhcp='0'
+uci commit dhcp
+service dnsmasq restart
+```
+
+Set them back (`'3'` / `'1'`) after debugging, or the next flash restores them automatically.
 
 ### Reading the log
 

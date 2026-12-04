@@ -24,11 +24,14 @@ fb_expect system.@system[0].log_size 256
 # R29c: the generic image logs at the info level
 fb_expect lonewrt.log.level info
 fb_expect system.@system[0].cronloglevel 9
+# R29e, D387: suppress routine DHCP lease renewals in syslog
+fb_expect dhcp.@dnsmasq[0].quietdhcp 1
 
 # WiFi: both radios, one SSID and the card's key, psk2, 802.11r, k and v, PL, schedule off; the
 # range defaults of D362 (5 GHz on channel 100 at 40 MHz), no noscan (D363)
 for r in radio0 radio1; do
     fb_expect wireless.$r.country PL
+    fb_expect wireless.$r.log_level 3
     fb_expect wireless.$r.disabled "<unset>"
     fb_expect wireless.default_$r.ssid OpenWrt-LTE
     fb_expect wireless.default_$r.key "$wifi"

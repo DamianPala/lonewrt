@@ -12,4 +12,5 @@
 [ ! -e /tmp/lw-nlbwmon-restarted ] || exit 0
 : >/tmp/lw-nlbwmon-restarted
 timeout 30 /etc/init.d/nlbwmon restart >/dev/null 2>&1
-logger -t lw-nlbwmon "restarted after the first NTP sync of this boot"
+# R29f: match the daemon.notice priority of the image's other scripts (lw_log)
+logger -t lw-nlbwmon -p daemon.notice "restarted after the first NTP sync of this boot"

@@ -11,9 +11,11 @@ fb_expect network.lan.ipaddr 192.168.77.1/24
 fb_expect_lan_ipv4_only
 fb_expect system.@system[0].hostname fakelw-q7x9
 fb_expect system.@system[0].zonename Europe/Berlin
+fb_expect dhcp.@dnsmasq[0].quietdhcp 1
 
 for r in radio0 radio1; do
     fb_expect wireless.$r.country DE
+    fb_expect wireless.$r.log_level 3
     fb_expect wireless.default_$r.ssid FakeLwSsid-q7x9
     fb_expect wireless.default_$r.key fake-wifi-key-q7x9
     fb_expect wireless.default_$r.encryption psk2
