@@ -1,0 +1,42 @@
+#!/bin/sh
+# Test stand-in for `df -k /overlay`, the free space the overlay guard and /status read. The
+# sandbox has no overlay of its own (its /overlay is the host's disk), so the answer is made up:
+#   with $LW_TEST/df/seq  one line per call, the first line is taken off; the last stays for every
+#                         later call. A line is the free KiB, `fail` (no answer, exit 1), `garbage`
+#                         (a free column that is no number) or `empty` (no output, exit 0).
+#                         tests/lib.sh: lw_df_free
+#   without it            4096 KiB free
+# Every call is counted in $LW_TEST/df/calls. Another path than /overlay goes to the real df.
+T=${LW_TEST:-/lwtest}
+case " $* " in
+    *" /overlay "*) ;;
+    *)
+        rest=
+        IFS=:
+        for d in $PATH; do
+            case $d in /fw/tests/*) ;; *) rest=$rest:$d ;; esac
+        done
+        PATH=${rest#:}
+        exec df "$@"
+        ;;
+esac
+mkdir -p "$T/df"
+echo call >>"$T/df/calls"
+v=4096
+if [ -s "$T/df/seq" ]; then
+    v=$(head -n 1 "$T/df/seq")
+    if [ "$(wc -l <"$T/df/seq")" -gt 1 ]; then
+        tail -n +2 "$T/df/seq" >"$T/df/seq.new" && mv "$T/df/seq.new" "$T/df/seq"
+    fi
+fi
+case $v in
+    fail)
+        echo "df: /overlay: No such file or directory" >&2
+        exit 1
+        ;;
+    empty) exit 0 ;;
+    garbage) free=lots ;;
+    *) free=$v ;;
+esac
+echo "Filesystem           1K-blocks      Used Available Use% Mounted on"
+echo "ubi0:rootfs_data          4816      1000 $free  21% /overlay"

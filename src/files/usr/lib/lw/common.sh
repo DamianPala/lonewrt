@@ -179,9 +179,14 @@ lw_state_dir_ok() {
 }
 
 # lw_write_atomic FILE: stdin to FILE via a temp file and rename, so an interrupted write leaves
-# either the old or the new content (SPEC R21c).
+# either the old or the new content (SPEC R21c). A write that fails (a full overlay) removes its temp
+# file and returns 1, so a cron job does not leave one temp file per run behind (R104k).
 lw_write_atomic() {
-    cat >"$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"
+    if cat >"$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"; then
+        return 0
+    fi
+    rm -f "$1.tmp.$$"
+    return 1
 }
 
 LW_STATE_LOCK=${LW_STATE_LOCK:-/tmp/lw-state.lock}

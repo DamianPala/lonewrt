@@ -5,12 +5,14 @@
 ### Added
 
 - Wi-Fi steering: when a phone or laptop has a weak signal, the router asks it to move to the other band (2.4 or 5 GHz) or to another access point of the same network. It runs `usteer-ng` with the package's own settings, shown in LuCI under Network > Usteer, and turns on 802.11k and 802.11v on both bands, which the devices need for it. The Wi-Fi package is now the one with mesh support (`wpad-mesh-mbedtls` instead of `wpad-basic-mbedtls`), so LuCI can also set up a mesh point
+- The router keeps its own flash from filling up. When free space falls below 768 KiB it removes, in this order and only as much as needed, stale temporary files, the rotated log, old SMS dumps (down to the 5 newest) and the oldest months of the presence history; below 384 KiB it also empties the log, drops old data counters and the old recovery snapshot. It sends no message and needs nothing from you: the syslog has one `lw-space` line when it deleted something, and `/status` shows the free flash, with a short note when it is almost gone. It cannot free the space that packages installed by hand with `apk` take, so remove the ones you do not need
 
 ### Changed
 
 - **Licence:** lonewrt is now under the PolyForm Noncommercial License 1.0.0: free for personal, noncommercial use and for noncommercial organisations; commercial use needs a licence (office@damianpala.com). Version 0.9.0 and earlier stay under MIT
 - Wi-Fi defaults favour range over speed: 5 GHz uses channel 100 at 40 MHz (`WIFI_CHANNEL_5G='100'`, `WIFI_HTMODE_5G='VHT40'`). After every start of the router the 5 GHz network appears 1 to 2 minutes after the 2.4 GHz one, while the router checks the channel for radar, and it moves to another channel when it detects radar. A profile made earlier keeps its own values
 - 2.4 GHz now gives way to neighbouring Wi-Fi networks instead of ignoring them (`noscan` is gone), as the Wi-Fi standard requires for 40 MHz channels
+- The history of presence is pruned before a new write, not after it, so a nearly full flash makes room first. The queue of Telegram messages that wait for a connection keeps at most 50, dropping the oldest. A write that fails because the flash is full no longer leaves a temporary file behind
 - The size limit of a Tailscale image's root is 16 300 000 bytes instead of 15 500 000, which leaves room for new packages while the router keeps at least 3 MiB of free space
 
 ## [0.9.0] - 2026-11-30

@@ -59,7 +59,7 @@ tg_push "$TG_CHAT" '/Status@TestBot'
 pass
 expect_sent 5
 expect_last '🟢 <b>Internet works</b>'
-expect_last 'Tech: B3+B1 · RSRP -86 dBm · SINR 4.6 dB · ping 50 ms · VPN handshake 2 min ago'
+expect_last 'Tech: B3+B1 · RSRP -86 dBm · SINR 4.6 dB · ping 50 ms · VPN handshake 2 min ago · free flash 4.0 MB'
 rm -f /tmp/lw-signal.log
 lw_net down down
 tg_push "$TG_CHAT" /status

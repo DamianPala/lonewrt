@@ -29,6 +29,16 @@ UCI
     printf '{"up":true,"dns-server":["192.0.2.53"]}\n' >"$T/ifstatus/wwan_4.json"
 }
 
+# lw_df_free VALUE...: from now on `df -k /overlay` (tests/stubs/df) answers these free KiB, one per
+# call, the last one for every call after; `fail`, `garbage` and `empty` are the other answers.
+lw_df_free() {
+    mkdir -p "$T/df"
+    printf '%s\n' "$@" >"$T/df/seq"
+    : >"$T/df/calls"
+}
+# lw_df_calls: how many times the guard or /status asked for the free space since lw_df_free
+lw_df_calls() { if [ -f "$T/df/calls" ]; then wc -l <"$T/df/calls" | tr -d ' '; else echo 0; fi; }
+
 # lw_uptime_set SECONDS / lw_uptime_add SECONDS: move the clock the scripts read.
 lw_uptime_set() { echo "$1.00 $1.00" >"$T/uptime"; }
 lw_uptime_add() { lw_uptime_set $(($(cut -d. -f1 "$T/uptime") + $1)); }

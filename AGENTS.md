@@ -26,7 +26,7 @@ tests/ci/run.sh                          # ci/github-run.sh (the build on GitHub
 tests/configurator/run.sh                # configurator/index.html: static checks, then a headless browser (agent-browser), seconds
 tests/luci-browser/run.sh                # the LuCI presence view with the real luci.js against hostile device names (agent-browser), seconds
 tests/run-all.sh smoke                   # the image's scripts in the OpenWrt rootfs under bwrap
-tests/run-all.sh notify                  # one area: ladder | modem | notify | firstboot | smoke | linkwatch | quality | qmi | watchcat | lan6 | clat | presence | luci
+tests/run-all.sh notify                  # one area: ladder | modem | notify | firstboot | smoke | linkwatch | quality | qmi | watchcat | lan6 | clat | presence | luci | space
 tests/rootfs/run.sh tests/notify/x.sh    # one test script
 shellcheck -s sh src/files/usr/sbin/lw-notify   # a changed image script; the tests are bash
 ```

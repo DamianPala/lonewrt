@@ -47,6 +47,8 @@ umask 077
 . /usr/lib/lw/presence.sh
 # shellcheck source=src/files/usr/lib/lw/botsetup.sh
 . /usr/lib/lw/botsetup.sh
+# shellcheck source=src/files/usr/lib/lw/space.sh
+. /usr/lib/lw/space.sh
 
 # nt_ping_try: the "online" of the recovery script (R77, probe.sh): a cellular answer for one of the
 # families of the session. It serves the verdict of /status, the SMS status reply, the 2G message and
@@ -247,6 +249,28 @@ nt_age_text() {
     echo
 }
 
+# nt_flash_text (R104l): the free space of the overlay for the Tech line, "3.1 MB" or "612 KB".
+nt_flash_text() {
+    if ! sp_free; then
+        nt_t w.unknown
+    elif [ "$SP_FREE" -ge 1024 ]; then
+        nt_t unit.mb "$(awk -v k="$SP_FREE" 'BEGIN { printf "%.1f", k / 1024 }')"
+    else
+        nt_t unit.kb "$SP_FREE"
+    fi
+    echo
+}
+
+# nt_flash_line (R104l): a line of /status, with its own line break in front, only while the
+# overlay is under 384 KiB free and stayed there after the guard's cleaning (its marker says so).
+nt_flash_line() {
+    sp_free && [ "$SP_FREE" -lt "$SP_CRIT" ] || return 0
+    _fa=$(cut -d' ' -f2 "$SP_COOL_FILE" 2>/dev/null)
+    case $_fa in '' | *[!0-9]*) return 0 ;; esac
+    [ "$_fa" -lt "$SP_CRIT" ] || return 0
+    printf '\n%s' "$(nt_t st.flash.low)"
+}
+
 # nt_tech_line: the one line of numbers, from the newest signal log line.
 nt_tech_line() {
     _b1=$(nt_sig pb | sed 's/(.*//')
@@ -257,7 +281,7 @@ nt_tech_line() {
     _sinr=$(nt_num "$(nt_sig sinr)")
     printf '%s' "$(nt_t st.tech "$(nt_h "$_bands")" "$(nt_unit "$_rsrp" unit.dbm)" \
         "$(nt_unit "$_sinr" unit.db)" "$(nt_ping_text "$(nt_num "$(nt_sig rtt)")")" \
-        "$(nt_age_text "$(nt_num "$(nt_sig wg_age)")")")"
+        "$(nt_age_text "$(nt_num "$(nt_sig wg_age)")")" "$(nt_flash_text)")"
 }
 
 # nt_verdict (R39c): the first line of /status in bold, and under it the words that belong to it.
@@ -291,7 +315,7 @@ $(nt_action_line)
 
 $(nt_signal_line)
 $(nt_wifi_line)
-$(nt_balance_lines)$(nt_st_status_line)$(nt_data_status_line)$(nt_ts_status_line)
+$(nt_balance_lines)$(nt_st_status_line)$(nt_data_status_line)$(nt_ts_status_line)$(nt_flash_line)
 $(nt_since_line)
 $(nt_outage_line)
 <blockquote>$(nt_tech_line)</blockquote>"

@@ -3,7 +3,7 @@
 # handshake age (SPEC R28, D17). RAM only, so the NAND is not worn, and trimmed to the last 5000
 # lines (R28a). Every read has a limit, so the line comes also without modem or internet and a run
 # ends well before the next one (R28b); a field without a reading is '?'. With the debug log level
-# the line goes to syslog too (R29c).
+# the line goes to syslog too (R29c). The run ends with the silent overlay guard (R104).
 
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
@@ -65,3 +65,6 @@ tail -n "$LOG_LINES" "$LOG" | lw_write_atomic "$LOG"
 # R29c: at the debug level the sample also goes to syslog, so the persistent log keeps the signal
 # history that the RAM log loses at a restart
 lw_debug lw-siglog "$line"
+# R104: last, so the line above is there whatever the guard does; its own lock and a limit that
+# ends it well before the next run (this one ends within 240 s, R28b)
+timeout "${LW_SPACE_LIMIT:-30}" /usr/sbin/lw-space || :

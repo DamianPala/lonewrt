@@ -4,6 +4,8 @@
 # Usage: tests/rootfs/run.sh tests/<area>/<test>.sh   (path relative to the firmware directory)
 # The rootfs comes from ./fetch-deps.sh into $LW_WORK/dl/x86/rootfs (LW_WORK defaults to work/).
 # LW_NO_PORT=1 starts without /dev/ttyUSB2, to test a modem that never appears.
+# A test script with the line `# smallfs: <KiB>` gets a tmpfs of that size at /smallfs (bwrap --size),
+# a file system that can really run out of space (ENOSPC) while the rest of the sandbox cannot.
 set -euo pipefail
 
 FW="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -34,11 +36,16 @@ if [[ $1 == tests/watchcat/* ]]; then
 fi
 root_args "$ROOTFS" "$scratch"
 
+# R104k: an opt-in small file system for the full-flash tests
+small_args=()
+small_kib=$(sed -n 's/^# smallfs: *\([0-9][0-9]*\) *$/\1/p' "$FW/$1" | head -n 1)
+[ -z "$small_kib" ] || small_args=(--size $((small_kib * 1024)) --tmpfs /smallfs)
+
 # The GitHub runner starts its steps with SIGPIPE ignored, and an ignored signal passes through
 # exec, so `yes | head` in a test never ended there. The router's shell has the default; so does
 # the sandbox (a shell cannot undo an ignore it inherited, env can).
 env --default-signal=PIPE bwrap "${ROOT_ARGS[@]}" \
-    --dev /dev "${port[@]}" "${qmi_args[@]}" --proc /proc --tmpfs /tmp \
+    --dev /dev "${port[@]}" "${qmi_args[@]}" --proc /proc --tmpfs /tmp "${small_args[@]}" \
     --ro-bind "$FW" /fw \
     --unshare-user --uid 0 --gid 0 --unshare-net --unshare-pid --die-with-parent \
     --clearenv --setenv PATH /fw/tests/stubs:/usr/sbin:/usr/bin:/sbin:/bin \

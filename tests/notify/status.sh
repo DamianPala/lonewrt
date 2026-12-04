@@ -45,7 +45,7 @@ lw_expect_eq "$(status)" "🟢 <b>Internet works</b>
 📊 Data this month: unknown
 ⏱ Up 19 min, since today 11:01 (power cut or manual restart)
 🔧 Last outage: none recorded
-<blockquote>Tech: B3+B1 · RSRP -86 dBm · SINR 4.6 dB · ping 50 ms · VPN handshake 2 min ago</blockquote>" "the R39c scenario"
+<blockquote>Tech: B3+B1 · RSRP -86 dBm · SINR 4.6 dB · ping 50 ms · VPN handshake 2 min ago · free flash 4.0 MB</blockquote>" "the R39c scenario"
 case $(last_text) in
     '🟢 <b>Internet works</b>'*'Tech: '*'</blockquote>') ;;
     *) lw_fail "scenario: starts and ends wrong" ;;
@@ -80,10 +80,10 @@ s=$(status)
 lw_expect_eq "$(line_of "$s" '📶')" "📶 Signal: unknown" "signal without a reading"
 lw_expect_eq "$(line_of "$s" '📱')" "📱 Wi-Fi: unknown" "Wi-Fi without networks"
 lw_expect_eq "$(tech_of "$s")" \
-    "Tech: unknown · RSRP unknown · SINR unknown · ping unknown · VPN handshake unknown" "Tech without reading"
+    "Tech: unknown · RSRP unknown · SINR unknown · ping unknown · VPN handshake unknown · free flash 4.0 MB" "Tech without reading"
 sig_line '?' '?' '?' '?' '?'
 lw_expect_eq "$(tech_of "$(status)")" \
-    "Tech: unknown · RSRP unknown · SINR unknown · ping 50 ms · VPN handshake 2 min ago" "Tech with ? fields"
+    "Tech: unknown · RSRP unknown · SINR unknown · ping 50 ms · VPN handshake 2 min ago · free flash 4.0 MB" "Tech with ? fields"
 
 # R39e thresholds, exactly: good at >= -95 and >= 10; poor below -105 or below 0; else fair
 lw_expect_eq "$(rating -95dBm 10dB)" good "-95 / 10"
@@ -105,7 +105,7 @@ lw_expect_eq "$(line_of "$(status)" '📶')" "📶 Signal: fair" "network unknow
 # one band only
 sig_line -86dBm 4.6dB LTE-A_B3 'B3(1800MHz)' '?'
 lw_expect_eq "$(tech_of "$(status)")" \
-    "Tech: B3 · RSRP -86 dBm · SINR 4.6 dB · ping 50 ms · VPN handshake 2 min ago" "one band"
+    "Tech: B3 · RSRP -86 dBm · SINR 4.6 dB · ping 50 ms · VPN handshake 2 min ago · free flash 4.0 MB" "one band"
 
 # the Wi-Fi count: 1 device, none, and a ubus that does not answer
 sig_line -86dBm 4.6dB

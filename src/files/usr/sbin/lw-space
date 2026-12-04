@@ -1,0 +1,15 @@
+#!/bin/sh
+# The silent overlay guard (SPEC R104): frees space on the overlay by itself when it runs low, and
+# says so only in syslog. Called at the end of every lw-siglog run (R104), under its own lock; it
+# writes nothing to flash while the overlay has 768 KiB free. The rules are in /usr/lib/lw/space.sh.
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/space.sh
+. /usr/lib/lw/space.sh
+
+# a second run while one works has nothing to do
+exec 9>"${LW_SPACE_LOCK:-/tmp/lw-space.lock}" || exit 0
+flock -n 9 || exit 0
+sp_main
+exit 0

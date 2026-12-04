@@ -26,6 +26,8 @@ unit.ms	{1} ms
 unit.mbit	{1} Mbit/s
 unit.gb	{1} GB
 unit.gb.lt	&lt;0.1 GB
+unit.mb	{1} MB
+unit.kb	{1} KB
 n.restart.one	{1} restart
 n.restart.few	{1} restarty
 n.restart.many	{1} restartów
@@ -108,7 +110,8 @@ st.out.open	🔧 Ostatnia awaria: od {1}, trwa nadal, dotąd {2}
 st.out.closed	🔧 Ostatnia awaria: {1}, {2}, {3}
 st.act.person	❗ Potrzebny człowiek: odłącz router od prądu na 10 s
 st.act.none	✅ Nic do zrobienia
-st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · handshake VPN {5}
+st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · handshake VPN {5} · wolny flash {6}
+st.flash.low	💾 Pamięć routera jest prawie pełna, mimo czyszczenia starych logów. Usuń programy doinstalowane ręcznie.
 st.v.ok	🟢 <b>Internet działa</b>
 st.v.slow	🟠 <b>Internet działa, ale wolno (łącze zapasowe 2G)</b>
 st.v.down	🔴 <b>Internet nie działa</b>

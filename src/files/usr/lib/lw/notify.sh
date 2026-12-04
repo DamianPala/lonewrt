@@ -16,6 +16,8 @@
 
 NT_TAG=lw-notify
 NT_DIR=${LW_NOTIFY_DIR:-/etc/lw-notify}
+# R104n: the most messages the queue on flash keeps while Telegram cannot be reached
+NT_QUEUE_MAX=${LW_NOTIFY_QUEUE_MAX:-50}
 NT_RUN=${LW_NOTIFY_RUN:-/tmp/lw-notify}
 NT_API=${LW_TG_API:-https://api.telegram.org}
 # Clock for the schedule and the /balance windows; uptime, because the router has no RTC (D9)
@@ -787,9 +789,31 @@ nt_in_queue() {
     return 1
 }
 
+# nt_queue_cap: the queue keeps at most NT_QUEUE_MAX files, room for one more included; the oldest
+# go before a new message is written, one syslog entry says how many (R104n). A long outage of
+# Telegram must not fill the overlay.
+nt_queue_cap() {
+    _qn=0
+    for _f in "$NT_DIR"/queue/[0-9]*; do
+        case $_f in *.tmp.*) continue ;; esac
+        [ -f "$_f" ] && _qn=$((_qn + 1))
+    done
+    [ "$_qn" -ge "$NT_QUEUE_MAX" ] || return 0
+    _qd=$((_qn - NT_QUEUE_MAX + 1))
+    _qi=0
+    for _f in "$NT_DIR"/queue/[0-9]*; do
+        case $_f in *.tmp.*) continue ;; esac
+        [ -f "$_f" ] || continue
+        [ "$_qi" -lt "$_qd" ] || break
+        rm -f "$_f" && _qi=$((_qi + 1))
+    done
+    [ "$_qi" -eq 0 ] || lw_log "$NT_TAG" "the queue is at its limit of $NT_QUEUE_MAX messages, dropped the oldest ($_qi)"
+}
+
 # nt_enqueue KEY TEXT
 nt_enqueue() {
     mkdir -p "$NT_DIR/queue"
+    nt_queue_cap
     _last=0
     for _f in "$NT_DIR"/queue/[0-9]*; do
         case $_f in *.tmp.*) continue ;; esac

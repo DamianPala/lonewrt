@@ -29,6 +29,8 @@ unit.ms	{1} ms
 unit.mbit	{1} Mbit/s
 unit.gb	{1} GB
 unit.gb.lt	&lt;0.1 GB
+unit.mb	{1} MB
+unit.kb	{1} KB
 n.restart.one	{1} restart
 n.restart.few	{1} restarts
 n.restart.many	{1} restarts
@@ -111,7 +113,8 @@ st.out.open	🔧 Last outage: since {1}, still going, {2} so far
 st.out.closed	🔧 Last outage: {1}, {2}, {3}
 st.act.person	❗ Needs a person: unplug the router for 10 s
 st.act.none	✅ Nothing to do
-st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · VPN handshake {5}
+st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · VPN handshake {5} · free flash {6}
+st.flash.low	💾 The router's storage is almost full, even after clearing old logs. Remove programs you installed yourself.
 st.v.ok	🟢 <b>Internet works</b>
 st.v.slow	🟠 <b>Internet works, but slow (2G backup)</b>
 st.v.down	🔴 <b>Internet does not work</b>

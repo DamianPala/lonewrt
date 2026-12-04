@@ -34,6 +34,9 @@
 #   cable                  the devices the bridge sees on the cable port now, "<mac>" per line (R78a,
 #                          R44e); lower-case, with colons
 #   status                 presence=on|off and T <first sample> <newest sample> <valid samples> <devices>
+#   trim                   deletes the oldest month file of the history, never the current month or the
+#                          newest file, and prints its month YYYYMM; exit 0 one went, 1 none can go,
+#                          3 the data lock is busy. The overlay guard `lw-space` calls it (R104f)
 #   ready                  whether a read can answer now, without making the cache first (R83h; the
 #                          bot and LuCI answer "being prepared" instead of waiting about 30 s): exit 0
 #                          yes, the cache is of the history as it is now; 3 yes, but the previous cache
@@ -316,11 +319,16 @@ pr_flush_month() {
     rm -f "$_rl"
 }
 
-# pr_put SRC DEST: DEST becomes a copy of SRC when it differs
+# pr_put SRC DEST: DEST becomes a copy of SRC when it differs; a copy that fails (a full overlay)
+# leaves no temp file and returns 1 (R104k)
 pr_put() {
     [ -f "$1" ] || return 0
     cmp -s "$1" "$2" 2>/dev/null && return 0
-    cp "$1" "$2.tmp.$$" && mv -f "$2.tmp.$$" "$2"
+    if cp "$1" "$2.tmp.$$" && mv -f "$2.tmp.$$" "$2"; then
+        return 0
+    fi
+    rm -f "$2.tmp.$$"
+    return 1
 }
 
 # pr_replace NEW DEST: NEW takes the place of DEST (a rename) when it differs, else it is dropped
@@ -337,7 +345,9 @@ pr_prune() {
         [ -f "$_pf" ] || continue
         _pk=${_pf##*/}
         _pk=${_pk%.gz}
-        [ "$_pk" -ge "$_pc" ] || rm -f "$_pf"
+        # R104m: pruning comes before the write, so the RAM copy of an aged-out month goes too,
+        # or the write that follows would put the month back
+        [ "$_pk" -ge "$_pc" ] || rm -f "$_pf" "$PR_RUN/log.$_pk"
     done
     _pcur=$(pr_month_of_epoch "$_pn")
     while :; do
@@ -375,13 +385,14 @@ pr_flush_locked() {
     _fl=$(sed -n 's/^slot //p' "$PR_RUN/st" 2>/dev/null)
     [ -n "$_fl" ] || return 0
     pr_mkdir "$PR_FLASH"
+    # R104m: the old months go before the new write, so a nearly full overlay makes room first
+    [ "${1:-}" = hook ] || pr_prune
     _fc=$(pr_month_of_slot "$_fl")
     for _fg in "$PR_RUN"/log.*; do
         [ -f "$_fg" ] || continue
         pr_flush_month "${_fg##*/log.}" "$_fc" "$_fl" || return 1
     done
     pr_flush_month "$_fc" "$_fc" "$_fl" || return 1
-    [ "${1:-}" = hook ] || pr_prune
     pr_put "$PR_RUN/dev" "$PR_FLASH/devices"
     pr_put "$PR_RUN/first" "$PR_FLASH/first"
     pr_now >"$PR_RUN/flushed.at"
@@ -402,6 +413,33 @@ pr_flush() {
 pr_flush_due() {
     [ $(($(pr_now) - $(cat "$PR_RUN/flushed.at" 2>/dev/null || echo 0))) -ge "$PR_FLUSH_EVERY" ] || return 0
     pr_flush
+}
+
+# pr_trim (R104f): deletes the oldest month file and prints its month (YYYYMM), for the overlay guard
+# (lw-space) that calls it again while the overlay is short of space. The current month, the newest
+# file (the current month while the clock is not synced yet) and every other file are never touched.
+# Under the data lock like a write (R83f, R83g); a busy lock is not waited for. Exit 0 a month went,
+# 1 there is none to delete, 3 the lock is busy.
+pr_trim() {
+    [ -d "$PR_RUN" ] || return 1
+    (
+        flock -n 8 || exit 3
+        _tc=$(pr_month_of_epoch "$(pr_now)")
+        _tn=
+        for _tf in "$PR_FLASH"/[0-9][0-9][0-9][0-9][0-9][0-9].gz; do
+            [ -f "$_tf" ] && _tn=${_tf##*/}
+        done
+        _tn=${_tn%.gz}
+        for _tf in "$PR_FLASH"/[0-9][0-9][0-9][0-9][0-9][0-9].gz; do
+            [ -f "$_tf" ] || continue
+            _tk=${_tf##*/}
+            _tk=${_tk%.gz}
+            [ "$_tk" != "$_tc" ] && [ "$_tk" != "$_tn" ] || continue
+            rm -f "$_tf" && echo "$_tk" && exit 0
+            exit 1
+        done
+        exit 1
+    ) 8>"$PR_RUN/data.lock"
 }
 
 # --- the cache key and the snapshot a read works on (R83 read consistency) ------------------------
@@ -1117,13 +1155,14 @@ case ${1:-} in
     cable) pr_cable_macs ;;
     ready) pr_ready ;;
     status) pr_status ;;
+    trim) pr_trim ;;
     query) shift; pr_query "$@" ;;
     _feed) pr_feed ;;
     _collect) pr_collect ;;
     _cache) pr_cache_build "${2:-}" ;;
     _direct) _rlist=; _rdirect=1; _rview=${2:-}; _rarg=${3:-}; _rarg2=${4:-}; pr_read ;;
     *)
-        echo "usage: lw-presence sample|flush [--hook]|start|stop|on|off|cron-sync|class|events|event-sent|cable|ready|status|query" >&2
+        echo "usage: lw-presence sample|flush [--hook]|start|stop|on|off|cron-sync|class|events|event-sent|cable|ready|status|trim|query" >&2
         exit 2
         ;;
 esac
