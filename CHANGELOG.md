@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Licence:** lonewrt is now under the PolyForm Noncommercial License 1.0.0: free for personal, noncommercial use and for noncommercial organisations; commercial use needs a licence (office@damianpala.com). Version 0.9.0 and earlier stay under MIT
+
 ## [0.9.0] - 2026-11-30
 
 ### Added

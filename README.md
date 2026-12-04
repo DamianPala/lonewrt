@@ -175,4 +175,7 @@ The build sends nothing about your profile anywhere, and there is no telemetry. 
 
 ## Licence
 
-Licence: MIT, see [LICENSE](LICENSE). The packages the ImageBuilder puts into the image keep their own licences.
+Licence: [PolyForm Noncommercial 1.0.0](LICENSE), from version 0.10.0. You may use, change and share lonewrt for free for personal, noncommercial use (your own router at home, a hobby, learning, testing) and in a charitable, educational, public research, public safety or health, or government organisation.
+Commercial use, such as routers for a company or flashing routers for paying customers, needs a licence: write to office@damianpala.com.
+
+Version 0.9.0 and earlier stay under the MIT License. The text the build puts into GPL-2.0 files of OpenWrt is GPL-2.0, and the packages the ImageBuilder puts into the image keep their own licences; [LICENSE](LICENSE) lists the exceptions.

@@ -1,5 +1,5 @@
-# lonewrt's own text (MIT, SPEC R12d, D172): the functions that qmi-handler.sh puts into the image's
-# qmi.sh in front of qmi_wds_stop. Check with: shellcheck -s sh -e SC2034,SC2046,SC2086,SC2154,SC3043. They run inside proto_qmi_setup and read its variables (device,
+# lonewrt's own text (GPL-2.0-only, see LICENSE; SPEC R12d, D172): the functions that
+# qmi-handler.sh puts into the image's qmi.sh in front of qmi_wds_stop. Check with: shellcheck -s sh -e SC2034,SC2046,SC2086,SC2154,SC3043. They run inside proto_qmi_setup and read its variables (device,
 # apn, v6apn, profile, v6profile, auth, username, password, autoconnect, pdptype, interface) and set
 # its cid_4, pdh_4, cid_6 and pdh_6, as the code they replace did. BusyBox ash: POSIX sh only.
 

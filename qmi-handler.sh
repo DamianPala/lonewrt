@@ -2,7 +2,7 @@
 # Sourced by build.sh and tests/vm/build-image.sh (SPEC R12d to R12f, D82, D172, D192): derives the
 # image's /lib/netifd/proto/qmi.sh from the `uqmi` package that the ImageBuilder installs, and checks
 # after the build that the image holds exactly that file with the same edits. The repository keeps
-# no copy of the file (it is GPL-2.0, the repository is MIT): only the anchors below and lonewrt's
+# no copy of the file (it is GPL-2.0, and the repository is not): only the anchors below and lonewrt's
 # own text in qmi-edits/. The caller sets LW_ROOTFS and has a die().
 
 QMI_SH_REL=lib/netifd/proto/qmi.sh

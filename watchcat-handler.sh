@@ -2,7 +2,7 @@
 # Sourced by build.sh and tests/vm/build-image.sh (SPEC R14b, R14c, D195): derives the image's
 # /usr/bin/watchcat.sh and /etc/init.d/watchcat from the `watchcat` package that the ImageBuilder
 # installs, and checks after the build that the image holds exactly those files with the same edits.
-# The repository keeps no copy of either file (they are GPL-2.0, the repository is MIT): only the
+# The repository keeps no copy of either file (they are GPL-2.0, and the repository is not): only the
 # anchors below, the few lines they get, and the hook itself (src/files/usr/lib/lw/watchcat-family.sh,
 # lonewrt's own file). Every upstream line, copyright notices included, stays. The caller sets
 # LW_ROOTFS, has a die(), and has sourced qmi-handler.sh first (lw_pin, qmi_sh_n).
