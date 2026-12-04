@@ -163,8 +163,13 @@ lwmm_run() {
 start() {
     _modes=$(uci -q get network.wwan.modes)
     if uci -q get network.wwan >/dev/null && [ "$_modes" != lte ]; then
-        uci -q set network.wwan.modes=lte && uci -q commit network &&
+        # R104v: a commit that fails (a full overlay) leaves no staged change behind
+        if uci -q set network.wwan.modes=lte && uci -q commit network; then
             lw_log "$LWMM_TAG" "network.wwan.modes '${_modes:-unset}' set to lte (EDGE fallback ends at boot)"
+        else
+            uci -q revert network || :
+            lw_log "$LWMM_TAG" "could not set network.wwan.modes to lte, the setting stays '${_modes:-unset}'"
+        fi
     fi
     (lwmm_run) </dev/null >/dev/null 2>&1 &
 }

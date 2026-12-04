@@ -144,6 +144,10 @@ sms.head	📥 <b>Newest {1} of {2} SMS</b>
 sms.none	📥 No SMS in the modem.
 sms.readfail	⚠️ Could not read the SMS from the modem (busy or not answering).\nTry again in a minute.
 sms.unreadable	⚠️ One SMS in the modem cannot be read.\nNew SMS are not posted here and SMS commands do not work until it is deleted.\nDelete it in LuCI: Modem, SMS.
+# the note that the waiting messages were cut (R104r)
+queue.drop.one	⚠️ The router could not reach Telegram for a long time and ran out of room to keep messages.\n{1} older message was dropped.
+queue.drop.few	⚠️ The router could not reach Telegram for a long time and ran out of room to keep messages.\n{1} older messages were dropped.
+queue.drop.many	⚠️ The router could not reach Telegram for a long time and ran out of room to keep messages.\n{1} older messages were dropped.
 # internet back and the 2G message
 out.back	🟢 Internet back after {1}\nDown since {2}, {3}.
 edge.msg	🟠 Internet slow: switched to 2G backup\n{1}\n4G down since {2}, the router keeps trying to bring it back.\n(/alerts 2g off turns this message off)

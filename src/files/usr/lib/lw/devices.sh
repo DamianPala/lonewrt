@@ -333,6 +333,8 @@ nt_data_status_line() {
 NT_NAMES=$NT_RUN/names
 NT_NAMES_FLASH=$NT_DIR/names
 NT_NAMES_EVERY=${LW_NOTIFY_NAMES_EVERY:-86400}
+# R104s: after a write that failed (a full overlay) the next try waits this long, counted in RAM
+NT_NAMES_BACKOFF=${LW_NOTIFY_NAMES_BACKOFF:-3600}
 
 # nt_names_merge [prune]: the leases of dnsmasq into the working copy (a lease with a name replaces
 # the old name, one without keeps it). With "prune" the list drops every MAC that has neither
@@ -361,12 +363,15 @@ nt_names_merge() {
 # nt_names_save [force|read]: the working copy to flash when it changed and the write is due (see
 # above). Before a due write the list is pruned against the month's counters, when nlbwmon answers;
 # "read" says the caller has read them already. "force" (stop, restart) writes at once and skips the
-# pruning, which needs a call that may take seconds.
+# pruning, which needs a call that may take seconds. A write that fails is not tried again for
+# NT_NAMES_BACKOFF s, "force" apart, so a full overlay costs no `nlbw` call and no write every pass (R104s).
 nt_names_save() {
     [ -f "$NT_RUN/names_dirty" ] || return 0
     nt_clock_ok || return 0
     _nsn=$(nt_wall)
     if [ "${1:-}" != force ]; then
+        _nsb=$(nt_get "$NT_RUN/names_backoff" -1)
+        [ "$_nsb" -lt 0 ] || [ $(($(nt_now) - _nsb)) -ge "$NT_NAMES_BACKOFF" ] || return 0
         _nsd=$((_nsn - $(nt_get "$NT_NAMES_FLASH" 0)))
         [ "$_nsd" -lt 0 ] || [ "$_nsd" -ge "$NT_NAMES_EVERY" ] || return 0
         if [ "${1:-}" != read ]; then
@@ -375,8 +380,12 @@ nt_names_save() {
         fi
     fi
     mkdir -p "$NT_DIR"
-    { echo "$_nsn"; cat "$NT_NAMES"; } | lw_write_atomic "$NT_NAMES_FLASH" &&
-        rm -f "$NT_RUN/names_dirty"
+    if { echo "$_nsn"; cat "$NT_NAMES"; } | lw_write_atomic "$NT_NAMES_FLASH"; then
+        rm -f "$NT_RUN/names_dirty" "$NT_RUN/names_backoff"
+    else
+        nt_now >"$NT_RUN/names_backoff"
+        return 1
+    fi
 }
 
 # nt_names_poll: one look at the leases per pass of the service; the file is read again only when it

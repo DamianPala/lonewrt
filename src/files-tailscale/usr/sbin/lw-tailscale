@@ -38,6 +38,9 @@ TS_WALL=${LW_TS_WALL:-}
 # Seconds; tests shorten them through the environment
 TS_PERIOD=${LW_TS_PERIOD:-30}
 TS_KEY_RETRY=${LW_TS_KEY_RETRY:-60}
+# R104u: after a record of ts_track could not be written (a full overlay) the next try waits this long
+TS_TRACK_BACKOFF=${LW_TS_TRACK_BACKOFF:-3600}
+TS_TRACK_FAIL=$TS_RUN/track-fail
 TS_KEY_WAIT=${LW_TS_KEY_WAIT:-25}
 # R65a: the link answers within 30 s
 TS_LINK_WAIT=${LW_TS_LINK_WAIT:-25}
@@ -189,10 +192,11 @@ updated=$(ts_wall)
 EOF
 }
 
-# ts_put NAME VALUE: a record on flash, atomic, then sync so a power cut right after keeps it (R66b)
+# ts_put NAME VALUE: a record on flash, atomic, then sync so a power cut right after keeps it (R66b);
+# fails, without the sync, when the record cannot be written (R104u)
 ts_put() {
-    mkdir -p "$TS_SENT"
-    printf '%s\n' "$2" | lw_write_atomic "$TS_SENT/$1"
+    mkdir -p "$TS_SENT" || return 1
+    printf '%s\n' "$2" | lw_write_atomic "$TS_SENT/$1" || return 1
     sync
 }
 
@@ -239,20 +243,33 @@ ts_try_key() {
 
 # ts_track: R72b, R72c. The occasions of the one-time messages: a sign-in (not added or ended to added)
 # starts a new round of the added and route messages, a change from added to ended one of the expired
-# message. The key has done its job once the router is added, by whatever way (D141).
+# message. The key has done its job once the router is added, by whatever way (D141). The old flags go
+# first and the new flag is written after them, so a power cut between the two loses no message (the
+# next pass removes and writes again). A write that fails is tried again after TS_TRACK_BACKOFF s,
+# counted in RAM, so a full overlay costs no `rm` and no `sync` every pass; that retry removes nothing,
+# because the bot may have marked a message of this round in the wait; a state that needs no change
+# ends the wait, so a later round removes again (R104u, D381).
 ts_track() {
+    case $TS_ST in added | ended) ;; *) return 0 ;; esac
+    _tt_at=
+    if [ -e "$TS_TRACK_FAIL" ]; then
+        _tt_at=$(cat "$TS_TRACK_FAIL" 2>/dev/null)
+        case $_tt_at in '' | *[!0-9]*) _tt_at=0 ;; esac
+        [ $(($(lw_uptime) - _tt_at)) -ge "$TS_TRACK_BACKOFF" ] || return 0
+    fi
     case $TS_ST in
         added)
-            [ "$(ts_signin)" = in ] && return 0
-            rm -f "$TS_SENT/added" "$TS_SENT/route" "$TS_SENT/expired" "$TS_KEY"
-            ts_put signin in
+            if [ "$(ts_signin)" = in ]; then rm -f "$TS_TRACK_FAIL"; return 0; fi
+            [ -n "$_tt_at" ] || rm -f "$TS_SENT/added" "$TS_SENT/route" "$TS_SENT/expired" "$TS_KEY"
+            _tt_new=in
             ;;
         ended)
-            [ "$(ts_signin)" = in ] || return 0
-            rm -f "$TS_SENT/expired"
-            ts_put signin out
+            if [ "$(ts_signin)" != in ]; then rm -f "$TS_TRACK_FAIL"; return 0; fi
+            [ -n "$_tt_at" ] || rm -f "$TS_SENT/expired"
+            _tt_new=out
             ;;
     esac
+    if ts_put signin "$_tt_new"; then rm -f "$TS_TRACK_FAIL"; else lw_uptime >"$TS_TRACK_FAIL"; fi
 }
 
 ts_pass() {

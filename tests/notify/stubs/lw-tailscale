@@ -8,6 +8,8 @@
 #   links         one line per link made, so every `link` of a router that is not added gives a new URL
 #   link_calls    one line per `link` call, whatever it gave
 #   hang          present: `link` never answers (the bot's time limit has to end it)
+#   mark_fail     present: `mark` fails and marks nothing (the real one on a full overlay, R104u);
+#                 each failed call adds a line to mark_fail_calls
 # `link` follows the contract: URL and 0 for a router that is not added, the state and 2 for an added
 # one, `state=...` and 3 while starting or not running (and with no state file).
 T=${LW_TEST:-/lwtest}
@@ -22,6 +24,7 @@ case ${1:-} in
         [ ! -f "$D/due" ] || cat "$D/due"
         ;;
     mark)
+        [ ! -f "$D/mark_fail" ] || { echo "${2:-}" >>"$D/mark_fail_calls"; exit 1; }
         case ${2:-} in
             link | refused | added | route | expiry_warning | expired) ;;
             *) exit 1 ;;

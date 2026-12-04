@@ -141,6 +141,10 @@ sms.head	📥 <b>Najnowsze: {1} z {2} SMS</b>
 sms.none	📥 W modemie nie ma SMS-ów.
 sms.readfail	⚠️ Nie udało się odczytać SMS-ów z modemu (jest zajęty albo nie odpowiada).\nSpróbuj za minutę.
 sms.unreadable	⚠️ Jeden SMS w modemie jest nieczytelny.\nNowe SMS-y nie są tu publikowane, a polecenia SMS nie działają, dopóki go nie usuniesz.\nUsuń go w LuCI: Modem, SMS.
+# notatka, że oczekujące wiadomości zostały obcięte (R104r)
+queue.drop.one	⚠️ Router długo nie mógł połączyć się z Telegramem i zabrakło miejsca na wiadomości.\nUsunięto {1} starszą wiadomość.
+queue.drop.few	⚠️ Router długo nie mógł połączyć się z Telegramem i zabrakło miejsca na wiadomości.\nUsunięto {1} starsze wiadomości.
+queue.drop.many	⚠️ Router długo nie mógł połączyć się z Telegramem i zabrakło miejsca na wiadomości.\nUsunięto {1} starszych wiadomości.
 # powrót internetu i wiadomość o 2G
 out.back	🟢 Internet wrócił po {1}\nAwaria od {2}, {3}.
 edge.msg	🟠 Internet wolny: przełączono na łącze zapasowe 2G\n{1}\nŁącze 4G nie działa od {2}, router próbuje je przywrócić.\n(/alerts 2g off wyłącza tę wiadomość)

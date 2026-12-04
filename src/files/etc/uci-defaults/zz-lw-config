@@ -355,12 +355,17 @@ fi
 # Data counters of /devices (SPEC R44, R44a, D59): nlbwmon keeps its database on flash, because the
 # default /var/lib/nlbwmon is RAM and a restart would zero the month. It commits once a day and when
 # it is stopped (SIGTERM, also at a shutdown); a hotplug script restarts it once per boot after the
-# first NTP sync, so the month is the right one. The period is the calendar month.
+# first NTP sync, so the month is the right one. The period is the calendar month. The size of the
+# database is set here and not left to the package's file: the flash budget counts on a compressed
+# database of at most 10 months (R104x, D384).
 touch /etc/config/nlbwmon
 uci -q get nlbwmon.@nlbwmon[0] >/dev/null || uci add nlbwmon nlbwmon >/dev/null
 uci set nlbwmon.@nlbwmon[0].database_directory='/etc/nlbwmon'
 uci set nlbwmon.@nlbwmon[0].commit_interval='24h'
 uci set nlbwmon.@nlbwmon[0].database_interval='1'
+uci set nlbwmon.@nlbwmon[0].database_compress='1'
+uci set nlbwmon.@nlbwmon[0].database_generations='10'
+uci set nlbwmon.@nlbwmon[0].database_limit='10000'
 uci commit nlbwmon
 mkdir -p /etc/nlbwmon
 

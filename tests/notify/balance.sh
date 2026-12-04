@@ -14,8 +14,15 @@ for amount in 8.00 0.32 0.32 9.00 0.50; do
     : >"$T/sms-sent"
     lw-notify balance
     lw_expect_eq "$(cat "$T/sms-sent")" "1466 RACUN" "SMS sent by the weekly check"
+    # R104r: the first warning waits for Telegram under its own key letters, not as a forwarded SMS
+    [ "$i" != 1 ] || echo down >"$G/net"
     sms_in "$i" 1466 "11/0$((i + 1))/26 10:00:20" "Imate: $amount do 05.01.; "
     passes 2
+    if [ "$i" = 1 ]; then
+        lw_expect_eq "$(ls /etc/lw-notify/queue | sed 's/^[0-9]*-//' | cut -c1-3)" bal "the queued warning"
+        echo up >"$G/net"
+        passes 2
+    fi
     i=$((i + 1))
     # the reboot between weeks must not reset the memory
     [ "$i" != 3 ] || lw_reboot_sim
@@ -32,7 +39,7 @@ esac
 # the last known balance (amount, time of the reply) is on flash for /status (R39c)
 lw_expect_eq "$(cat /etc/lw-notify/lastbal)" "0.50|2026-11-05 10:00" "last known balance"
 lw_expect_grep "$T/syslog" "lw-notify: weekly balance check: RACUN sent to 1466"
-lw_expect_eq "$(grep -c lw-notify "$T/syslog")" 5 "syslog entries (one per weekly check)"
+lw_expect_eq "$(grep -c lw-notify "$T/syslog")" 7 "syslog entries (one per weekly check, two for the outage of Telegram)"
 
 # a comma amount and an equal amount: 7,50 is not below 7.50; 7.49 is
 lw-notify balance

@@ -17,11 +17,13 @@ EOF
 chmod 755 /etc/init.d/nlbwmon
 fb_uci_defaults
 
-# the package's own settings stay, the three that matter change
+# the package's own settings stay; the three that matter change, and the size limits of the flash
+# budget are set here and not left to the package's file (R104x, D384)
 fb_expect nlbwmon.@nlbwmon[0].database_directory /etc/nlbwmon
 fb_expect nlbwmon.@nlbwmon[0].commit_interval 24h
 fb_expect nlbwmon.@nlbwmon[0].database_interval 1
 fb_expect nlbwmon.@nlbwmon[0].refresh_interval 30s
+fb_expect nlbwmon.@nlbwmon[0].database_compress 1
 fb_expect nlbwmon.@nlbwmon[0].database_generations 10
 fb_expect nlbwmon.@nlbwmon[0].database_limit 10000
 fb_expect nlbwmon.@nlbwmon[0].local_network "192.168.0.0/16 172.16.0.0/12 10.0.0.0/8 lan"
@@ -35,10 +37,24 @@ fb_uci_defaults
 lw_expect_eq "$(fb_state)" "$first" "state after a second uci-defaults run"
 lw_expect_eq "$(uci show nlbwmon | grep -c '=nlbwmon$')" 1 "nlbwmon sections after a second run"
 
+# values that differ (a flash that keeps settings of an image with other limits) are set again
+uci set nlbwmon.@nlbwmon[0].database_compress=0
+uci set nlbwmon.@nlbwmon[0].database_generations=3
+uci set nlbwmon.@nlbwmon[0].database_limit=500
+uci commit nlbwmon
+fb_uci_defaults
+fb_expect nlbwmon.@nlbwmon[0].database_compress 1
+fb_expect nlbwmon.@nlbwmon[0].database_generations 10
+fb_expect nlbwmon.@nlbwmon[0].database_limit 10000
+lw_expect_eq "$(uci show nlbwmon | grep -c '=nlbwmon$')" 1 "nlbwmon sections after the values were set again"
+
 # an image without the package config file (no nlbwmon in the build) still gets a working one
 rm -f /etc/config/nlbwmon /etc/init.d/nlbwmon /etc/rc.d/*nlbwmon
 fb_uci_defaults
 fb_expect nlbwmon.@nlbwmon[0].database_directory /etc/nlbwmon
+fb_expect nlbwmon.@nlbwmon[0].database_compress 1
+fb_expect nlbwmon.@nlbwmon[0].database_generations 10
+fb_expect nlbwmon.@nlbwmon[0].database_limit 10000
 lw_expect_eq "$(uci show nlbwmon | grep -c '=nlbwmon$')" 1 "nlbwmon sections without the package file"
 
 # --- the month survives a restart of the router

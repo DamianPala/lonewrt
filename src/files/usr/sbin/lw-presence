@@ -336,6 +336,22 @@ pr_replace() {
     if cmp -s "$1" "$2" 2>/dev/null; then rm -f "$1"; else mv -f "$1" "$2"; fi
 }
 
+# pr_events_put TEXT: TEXT, computed in RAM, becomes the whole content of the events file by a rename
+# (R104w). BusyBox awk can exit 0 after a write error it buffered (R84e), so no awk writes the file:
+# the temp file is read back and must equal TEXT before it takes the place of the old one. A write
+# that fails leaves the old file whole and no temp file, and returns 1; TEXT equal to the file
+# writes nothing.
+pr_events_put() {
+    _ept=$PR_FLASH/events.tmp.$$
+    [ "$(cat "$PR_FLASH/events" 2>/dev/null)" != "$1" ] || return 0
+    if { if [ -n "$1" ]; then printf '%s\n' "$1"; else :; fi >"$_ept"; } 2>/dev/null &&
+        [ -f "$_ept" ] && [ "$(cat "$_ept")" = "$1" ] && pr_replace "$_ept" "$PR_FLASH/events"; then
+        return 0
+    fi
+    rm -f "$_ept"
+    return 1
+}
+
 # pr_prune: the 365 days and the 1 MB (R83b), the sent events older than 3 days (a pending one is kept
 # until it is sent, R85c), the devices that left the history
 pr_prune() {
@@ -374,9 +390,8 @@ pr_prune() {
             mv -f "$PR_RUN/dev.new" "$PR_RUN/dev"
     fi
     if [ -f "$PR_FLASH/events" ]; then
-        awk -F'\t' -v lim=$((_pn - PR_EVENT_KEEP)) '$4 != "sent" || $3 >= lim' "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" &&
-            pr_replace "$PR_FLASH/events.tmp.$$" "$PR_FLASH/events"
-        rm -f "$PR_FLASH/events.tmp.$$"
+        _pev=$(awk -F'\t' -v lim=$((_pn - PR_EVENT_KEEP)) '$4 != "sent" || $3 >= lim' "$PR_FLASH/events") &&
+            pr_events_put "$_pev" || :
     fi
 }
 
@@ -838,10 +853,22 @@ pr_apply() {
 pr_events_cap() {
     _ec=$(awk -F'\t' '$4 == "pending" { n++ } END { print n + 0 }' "$PR_FLASH/events")
     [ "$_ec" -gt "$PR_PENDING_MAX" ] || return 0
-    awk -F'\t' -v drop=$((_ec - PR_PENDING_MAX)) '$4 == "pending" && ++d <= drop { next } { print }' \
-        "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" && pr_replace "$PR_FLASH/events.tmp.$$" "$PR_FLASH/events"
-    rm -f "$PR_FLASH/events.tmp.$$"
+    _eck=$(awk -F'\t' -v drop=$((_ec - PR_PENDING_MAX)) '$4 == "pending" && ++d <= drop { next } { print }' \
+        "$PR_FLASH/events") && pr_events_put "$_eck" || return 0
     lw_log lw-presence "more than $PR_PENDING_MAX presence alerts waiting, the oldest were dropped"
+}
+
+# pr_events_add LINES: the new events behind the old ones, in one atomic write (R104w); a write that
+# fails adds nothing, and the next pass makes the same events again (the generator reads the file)
+pr_events_add() {
+    _ead=$(cat "$PR_FLASH/events" 2>/dev/null)
+    if [ -n "$_ead" ]; then
+        _ead="$_ead
+$1"
+    else
+        _ead=$1
+    fi
+    pr_events_put "$_ead" && pr_events_cap
 }
 
 # pr_events_run: the alert events of this moment (R85); only while a switch is on and the image has
@@ -859,7 +886,7 @@ pr_events_run() {
     [ -f "$_ecf" ] || _ecf=/dev/null
     _en=$(pr_awk events -v evfile="$PR_FLASH/events" -v alert_arrived="${_ea:-0}" -v alert_empty="${_ee:-0}" \
         -v first="$(cat "$PR_RUN/first")" -v now="$(pr_now)" "$PR_RUN/cache/k" "$_ecf" "$PR_RUN/raw") || return 0
-    [ -z "$_en" ] || { printf '%s\n' "$_en" >>"$PR_FLASH/events"; pr_events_cap; }
+    [ -z "$_en" ] || pr_events_add "$_en"
 }
 
 pr_sample() {
@@ -1138,9 +1165,8 @@ pr_event_sent() (
     exec 4>"$PR_RUN/event-sent.lock" || exit 1
     flock -x 4 || exit 1
     pr_enabled && [ -f "$PR_FLASH/events" ] || exit 0
-    awk -F'\t' -v OFS='\t' -v k="$1" '$1 == k { $4 = "sent" } { print }' "$PR_FLASH/events" >"$PR_FLASH/events.tmp.$$" &&
-        pr_replace "$PR_FLASH/events.tmp.$$" "$PR_FLASH/events"
-    rm -f "$PR_FLASH/events.tmp.$$"
+    _pes=$(awk -F'\t' -v OFS='\t' -v k="$1" '$1 == k { $4 = "sent" } { print }' "$PR_FLASH/events") || exit 1
+    pr_events_put "$_pes"
 )
 
 case ${1:-} in

@@ -18,6 +18,9 @@ NT_TAG=lw-notify
 NT_DIR=${LW_NOTIFY_DIR:-/etc/lw-notify}
 # R104n: the most messages the queue on flash keeps while Telegram cannot be reached
 NT_QUEUE_MAX=${LW_NOTIFY_QUEUE_MAX:-50}
+NT_DROP_KEY=dropped
+# R104u: how long a failed mark of a Tailscale message waits before the next try
+NT_TS_MARK_BACKOFF=${LW_NOTIFY_TS_MARK_BACKOFF:-3600}
 NT_RUN=${LW_NOTIFY_RUN:-/tmp/lw-notify}
 NT_API=${LW_TG_API:-https://api.telegram.org}
 # Clock for the schedule and the /balance windows; uptime, because the router has no RTC (D9)
@@ -789,31 +792,75 @@ nt_in_queue() {
     return 1
 }
 
-# nt_queue_cap: the queue keeps at most NT_QUEUE_MAX files, room for one more included; the oldest
-# go before a new message is written, one syslog entry says how many (R104n). A long outage of
-# Telegram must not fill the overlay.
+# nt_q_sms FILE: the queue file holds a forwarded SMS. Its key is the 16 hex digits of the message
+# hash, or mp and 14 of them for a long message; every other key has a letter that is no hex digit
+# (out, edge, ts-, bal, unreadable, dropped), so the key tells them apart (R104r).
+nt_q_sms() {
+    _qk=${1##*/}
+    _qk=${_qk#*-}
+    _ql=16
+    case $_qk in mp*) _qk=${_qk#mp} _ql=14 ;; esac
+    case $_qk in *[!0-9a-f]*) return 1 ;; esac
+    # the length too, so a later key of hex letters only (add, fade) is no SMS
+    [ "${#_qk}" -eq "$_ql" ]
+}
+
+# nt_queue_cap: the queue keeps at most NT_QUEUE_MAX files, room for one more included (R104n). Anyone
+# can text the router, so a flood must not push the system messages out: forwarded SMS go first, the
+# oldest first, then the other messages, the oldest first, never the note of what was dropped (R104r).
+# The note is one file, made by the first drop and counted up by the next ones; it takes a place of
+# the queue. One syslog entry says how many went. A long outage of Telegram must not fill the overlay.
 nt_queue_cap() {
     _qn=0
-    for _f in "$NT_DIR"/queue/[0-9]*; do
-        case $_f in *.tmp.*) continue ;; esac
-        [ -f "$_f" ] && _qn=$((_qn + 1))
-    done
-    [ "$_qn" -ge "$NT_QUEUE_MAX" ] || return 0
-    _qd=$((_qn - NT_QUEUE_MAX + 1))
-    _qi=0
+    _qo=
     for _f in "$NT_DIR"/queue/[0-9]*; do
         case $_f in *.tmp.*) continue ;; esac
         [ -f "$_f" ] || continue
+        _qn=$((_qn + 1))
+        _qb=${_f##*/}
+        [ "${_qb#*-}" != "$NT_DROP_KEY" ] || _qo=$_f
+    done
+    [ "$_qn" -ge "$NT_QUEUE_MAX" ] || return 0
+    _qd=$((_qn - NT_QUEUE_MAX + 1))
+    [ -n "$_qo" ] || _qd=$((_qd + 1))
+    _qi=0
+    for _f in "$NT_DIR"/queue/[0-9]*; do
         [ "$_qi" -lt "$_qd" ] || break
+        case $_f in *.tmp.*) continue ;; esac
+        [ -f "$_f" ] || continue
+        nt_q_sms "$_f" || continue
         rm -f "$_f" && _qi=$((_qi + 1))
     done
-    [ "$_qi" -eq 0 ] || lw_log "$NT_TAG" "the queue is at its limit of $NT_QUEUE_MAX messages, dropped the oldest ($_qi)"
+    for _f in "$NT_DIR"/queue/[0-9]*; do
+        [ "$_qi" -lt "$_qd" ] || break
+        case $_f in *.tmp.*) continue ;; esac
+        [ -f "$_f" ] || continue
+        [ "$_f" != "$_qo" ] || continue
+        rm -f "$_f" && _qi=$((_qi + 1))
+    done
+    [ "$_qi" -ne 0 ] || return 0
+    lw_log "$NT_TAG" "the queue is at its limit of $NT_QUEUE_MAX messages, dropped the oldest ($_qi)"
+    nt_queue_note "$_qo" "$_qi"
 }
 
-# nt_enqueue KEY TEXT
-nt_enqueue() {
-    mkdir -p "$NT_DIR/queue"
-    nt_queue_cap
+# nt_queue_note FILE COUNT: the note "COUNT messages were dropped": a new queue file, or FILE counted
+# up. The first line is the marker that nt_send_item turns into the text in the language of the day.
+# A write that fails leaves the old count; the syslog entry has the right one.
+nt_queue_note() {
+    _qc=$2
+    if [ -n "$1" ]; then
+        _qm=$(head -n 1 "$1")
+        _qm=${_qm#@@DROP:}
+        _qm=${_qm%@@}
+        case $_qm in '' | *[!0-9]*) _qm=0 ;; esac
+        printf '@@DROP:%s@@\n' $((_qm + _qc)) | lw_write_atomic "$1" || :
+    else
+        nt_queue_put "$NT_DROP_KEY" "@@DROP:$_qc@@" || :
+    fi
+}
+
+# nt_queue_put KEY TEXT: the file at the end of the queue, the next number after the highest.
+nt_queue_put() {
     _last=0
     for _f in "$NT_DIR"/queue/[0-9]*; do
         case $_f in *.tmp.*) continue ;; esac
@@ -821,6 +868,13 @@ nt_enqueue() {
     done
     _last=${_last#"${_last%%[!0]*}"}
     printf '%s\n' "$2" | lw_write_atomic "$NT_DIR/queue/$(printf %06d $((${_last:-0} + 1)))-$1"
+}
+
+# nt_enqueue KEY TEXT
+nt_enqueue() {
+    mkdir -p "$NT_DIR/queue"
+    nt_queue_cap
+    nt_queue_put "$1" "$2"
 }
 
 # nt_send_item FILE: one queue file to the chat, with nt_send's return codes. A file that starts
@@ -850,6 +904,12 @@ nt_send_item() {
         @@TS:*@@)
             # R72, R72a: a Tailscale message, whose link is taken from the service now
             nt_ts_send_item "$1"
+            return
+            ;;
+        @@DROP:*@@)
+            # R104r: the note of the messages the queue dropped
+            _qm=${_qm#@@DROP:}
+            nt_send "$(nt_plural "${_qm%@@}" queue.drop.one queue.drop.few queue.drop.many)"
             return
             ;;
     esac
@@ -1042,9 +1102,9 @@ nt_balance() {
         _btx=$(nt_balance_text "$2" "$_warn")
         [ -z "$_bid" ] || _btx="@@E$_bid@@
 $_btx"
-        nt_enqueue "$1" "$_btx"
+        nt_enqueue "bal$1" "$_btx"
     elif [ "$_warn" = 1 ] && [ "$_was" != 1 ]; then
-        nt_enqueue "$1" "$(nt_balance_text "$2" 1)"
+        nt_enqueue "bal$1" "$(nt_balance_text "$2" 1)"
     fi
     [ "$_below" = "$_was" ] || printf '%s\n' "$_below" | lw_write_atomic "$NT_DIR/balance"
 }
@@ -1100,10 +1160,12 @@ nt_absorb() {
             [ -z "$_amt" ] || nt_note_balance "$_amt" "$NT_TS"
             continue
         fi
-        ! nt_in_queue "$_k" || continue
         if [ -n "$_amt" ]; then
+            # R104r: a balance answer has its own key letters, so a flood of SMS does not push it out
+            ! nt_in_queue "bal$_k" || continue
             nt_balance "$_k" "$_amt"
         else
+            ! nt_in_queue "$_k" || continue
             nt_enqueue "$_k" "$(nt_format)"
         fi
     done <"$NT_RUN/msgs"
@@ -1301,12 +1363,21 @@ nt_boot_reason_text() {
 # ntp (clock right at the start), and once closed: dur (s), restarts, start_approx, dur_approx.
 nt_rec_get() { sed -n "s/^$1=//p" "$NT_OUT" 2>/dev/null | head -n 1; }
 
+# nt_rec_open: the record on flash is open, and the outage it holds is not closed in RAM. When the
+# "back" message went but the closed record could not be written (a full overlay), the RAM marker
+# $NT_RUN/out_closed names that outage by its message key, so the message is not sent again every pass
+# and the next outage does not count as a continuation of this one (R104t).
+nt_rec_open() {
+    [ "$(nt_rec_get state)" = open ] &&
+        [ "$(head -n 1 "$NT_RUN/out_closed" 2>/dev/null)" != "out$(nt_rec_get start)" ]
+}
+
 # nt_outage_open: the failure reached its second cycle; start and clock state come from the first
 # sighting kept in RAM.
 nt_outage_open() {
     read -r _os _ons <"$NT_RUN/out_pending"
-    printf 'state=open\nstart=%s\nntp=%s\n' "$_os" "$_ons" | lw_write_atomic "$NT_OUT"
-    rm -f "$NT_RUN/out_pending"
+    printf 'state=open\nstart=%s\nntp=%s\n' "$_os" "$_ons" | lw_write_atomic "$NT_OUT" || return 0
+    rm -f "$NT_RUN/out_pending" "$NT_RUN/out_closed"
 }
 
 # nt_outage_run: the recovery state shows a failure (cycles > 0). Remembers the largest cycle and
@@ -1316,7 +1387,7 @@ nt_outage_run() {
         echo "$NT_RC_CYCLES" >"$NT_RUN/out_cycles"
     [ "$NT_RC_REBOOTS" -le "$(nt_get "$NT_RUN/out_reboots" -1)" ] ||
         echo "$NT_RC_REBOOTS" >"$NT_RUN/out_reboots"
-    [ "$(nt_rec_get state)" != open ] || return 0
+    ! nt_rec_open || return 0
     if [ ! -f "$NT_RUN/out_pending" ]; then
         # a failure first seen already past its first cycle began before we looked (service
         # restart or reboot): its start is then estimated from the cycle count, as without NTP
@@ -1367,10 +1438,15 @@ nt_outage_close() {
     [ "$_sa" = 0 ] || _tl='~'
     _tw=
     [ "$_da" = 0 ] || _tw='~'
+    # the message is queued once, here or by an earlier pass; one that cannot be queued stays due
     nt_in_queue "$_ck" || nt_enqueue "$_ck" "$(nt_t out.back "$_tw$(nt_span "$_cd")" \
-        "$_tl$(nt_when "$(nt_local "$_cs")")" "$(nt_restarts_text "$_cr")")"
-    printf 'state=closed\nstart=%s\ndur=%s\nrestarts=%s\nstart_approx=%s\ndur_approx=%s\n' \
-        "$_cs" "$_cd" "$_cr" "$_sa" "$_da" | lw_write_atomic "$NT_OUT"
+        "$_tl$(nt_when "$(nt_local "$_cs")")" "$(nt_restarts_text "$_cr")")" || return 0
+    # R104t: the outage counts as closed in RAM from here, whether or not the record can be written
+    echo "$_ck" >"$NT_RUN/out_closed"
+    if printf 'state=closed\nstart=%s\ndur=%s\nrestarts=%s\nstart_approx=%s\ndur_approx=%s\n' \
+        "$_cs" "$_cd" "$_cr" "$_sa" "$_da" | lw_write_atomic "$NT_OUT"; then
+        rm -f "$NT_RUN/out_closed"
+    fi
 }
 
 # nt_2g_on: the 2G backup message is switched on (the default).
@@ -1383,7 +1459,7 @@ nt_2g_on() { [ ! -e "$NT_NO2G" ]; }
 # outage that gets the message, none when the switch is off.
 nt_edge_tick() {
     [ -e "$NT_EDGE" ] || return 0
-    [ "$(nt_rec_get state)" = open ] || return 0
+    nt_rec_open || return 0
     [ "$(nt_rec_get edge)" != 1 ] || return 0
     nt_2g_on || return 0
     _es=$(nt_rec_get start)
@@ -1395,10 +1471,14 @@ nt_edge_tick() {
         ! nt_clock_ok || _es=$(($(nt_wall) - NT_RC_CYCLES * NT_CYCLE))
     fi
     _ek=edge$(nt_rec_get start)
-    nt_in_queue "$_ek" || nt_enqueue "$_ek" "$(nt_t edge.msg "$(nt_t edge.what)" \
-        "$_et$(nt_when "$(nt_local "$_es")")")"
+    # R104t: the message went once when the RAM marker names this outage, whatever the record says
+    if [ "$(head -n 1 "$NT_RUN/edge_sent" 2>/dev/null)" != "$_ek" ]; then
+        nt_in_queue "$_ek" || nt_enqueue "$_ek" "$(nt_t edge.msg "$(nt_t edge.what)" \
+            "$_et$(nt_when "$(nt_local "$_es")")")" || return 0
+        echo "$_ek" >"$NT_RUN/edge_sent"
+    fi
     printf 'state=open\nstart=%s\nntp=%s\nedge=1\n' "$(nt_rec_get start)" "$_en" |
-        lw_write_atomic "$NT_OUT"
+        lw_write_atomic "$NT_OUT" || :
 }
 
 # nt_alert_line ON KEY: one line of the list: a tick when the message is on, the mark OFF otherwise.
@@ -1488,7 +1568,7 @@ nt_outage_tick() {
         nt_edge_tick
         return 0
     fi
-    if [ "$(nt_rec_get state)" = open ]; then
+    if nt_rec_open; then
         mkdir -p "$NT_DIR"
         nt_outage_close
     fi
@@ -1764,7 +1844,9 @@ nt_ts_send_item() {
 # nt_ts_tick (R72, R72b): once per pass the events the service says are due go to the queue and are
 # marked at once, so a restart sends each of them once (D151). The service decides what is due; no
 # internet is needed here, the queue waits for it. Only with the chat: without it nothing is taken
-# off the list, and the link comes by SMS or over SSH (R65e, R69a).
+# off the list, and the link comes by SMS or over SSH (R65e, R69a). A message that is queued but whose
+# mark failed (a full overlay) is remembered in RAM, $NT_RUN/ts_queued/<event>, so it is not queued
+# again; the mark is tried again after NT_TS_MARK_BACKOFF s (R104u).
 nt_ts_tick() {
     nt_ts_image || return 0
     # R72e: nothing is taken off the list before the greeting of the first start is out, so the link
@@ -1772,8 +1854,23 @@ nt_ts_tick() {
     [ -e "$NT_KB_FLAG" ] || [ -e "$NT_RUN/keyboard" ] || return 0
     timeout 10 "$NT_TS_BIN" due >"$NT_RUN/ts.due" 2>/dev/null || { rm -f "$NT_RUN/ts.due"; return 0; }
     while IFS= read -r _tse; do
-        nt_ts_queue "$_tse" || continue
-        timeout 10 "$NT_TS_BIN" mark "$_tse" >/dev/null 2>&1 || :
+        _tsq=$NT_RUN/ts_queued/$_tse
+        if [ -e "$_tsq" ]; then
+            [ $(($(nt_now) - $(nt_get "$_tsq" 0))) -ge "$NT_TS_MARK_BACKOFF" ] || continue
+        else
+            nt_ts_queue "$_tse" || continue
+            mkdir -p "$NT_RUN/ts_queued"
+            : >"$_tsq"
+        fi
+        if timeout 10 "$NT_TS_BIN" mark "$_tse" >/dev/null 2>&1; then
+            rm -f "$_tsq"
+        else
+            nt_now >"$_tsq"
+        fi
     done <"$NT_RUN/ts.due"
+    # an event that is no longer due is done: a later round of it must be queued again
+    for _tsq in "$NT_RUN"/ts_queued/*; do
+        [ ! -e "$_tsq" ] || grep -qx "${_tsq##*/}" "$NT_RUN/ts.due" || rm -f "$_tsq"
+    done
     rm -f "$NT_RUN/ts.due"
 }

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Test stand-in for uci that makes `uci commit PACKAGE` fail like a full overlay: the packages named in
+# $LW_TEST/uci-fail (one per line) fail at the commit and keep their delta in /tmp/.uci, as the real
+# one does; every other call goes to the real uci. Not on the PATH by default: tests/lib.sh
+# lw_uci_commit_fail puts it there.
+T=${LW_TEST:-/lwtest}
+prev=
+quiet=0
+for a in "$@"; do [ "$a" != -q ] || quiet=1; done
+for a in "$@"; do
+    if [ "$prev" = commit ] && grep -qx "$a" "$T/uci-fail" 2>/dev/null; then
+        [ "$quiet" = 1 ] || echo "uci: Failed to commit '$a': No space left on device" >&2
+        exit 1
+    fi
+    prev=$a
+done
+exec /sbin/uci "$@"

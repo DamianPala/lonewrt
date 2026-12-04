@@ -8,6 +8,8 @@
 # 2026-11-06). The marker lives in /tmp and every boot puts uci and the modem back to LTE-only
 # (R10, R11), so a reboot always ends EDGE (R24). Watchcat is not paused while switching: its ifup
 # at that moment only delays the link.
+# R104v: when uci cannot store the mode (a full overlay) the change is reverted, the marker goes back
+# to what it was and the modem is not told, so the modem, the config and the marker still agree.
 
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
@@ -35,6 +37,8 @@ switch_to() {
         return 0
     fi
     rc=0
+    had=0
+    [ ! -e "$MARK" ] || had=1
     # The marker goes first on the way to EDGE and first away on the way back, so an interrupted
     # switch never reads as LTE-only while the modem may be in auto mode.
     if [ "$1" = edge ]; then
@@ -43,8 +47,10 @@ switch_to() {
         rm -f "$MARK"
     fi
     if ! { uci set network.wwan.modes="$modes" && uci commit network; }; then
-        lw_log "$TAG" "uci could not set network.wwan.modes=$modes"
-        rc=1
+        uci revert network || :
+        if [ "$had" = 1 ]; then : >"$MARK"; else rm -f "$MARK"; fi
+        lw_log "$TAG" "uci could not set network.wwan.modes=$modes, nothing was switched"
+        return 1
     fi
     if ! lw_at 15 "AT+ZSNT=$zsnt" >/dev/null; then
         lw_log "$TAG" "AT+ZSNT=$zsnt got no answer, the modem may keep its old mode"

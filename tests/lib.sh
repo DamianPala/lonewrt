@@ -39,6 +39,15 @@ lw_df_free() {
 # lw_df_calls: how many times the guard or /status asked for the free space since lw_df_free
 lw_df_calls() { if [ -f "$T/df/calls" ]; then wc -l <"$T/df/calls" | tr -d ' '; else echo 0; fi; }
 
+# lw_uci_commit_fail PACKAGE...: from now on `uci commit` of these packages fails like a full overlay
+# (tests/stubs/uci-full/uci); lw_uci_commit_ok ends it.
+lw_uci_commit_fail() {
+    printf '%s\n' "$@" >"$T/uci-fail"
+    case :$PATH: in *:/fw/tests/stubs/uci-full:*) ;; *) PATH=/fw/tests/stubs/uci-full:$PATH ;; esac
+    export PATH
+}
+lw_uci_commit_ok() { rm -f "$T/uci-fail"; }
+
 # lw_uptime_set SECONDS / lw_uptime_add SECONDS: move the clock the scripts read.
 lw_uptime_set() { echo "$1.00 $1.00" >"$T/uptime"; }
 lw_uptime_add() { lw_uptime_set $(($(cut -d. -f1 "$T/uptime") + $1)); }
