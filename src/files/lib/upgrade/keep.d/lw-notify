@@ -5,4 +5,5 @@
 /etc/lw-notify/started
 /etc/nlbwmon/
 /root/openwrt.log
+/root/log/
 /root/sms-archive

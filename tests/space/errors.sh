@@ -10,6 +10,7 @@
 for answer in fail garbage empty; do
     sp_setup
     sp_plant
+    rm -f /root/openwrt.log.old    # archiving a rotated log needs no reading of the free space (R104o)
     sp_listing >"$T/before.list"
     lw_df_free "$answer"
     lw-space || lw_fail "the guard failed with a df that answers '$answer'"
@@ -29,7 +30,7 @@ for answer in 12.5 -300 x1; do
     sp_plant
     lw_df_free "$answer"
     lw-space
-    [ -e /root/openwrt.log.old ] || lw_fail "'$answer' was taken for a reading"
+    [ -e /root/sms-archive/dump-1.json ] || lw_fail "'$answer' was taken for a reading"
 done
 
 # --- nothing there at all: no log file in the settings, no directories, no presence program

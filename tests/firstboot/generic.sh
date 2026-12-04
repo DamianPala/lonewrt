@@ -7,6 +7,9 @@ fb_prepare generic
 SYSLOG=$LW_TEST/syslog
 card=$RENDER/generic-passwords.txt
 wifi=$(sed -n 's/^wifi=//p' "$card")
+# a flash that keeps settings brings the log size of the earlier image (R29c, D377)
+uci set system.@system[0].log_size=1024
+uci commit system
 fb_uci_defaults
 
 # LAN, system, persistent log
@@ -16,7 +19,8 @@ fb_expect_lan_ipv4_only
 fb_expect system.@system[0].hostname lte-router
 fb_expect system.@system[0].zonename Europe/Warsaw
 fb_expect system.@system[0].log_file /root/openwrt.log
-fb_expect system.@system[0].log_size 1024
+# R29c, D371: 256 KB at the info level without Tailscale
+fb_expect system.@system[0].log_size 256
 # R29c: the generic image logs at the info level
 fb_expect lonewrt.log.level info
 fb_expect system.@system[0].cronloglevel 9

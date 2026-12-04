@@ -10,7 +10,7 @@ SP_CUR=$(date +%Y%m)
 # sp_setup: the image's files, the system settings with the log file, the clock of the recorder
 sp_setup() {
     lw_setup
-    rm -rf /root/sms-archive /root/openwrt.log /root/openwrt.log.old /etc/lw-presence /etc/lw-notify \
+    rm -rf /root/sms-archive /root/log /root/openwrt.log /root/openwrt.log.old /etc/lw-presence /etc/lw-notify \
         /etc/nlbwmon /root/wwan-recover-snapshot.txt.old
     : >/etc/config/system
     uci -q add system system >/dev/null

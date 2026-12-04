@@ -14,7 +14,8 @@ live=$!
 dead=$(sh -c 'echo $$')
 kill -0 "$dead" 2>/dev/null && lw_fail "pid $dead is alive, the test has no dead pid"
 
-places="/etc/wwan-recover.state /root/sms-archive/20261101-120000.json /etc/lw-notify/seen
+mkdir -p /root/log
+places="/etc/wwan-recover.state /root/sms-archive/20261101-120000.json /root/log/log-000007 /etc/lw-notify/seen
 /etc/lw-notify/queue/000002-key /etc/lw-presence/devices /etc/lw-build /root/wwan-recover-snapshot.txt"
 for p in $places; do
     echo gone >"$p.tmp.$dead"
@@ -58,8 +59,8 @@ for f in /etc/lw-notify/seen.tmp.abc /etc/lw-notify/seen.tmp /etc/lw-notify/tmp.
 done
 sp_hashes >"$T/keep.after"
 cmp -s "$T/keep.before" "$T/keep.after" || lw_fail "an untouchable file changed"
-# 7 dead + 1 hidden dead + 2 old (the one of the names file and the hidden one)
-lw_expect_eq "$(sp_lines | sed 's/^[0-9]* lw-space: //')" "overlay low (500 KiB free), removed tmp=10, now 1100 KiB free" "the line"
-[ -e /root/openwrt.log.old ] || lw_fail "the temp files were enough, the log went too"
+# 8 dead + 1 hidden dead + 2 old (the one of the names file and the hidden one)
+lw_expect_eq "$(sp_lines | sed 's/^[0-9]* lw-space: //')" "overlay low (500 KiB free), removed tmp=11, now 1100 KiB free" "the line"
+[ -e /root/log/log-000001.gz ] || lw_fail "the temp files were enough, the log piece went too"
 kill "$live" 2>/dev/null || :
 echo ok

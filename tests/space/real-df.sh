@@ -45,8 +45,11 @@ lw-space
 lw_expect_eq "$(ls $S/root/sms-archive | wc -l | tr -d ' ')" 5 "SMS dumps"
 [ -s $S/root/openwrt.log ] || lw_fail "level 1 emptied the log"
 [ -e $S/etc/lw-presence/202603.gz ] || lw_fail "the current month went"
-lw_expect_eq "$(sp_lines | sed -n '1p' | sed 's/^[0-9]* lw-space: //; s/ (.* KiB free)/ (N KiB free)/; s/ now .* KiB free/ now N KiB free/; s/presence=[0-9]\{6\}\(,[0-9]\{6\}\)*/presence=M/')" "overlay low (N KiB free), removed log.old sms=15 presence=M, now N KiB free" "the first line"
-lw_expect_eq "$(sp_nlines)" 1 "one line, free again"
+# the file system is full, so the rotated log cannot be archived (R104q): the line says so once, the log.old goes as a cleaning step
+lw_expect_eq "$(sp_lines | sed -n '1p' | sed 's/^[0-9]* lw-space: //')" "cannot archive the rotated log, it stays until it can" "the first line"
+lw_expect_eq "$(ls -A $S/root/log 2>/dev/null | wc -l | tr -d ' ')" 0 "no piece and no temp file on the full file system"
+lw_expect_eq "$(sp_lines | sed -n '2p' | sed 's/^[0-9]* lw-space: //; s/ (.* KiB free)/ (N KiB free)/; s/ now .* KiB free/ now N KiB free/; s/presence=[0-9]\{6\}\(,[0-9]\{6\}\)*/presence=M/')" "overlay low (N KiB free), removed log.old sms=15 presence=M, now N KiB free" "the cleaning line"
+lw_expect_eq "$(sp_nlines)" 2 "two lines, free again"
 
 # the log fills up again and the file system with it: level 2
 rm -f $S/ballast /tmp/lw-space.cooldown

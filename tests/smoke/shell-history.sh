@@ -28,5 +28,6 @@ lw_expect_eq "$(cat /lib/upgrade/keep.d/lw-notify)" '/etc/lw-notify/devnames
 /etc/lw-notify/started
 /etc/nlbwmon/
 /root/openwrt.log
-/root/sms-archive' "bot state and logs on the keep list"
+/root/log/
+/root/sms-archive' "bot state, logs and log pieces on the keep list (D378)"
 echo ok

@@ -21,16 +21,16 @@ lw_uptime_add 3600
 lw-space
 lw_expect_eq "$(lw_df_calls)" "$calls" "a run in the cooldown does not even ask for the free space"
 lw_expect_eq "$(sp_nlines)" 2 "no new line in the cooldown"
-[ -e /root/openwrt.log.old ] || lw_fail "the guard acted in the cooldown"
+[ -e /root/sms-archive/dump-1.json ] || lw_fail "the guard acted in the cooldown"
 lw_uptime_add 17999
 lw-space
-[ -e /root/openwrt.log.old ] || lw_fail "the guard acted 1 s before the end of the cooldown"
+[ -e /root/sms-archive/dump-1.json ] || lw_fail "the guard acted 1 s before the end of the cooldown"
 lw_expect_eq "$(sp_nlines)" 2 "no line 1 s before the end"
 
 # 6 h after the marker: one more attempt; it removes the new files and says so, but not "still low" again
 lw_uptime_add 1
 lw-space
-[ ! -e /root/openwrt.log.old ] || lw_fail "the guard did not run after the cooldown"
+[ ! -e /root/sms-archive/dump-1.json ] || lw_fail "the guard did not run after the cooldown"
 lw_expect_eq "$(sp_nlines)" 3 "one removal line more, no second still-low line in this boot"
 lw_expect_eq "$(cat /tmp/lw-space.cooldown)" "$(cut -d. -f1 "$T/uptime") 300" "a new marker"
 

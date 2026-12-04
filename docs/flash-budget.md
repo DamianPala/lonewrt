@@ -37,7 +37,8 @@ An image without Tailscale has a root about 8 MB smaller (D134) and an overlay o
 
 | Consumer | Where | Cap | Typical | Source |
 |---|---|---|---|---|
-| Persistent log | `/root/openwrt.log` and `.old` | 2 × `log_size`: 2 × 1024 KB at `info` and in a tailscale image at `debug` (R29, R29c, D147) | 496 KB after 1.5 days (2026-12-03) | logd rotates to one `.old` file |
+| Persistent log | `/root/openwrt.log` (and `.old` until the next run of the guard) | 2 × `log_size`: 2 × 256 KB at both levels in both kinds of image, for at most 5 minutes in the `.old` file (R29, R29c, D371) | 496 KB after 1.5 days (2026-12-03, before the 256 KB size) | `logread -F` rotates to one `.old` file |
+| Log pieces | `/root/log/` | gzip pieces, 1 024 KiB in total with Tailscale, 3 072 KiB without (R104o, R104p, D373) | estimate: about 20 KB a day at `debug` (the measured 223 KiB a day of log divided by the ratio 11.6, measured once), a fifth of that quiet at `info`; so 1 MiB holds about 50 days at `debug` | the guard archives the rotated log into one piece each run that finds one |
 | Presence history | `/etc/lw-presence/` | pruned towards 1 048 576 bytes, months older than 365 days deleted (R83b) | about 1.1 KB per day with 4 devices, about 0.4 MiB a year (R83b example) | |
 | SMS archive | `/root/sms-archive/` | the 20 latest dumps (R26b) | estimate: a dump of 30 to 50 messages is about 15 KB, so up to about 0.3 MiB (not measured) | written only when the store holds more than 30 messages |
 | Data counters | `/etc/nlbwmon/` | 10 generations, 10 000 entries each (`nlbwmon` settings) | 4 KB for one month (2026-12-03); estimate up to about 0.1 MiB a year in a home | committed every 24 h |
@@ -50,15 +51,17 @@ Packages installed by hand with `apk` also land on the overlay; they are the own
 
 Long-run need of a tailscale image, at the caps above:
 
-| Case | Log | Presence | SMS | Counters | Other | Total |
+| Case | Log and pieces | Presence | SMS | Counters | Other | Total |
 |---|---|---|---|---|---|---|
-| Typical first year | 2.0 MiB | 0.4 MiB | 0.2 MiB | 0.1 MiB | 0.1 MiB | about 2.8 MiB |
-| Every cap reached | 2.0 MiB | 1.0 MiB | 0.3 MiB | 0.1 MiB | 0.1 MiB | about 3.5 MiB |
+| Typical first year | 1.3 MiB (the log 0.25, the pieces 1.0 at the cap) | 0.4 MiB | 0.2 MiB | 0.1 MiB | 0.1 MiB | about 2.1 MiB |
+| Every cap reached | 1.5 MiB (the log 0.25, the rotated file 0.25, the pieces 1.0) | 1.0 MiB | 0.3 MiB | 0.1 MiB | 0.1 MiB | about 3.0 MiB |
 
 Compare the total with the free space after the first start in the table above.
-With the next image (about 4.0 MiB free) the typical year leaves about 1.2 MiB and every cap leaves about 0.5 MiB.
-At the limit of R63a (about 3.4 MiB free) the typical year leaves about 0.6 MiB, and every cap reached fills the overlay.
-So 16 300 000 bytes is the practical ceiling with today's caps; to go further, lower a cap first (for example the tailscale image's log to 2 × 512 KB, which gives back 1 MiB) and update this file.
+With the next image (about 4.0 MiB free) the typical year leaves about 1.9 MiB and every cap leaves about 1.0 MiB.
+At the limit of R63a (about 3.4 MiB free) the typical year leaves about 1.3 MiB and every cap reached leaves about 0.4 MiB.
+The log pieces of 1 024 KiB (D373) are what made this possible: the log held up to 2.0 MiB before (two files of 1 MiB).
+To go further than 16 300 000 bytes, lower a cap first (for example the pieces to 512 KiB, which gives back 0.5 MiB) and update this file.
+Pieces are counted by the size of their files; the overlay's file system adds some overhead per file, so the real use of 50 pieces is a little more (estimate, not measured).
 
 A full overlay stops writes: settings cannot be saved, the log stops, the presence history and the counters are not kept.
 The router does not wait for that: the overlay guard frees space by itself below 768 KiB free (see "When space runs low").
@@ -71,7 +74,8 @@ Steady-state rates are estimates for an unattended home router, not measured.
 
 | Module | Where | Storage | Cap | Rate (`info` / `debug`) | Retention (`info` / `debug`) |
 |---|---|---|---|---|---|
-| Persistent syslog | `/root/openwrt.log` and `.old` | flash | 2 × `log_size`: 2 × 1 024 KiB at `info` and at `debug` in a tailscale image, 2 × 2 048 KiB at `debug` without Tailscale (R29, R29c, D147); the guard may remove `.old` or empty the log earlier (R104c, R104g) | `info`: 30 to 60 KiB/day quiet (estimate), 136 to 147 KiB/day with Wi-Fi changes (estimate). `debug`: 223 KiB/day (measured, with Wi-Fi changes), about 135 KiB/day quiet (estimate) | at 1 024 KiB, a sawtooth of 1 to 2 MiB: `info` quiet 17 to 68 days (estimate); `debug` quiet 8 to 15 days (estimate), 4.6 to 9.2 days at the measured rate. At 2 048 KiB the days double |
+| Persistent syslog | `/root/openwrt.log` and, for at most 5 minutes, `.old` | flash | 2 × `log_size`: 2 × 256 KiB at both levels in both kinds of image (R29, R29c, D371); the guard may empty the log earlier (R104g) | `info`: 30 to 60 KiB/day quiet (estimate), 136 to 147 KiB/day with Wi-Fi changes (estimate). `debug`: 223 KiB/day (measured, with Wi-Fi changes), about 135 KiB/day quiet (estimate) | the file is archived when it passes 256 KiB: `info` quiet every 4 to 8 days, `debug` about daily (estimate); the history is in the pieces below |
+| Log pieces | `/root/log/log-<n>.gz` | flash | 1 024 KiB in total with Tailscale, 3 072 KiB without; the oldest piece goes first, the newest always stays; the guard may remove them earlier, one at a time (R104o, R104p, R104c, D372, D373) | the log divided by 11.6 (measured once, 2026-12-04, on the owner's log of 686 720 bytes, 59 270 bytes): `debug` about 19 KiB/day at the measured rate, about 12 KiB/day quiet; `info` 3 to 5 KiB/day quiet (estimates from the ratio) | at 1 024 KiB: `debug` about 53 days at the measured rate, about 88 days quiet; `info` quiet 200 to 390 days (estimates). At 3 072 KiB three times as long |
 | RAM syslog ring | `logd` (`logread`) | RAM | `log_buffer_size` 1 024 KiB, gone at a restart | the same as the persistent log; the binary header per entry is about as long as the text prefix of the file (estimate) | `info` quiet 17 to 35 days up to the restart (estimate); `debug` 7 to 8 days quiet, 4.4 to 4.8 days at the measured rate (estimate) |
 | Signal log | `/tmp/lw-signal.log` | RAM | 5 000 lines (R28a), gone at a restart | one line every 5 min, 288 a day, about 180 bytes each: about 51 KiB/day (estimate from the format of R28, the same at `info` and `debug`) | 17.4 days (5 000 lines at 288 a day), up to a restart |
 | LTE quality rounds | `/var/run/lw-quality/rounds` | RAM | 1 440 rows (R98c), gone at a restart; only with `LTE_QUALITY` `observe` or `auto` | one row a minute | 24 hours |
@@ -106,13 +110,13 @@ Until that is measured, wear is not a limit this project has seen: the practical
 
 ## When space runs low
 
-The overlay guard (`/usr/sbin/lw-space`, SPEC R104 to R104n) runs at the end of every `lw-siglog` run, so every 5 minutes, and sends no message.
-Above 768 KiB free it only asks `df` (no write to flash).
+The overlay guard (`/usr/sbin/lw-space`, SPEC R104 to R104q) runs at the end of every `lw-siglog` run, so every 5 minutes, and sends no message.
+Above 768 KiB free it only asks `df`, and writes to flash only to archive a rotated log (about once a day at `debug`): rename `.old` to the guard's own `.old.arch` (so a rotation meanwhile loses nothing), `gzip` to a temp file in `/root/log/`, rename, then delete `.old.arch`. When that fails (a full flash), the rotated log stays and the cleaning below removes it if needed.
 Below that it removes things in a fixed order and measures again after each step:
 
 | Level | Starts below | Stops at | Steps in order |
 |---|---|---|---|
-| 1 | 768 KiB | 1 024 KiB | stale temp files (`*.tmp.<pid>` of writers that are gone, or older than 10 min); the rotated log `.old`; the SMS archive down to its 5 newest dumps; the oldest presence months, one at a time, never the current one |
+| 1 | 768 KiB | 1 024 KiB | stale temp files (`*.tmp.<pid>` of writers that are gone, or older than 10 min); the oldest log pieces, one at a time; a rotated log `.old` that could not be archived; the SMS archive down to its 5 newest dumps; the oldest presence months, one at a time, never the current one |
 | 2 | 384 KiB after level 1 | 768 KiB | the active log emptied in place (no restart, no change of settings); old months of the `nlbwmon` counters; `/root/wwan-recover-snapshot.txt.old` |
 
 It never touches `/etc/config`, the SSH host keys, `/etc/tailscale`, the bot's names, seen and outage files, or the current month of the presence history and of the counters.

@@ -53,10 +53,10 @@ lw_expect_eq "$(grep -c lw-heartbeat /etc/crontabs/root)" 1 "heartbeat lines in 
 grep -qxF '*/5 * * * * /usr/sbin/lw-heartbeat' /etc/crontabs/root || lw_fail "no heartbeat cron line"
 ! grep -q 'hc-ping' /etc/crontabs/root || lw_fail "the heartbeat address is in the crontab"
 
-# R29c, D147: the debug level of the profile is in uci; this profile is a tailscale image, so the
-# persistent log stays at 1 MB (tests/firstboot/debug.sh has 2 MB for an image without Tailscale)
+# R29c, D371: the debug level of the profile is in uci; the persistent log rotates at 256 KB in a
+# tailscale image too (tests/firstboot/debug.sh has an image without Tailscale)
 fb_expect lonewrt.log.level debug
-fb_expect system.@system[0].log_size 1024
+fb_expect system.@system[0].log_size 256
 fb_expect system.@system[0].log_buffer_size 1024
 fb_expect system.@system[0].log_file /root/openwrt.log
 

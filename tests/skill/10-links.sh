@@ -45,7 +45,7 @@ for f in "$SKILL" docs/tailscale.md; do
     archive=$(awk '/tar -czf "\$archive" -C \/ etc\/tailscale/,/&&$/ { print }' "$FW/$f")
     for entry in f:root/.ash_history d:etc/lw-presence f:etc/config/lw_state \
         f:etc/lw-notify/devnames f:etc/lw-notify/names f:etc/lw-notify/data-since \
-        f:etc/lw-notify/no-2g f:etc/lw-notify/started d:etc/nlbwmon f:root/openwrt.log d:root/sms-archive; do
+        f:etc/lw-notify/no-2g f:etc/lw-notify/started d:etc/nlbwmon f:root/openwrt.log d:root/log d:root/sms-archive; do
         path=${entry#*:}
         grep -qF "\$(test -${entry%:*} /$path && echo $path)" <<<"$archive" ||
             fail "R59h: $f lacks the optional archive member $path"

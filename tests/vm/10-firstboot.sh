@@ -125,11 +125,11 @@ gcheck "crontab: wwan-recover */5, lw-siglog 2-59/5, lw-sms-clean 10 4" \
      grep -qE "^10 4 \* \* \* /usr/sbin/lw-sms-clean$" "$c"'
 
 # Persistent log (R29) and the build identity (R7b)
-gcheck "syslog to /root/openwrt.log, 1 MB at the info level (R29, R29c)" \
+gcheck "syslog to /root/openwrt.log, rotating at 256 KB (R29, R29c)" \
     '[ "$(uci get system.@system[0].log_file)" = /root/openwrt.log ] &&
-     [ "$(uci get system.@system[0].log_size)" = 1024 ] &&
+     [ "$(uci get system.@system[0].log_size)" = 256 ] &&
      [ "$(uci get lonewrt.log.level)" = info ] &&
-     ps w | grep -q "[l]ogread -f -F /root/openwrt.log .*-S 1024" && [ -s /root/openwrt.log ]'
+     ps w | grep -q "[l]ogread -f -F /root/openwrt.log .*-S 256" && [ -s /root/openwrt.log ]'
 
 # The data session watcher (R49): enabled by the image, one procd process, and on this guest (wwan
 # is a DHCP interface, there is no control node) it has nothing to do and logs nothing

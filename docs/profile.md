@@ -109,5 +109,19 @@ The pings go to 8.8.8.8 and 1.1.1.1 (and to the same services over IPv6 when the
 ## Log level
 
 `LOG_LEVEL` takes `info` or `debug`, exactly; any other value, `DEBUG` included, stops the build.
-With `debug` the persistent log `/root/openwrt.log` rotates at 2 MB instead of 1 MB (in an image with Tailscale it stays at 1 MB, because Tailscale takes about half of the free flash), every 5-minute signal sample is written to it as well, and `lw-linkwatch` (the watcher that restores a data session the network dropped) logs each step, a snapshot of the modem and a heartbeat every 5 minutes.
+With `debug` every 5-minute signal sample is written to the persistent log as well, and `lw-linkwatch` (the watcher that restores a data session the network dropped) logs each step, a snapshot of the modem and a heartbeat every 5 minutes.
 All of it is extra flash writes, so go back to `info` after the test period.
+
+### Reading the log
+
+The persistent log is `/root/openwrt.log`, which holds the last 256 KB at either level.
+When it passes that size the router packs it into a small gzip file in `/root/log/` (`log-000001.gz`, `log-000002.gz`, and so on, the number grows with every file), so the history reaches back weeks: the files hold up to 1 MiB in total in an image with Tailscale and 3 MiB without it, and the oldest go first (more in `docs/flash-budget.md`).
+To read all of it, oldest first, with the live log at the end:
+
+```sh
+ssh root@<router> 'zcat /root/log/*.gz; cat /root/openwrt.log' | less
+```
+
+The numbers, not the dates of the files, give the order, so it holds even when the router started before it knew the time.
+When the router's flash is almost full it deletes the oldest of these files first, one at a time.
+A flash that keeps settings keeps these files too.

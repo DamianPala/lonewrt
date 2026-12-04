@@ -250,6 +250,7 @@ ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
         $(test -f /etc/lw-notify/started && echo etc/lw-notify/started) \
         $(test -d /etc/nlbwmon && echo etc/nlbwmon) \
         $(test -f /root/openwrt.log && echo root/openwrt.log) \
+        $(test -d /root/log && echo root/log) \
         $(test -d /root/sms-archive && echo root/sms-archive) &&
     bytes=$(wc -c <"$archive") &&
     space=$(df -Pk /tmp) &&

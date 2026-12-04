@@ -257,13 +257,9 @@ uci set system.@system[0].hostname="$P_HOSTNAME"
 uci set system.@system[0].timezone="$P_TIMEZONE"
 uci set system.@system[0].zonename="$P_ZONENAME"
 uci set system.@system[0].log_file='/root/openwrt.log'
-# R29c: the debug level doubles the size at which the persistent log rotates, except in a tailscale
-# image, whose overlay is too small for two logs of 2048 KB (D147)
-if [ "$P_LOG_LEVEL" = debug ] && [ "$P_TS_ENABLED" != 1 ]; then
-    uci set system.@system[0].log_size='2048'
-else
-    uci set system.@system[0].log_size='1024'
-fi
+# R29c, D371: the file rotates at 256 KB at both levels in both image kinds; lw-space turns each
+# rotated file into a gzip piece (R104o), so the history is not limited to two files
+uci set system.@system[0].log_size='256'
 uci set system.@system[0].log_buffer_size='1024'
 # busybox crond logs every job start at err level, which floods the persistent log on NAND (R29a)
 uci set system.@system[0].cronloglevel='9'

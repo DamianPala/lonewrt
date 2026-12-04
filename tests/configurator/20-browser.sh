@@ -111,10 +111,11 @@ render_ok cfg
 # R56b, R57: the run fixture typed in: nothing marked, no note, the text equals the fixture
 fill_all "$FILLED"
 expect "marks on the fixture" "$(visible '[data-key] .err')" 0
-# R70: the fixture has Tailscale on at the debug level, so the size and the log notes stand there
-expect "notes on the fixture" "$(visible '[data-key] .note')" 2
+# R70: the fixture has Tailscale on, so the size note stands there; the log size is the same at both
+# levels (D371), so LOG_LEVEL has no note
+expect "notes on the fixture" "$(visible '[data-key] .note')" 1
 expect "TS_ENABLED note on the fixture" "$(at_key TS_ENABLED note)" 1
-expect "LOG_LEVEL note on the fixture" "$(at_key LOG_LEVEL note)" 1
+expect "no LOG_LEVEL note on the fixture" "$(at_key LOG_LEVEL note)" 0
 diff <(grep -E '^[A-Z]' "$FILLED") <(out_text) >"$SCRATCH/diff" || fail "R56b: the text differs from the fixture: $(head -n 3 "$SCRATCH/diff")"
 save_to "$P/typed.conf"
 render_ok typed
@@ -415,7 +416,7 @@ ab select '#f-TS_ENABLED' 1 >/dev/null
 expect "TS keys after TS_ENABLED=1" "$(visible '[data-key^=TS_]')" 3
 expect "ts key help shown with TS on" "$(visible '#ts-key-help')" 1
 grep -q '18 MB' <<<"$(note_of TS_ENABLED)" || fail "R70: the size note lacks the image size"
-grep -q 'debug keeps 1 MB of log, like info' <<<"$(note_of LOG_LEVEL)" || fail "D147: no LOG_LEVEL note"
+expect "D371: no LOG_LEVEL note with TS on" "$(at_key LOG_LEVEL note)" 0
 # R70a: no Telegram and no SMS admins: the link only over SSH, and the text is still made
 grep -q 'lw-tailscale link' <<<"$(note_of TS_ENABLED)" || fail "R70a: no SSH warning without Telegram"
 ab fill '#f-TG_BOT_TOKEN' 1:x >/dev/null

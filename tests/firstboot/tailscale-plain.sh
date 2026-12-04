@@ -10,6 +10,7 @@ fb_uci_defaults
 
 ts_expect_image 0 192.168.1.0/24 ""
 fb_expect system.@system[0].hostname lte-router
-fb_expect system.@system[0].log_size 1024
+# R29c, D371: 256 KB at the info level in a tailscale image
+fb_expect system.@system[0].log_size 256
 ts_expect_twice
 echo ok
