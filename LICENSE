@@ -9,6 +9,8 @@ Exceptions:
 2. The text that the build puts into GPL-2.0 files of OpenWrt packages is licensed under GPL-2.0-only, so the edited files stay GPL-2.0: the files in qmi-edits/ and the lines that qmi-handler.sh and watchcat-handler.sh insert.
 3. The packages the ImageBuilder puts into the image keep their own licences; src/files/usr/share/lw/presence/glyphs.LICENSE covers the font bitmaps of the presence pictures.
 
+Additional permission: running lonewrt on your own router at home counts as personal use, also when you work from home, for yourself or for an employer.
+
 ---
 
 # PolyForm Noncommercial License 1.0.0

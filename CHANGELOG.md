@@ -10,7 +10,7 @@
 
 ### Changed
 
-- **Licence:** lonewrt is now under the PolyForm Noncommercial License 1.0.0: free for personal, noncommercial use and for noncommercial organisations; commercial use needs a licence (office@damianpala.com). Version 0.9.0 and earlier stay under MIT
+- **Licence:** lonewrt is now under the PolyForm Noncommercial License 1.0.0: free for personal, noncommercial use (your own router at home counts, also when you work from home) and for noncommercial organisations; commercial use needs a licence (office@damianpala.com). Version 0.9.0 and earlier stay under MIT
 - Wi-Fi defaults favour range over speed: 5 GHz uses channel 100 at 40 MHz (`WIFI_CHANNEL_5G='100'`, `WIFI_HTMODE_5G='VHT40'`). After every start of the router the 5 GHz network appears 1 to 2 minutes after the 2.4 GHz one, while the router checks the channel for radar, and it moves to another channel when it detects radar. A profile made earlier keeps its own values
 - 2.4 GHz now gives way to neighbouring Wi-Fi networks instead of ignoring them (`noscan` is gone), as the Wi-Fi standard requires for 40 MHz channels
 - The history of presence is pruned before a new write, not after it, so a nearly full flash makes room first. The queue of Telegram messages that wait for a connection keeps at most 50, dropping the oldest. A write that fails because the flash is full no longer leaves a temporary file behind
