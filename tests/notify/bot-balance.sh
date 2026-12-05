@@ -27,6 +27,7 @@ Imate: 12.40 do 05.01.; </blockquote>" "balance reply above the threshold, in pl
 
 # no reply: one message after 120 s, none after that; the reply at 300 s still comes, with the note,
 # as a message of its own (R37)
+lw_uptime_add 120
 tg_push "$TG_CHAT" '/balance@TestBot'
 pass
 expect_sent 2
@@ -53,12 +54,14 @@ expect_last '<b>Balance: 0.32 EUR</b>, valid until 5 Jan'
 expect_last '⚠️ Top up at least 7.50 EUR, or the data package will not renew.'
 expect_last 'Telekom 1466, today 10:05:'
 # the low reading is remembered: the next weekly reply below the threshold stays quiet
+lw_uptime_add 120
 lw-notify balance
 sms_in 2 1466 '11/09/26 10:00:20' 'Imate: 0.30 do 05.01.; '
 passes 2
 expect_sent 5
 
-# a reply after 10 min answers nothing: it is an ordinary SMS then (R36, D72)
+# A reply found after the final read is ordinary SMS (R36, R113b).
+lw_uptime_add 120
 tg_push "$TG_CHAT" /balance
 pass
 expect_sent 6
@@ -66,8 +69,8 @@ lw_uptime_add 130
 pass
 expect_sent 7
 expect_last 'No answer from Telekom yet'
-lw_uptime_add 500
-pass
+lw_uptime_add 470
+passes 2
 sms_in 3 1466 '11/09/26 11:00:20' 'Imate: 20.00 do 05.01.; '
 passes 2
 expect_sent 8

@@ -33,6 +33,8 @@ umask 077
 . /usr/lib/lw/settings.sh
 # shellcheck source=src/files/usr/lib/lw/operators.sh
 . /usr/lib/lw/operators.sh
+# shellcheck source=src/files/usr/lib/lw/balance.sh
+. /usr/lib/lw/balance.sh
 # shellcheck source=src/files/usr/lib/lw/multipart.sh
 . /usr/lib/lw/multipart.sh
 # shellcheck source=src/files/usr/lib/lw/speedtest.sh
@@ -127,16 +129,11 @@ nt_wifi_line() {
     fi
 }
 
-# nt_bal_amount / nt_bal_time: the last known balance and its time from flash.
-nt_bal_amount() { head -n 1 "$NT_LASTBAL" 2>/dev/null | cut -d'|' -f1; }
-nt_bal_time() { head -n 1 "$NT_LASTBAL" 2>/dev/null | cut -d'|' -f2; }
-
 # nt_bal_low: the last known balance is below the threshold. Without a preset there is no balance
 # to judge (R47a).
 nt_bal_low() {
     nt_preset_ok || return 1
-    _ba=$(nt_bal_amount)
-    [ -n "$_ba" ] && [ -n "$NT_LOW" ] && nt_below "$_ba" "$NT_LOW"
+    [ -n "$BAL_AMOUNT" ] && [ -n "$NT_LOW" ] && nt_below "$BAL_AMOUNT" "$NT_LOW"
 }
 
 # nt_days_ago "YYYY-MM-DD hh:mm" (R39c): ", 6 days ago" when that time is a day or more before
@@ -162,13 +159,12 @@ nt_balance_lines() {
         nt_na_line
         return 0
     fi
-    _ba=$(nt_bal_amount)
-    if [ -z "$_ba" ]; then
+    if [ -z "$BAL_AMOUNT" ]; then
         nt_t st.bal.unknown
         return 0
     fi
-    _bt=$(nt_bal_time)
-    nt_t st.bal "$(nt_h "$_ba")" "$(nt_h "$NT_P_CUR")" "$(nt_when "$_bt")" "$(nt_days_ago "$_bt")"
+    nt_t st.bal "$(nt_h "$BAL_AMOUNT")" "$(nt_h "$BAL_CUR")" "$(nt_when "$BAL_DATE")" \
+        "$(nt_days_ago "$BAL_DATE")"
 }
 
 # nt_since_line (R39c): how long the router has been up, since when and why it started.
@@ -305,6 +301,7 @@ nt_verdict() {
 
 # nt_status (R39c): the verdict, what to do about it, then the details, the numbers last in a quote.
 nt_status() {
+    bal_reading
     nt_recover_read || :
     _sig=$(tail -n 1 "$NT_SIGLOG" 2>/dev/null)
     nt_send "$(nt_verdict)
@@ -318,30 +315,55 @@ $(nt_outage_line)
 <blockquote>$(nt_tech_line)</blockquote>"
 }
 
-# nt_balance_cmd: the balance query of the preset unless a request already waits for its reply
-# (R37, R37a). A SIM without a preset gets the "not available" line and no SMS (R47a).
+# R37/R113c: an explicit request can join an SMS that LuCI or the weekly job already sent.
 nt_balance_cmd() {
+    # shellcheck disable=SC3043  # BusyBox ash supports local.
+    local result code sent left now operator ack msgid=''
     if ! nt_preset_ok; then
         nt_send "$(nt_na_line)"
         return
     fi
-    _req=$(nt_get "$NT_RUN/balance_req")
-    _bn=$(nt_h "$NT_P_NAME")
-    if [ -n "$_req" ] && [ $(($(nt_now) - _req)) -lt "$NT_BALANCE_WAIT" ]; then
-        nt_send "$(nt_t bal.wait "$_bn" "$(($(nt_now) - _req))")"
-        return
+    result=$(bal_query chat)
+    IFS='|' read -r code left sent <<EOF_RESULT
+$result
+EOF_RESULT
+    now=$(nt_now)
+    operator=$(nt_h "$NT_P_NAME")
+    ack=$(nt_t bal.asked "$operator" "$(nt_h "$NT_P_QTO")")
+    case $code in
+        rate_limited)
+            ack=$(nt_t bal.wait "$operator" "$((now - sent))")
+            if bal_request_read && [ "$BAL_REQUEST" = "$sent" ]; then
+                nt_send "$ack"
+                return
+            fi
+            if [ "$(nt_get "$BAL_RUN/answer")" = "$sent" ] && nt_balance_cached "$sent"; then
+                return
+            fi ;;
+        ok) ;;
+        *) nt_send "$(nt_t bal.fail "$operator")"; return ;;
+    esac
+    if nt_send "$ack"; then
+        case $NT_MSGID in '' | *[!0-9]*) ;; *) msgid=$NT_MSGID ;; esac
     fi
-    if nt_balance_query; then
-        nt_now >"$NT_RUN/balance_req"
-        nt_now >"$NT_RUN/balance_asked"
-        rm -f "$NT_RUN/balance_late"
-        # the id of this message is the second line of the request: the answer edits it (nt_balance)
-        if nt_send "$(nt_t bal.asked "$_bn" "$(nt_h "$NT_P_QTO")")"; then
-            case $NT_MSGID in '' | *[!0-9]*) ;; *) echo "$NT_MSGID" >>"$NT_RUN/balance_req" ;; esac
-        fi
-    else
-        nt_send "$(nt_t bal.fail "$_bn")"
-    fi
+    bal_request_write "$sent" "$now" "$msgid"
+}
+
+# R113c: a reply the bot already handled is still the answer to the chat's joined query.
+nt_balance_cached() {
+    # shellcheck disable=SC3043  # BusyBox ash supports local.
+    local generation message amount below=0 key
+    {
+        read -r generation && IFS= read -r message
+    } <"$BAL_RUN/answer" || return 1
+    [ "$generation" = "$1" ] || return 1
+    nt_fields "$message"
+    key=$(bal_key)
+    grep -Fxq "$key" "$NT_DIR/seen" 2>/dev/null || return 1
+    amount=$(nt_amount "$NT_FROM" "$NT_TEXT")
+    [ -n "$amount" ] || return 1
+    if [ -n "$NT_LOW" ] && nt_below "$amount" "$NT_LOW"; then below=1; fi
+    nt_send "$(nt_balance_text "$amount" "$below")" || :
 }
 
 # nt_sms_count ARG: n for /sms, default 5, between 1 and 10 (R37).
@@ -418,6 +440,10 @@ nt_sms() {
             *) nt_fields "$(printf '%s\n' "$_json" | jsonfilter -e "@.msg[${_id#m}]")" ;;
         esac
         _item=$(nt_format)
+        if bal_window && ! nt_mp_part && ! grep -Fxq "$(bal_key)" "$BAL_RUN/pending"; then
+            _sms_amount=$(nt_amount "$NT_FROM" "$NT_TEXT")
+            [ -z "$_sms_amount" ] || _item="$_item$(nt_translate "$NT_TEXT" "$_sms_amount")"
+        fi
         if [ $((${#_buf} + ${#_item} + 20)) -gt "$NT_CHUNK" ]; then
             nt_send "$_buf" || { rm -rf "$NT_RUN/sms.order" "$NT_MP_SMS"; return; }
             _buf=$_item

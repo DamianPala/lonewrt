@@ -213,6 +213,7 @@ nt_preset_load() {
     fi
     [ -n "$NT_P_ERR" ] || NT_P_ERR='bad reply pattern'
     nt_p_clear
+    [ "${2:-}" != quiet ] || return 0
     : >"$NT_RUN/preset_bad"
     lw_log "$NT_TAG" "operator preset $1 rejected ($NT_P_ERR), treated as no preset"
 }

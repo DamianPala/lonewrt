@@ -76,7 +76,7 @@ lw_expect_eq "$(sms_body 2)" "$HELP" "HELP text"
 [ ! -e /etc/lw-notify/reboot ] || lw_fail "restart note without a chat"
 [ ! -e /etc/lw-notify/outage ] || lw_fail "outage record without a chat"
 [ ! -e /tmp/lw-notify/offset ] || lw_fail "Bot API offset without a chat"
-lw_expect_grep /etc/lw-notify/lastbal '^0.31|'
+lw_expect_grep /etc/lw-balance/lastbal '^0.31|'
 # the Telegram sides of the commands do nothing
 : >"$T/at-calls"
 lw-notify flush

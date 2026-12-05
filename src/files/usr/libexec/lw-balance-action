@@ -1,0 +1,122 @@
+#!/bin/sh
+# R109c-d: cgi-io grants the passive state and the two modem actions separately.
+# shellcheck disable=SC3043  # BusyBox ash supports local.
+umask 077
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/notify.sh
+. /usr/lib/lw/notify.sh
+# shellcheck source=src/files/usr/lib/lw/operators.sh
+. /usr/lib/lw/operators.sh
+# shellcheck source=src/files/usr/lib/lw/balance.sh
+. /usr/lib/lw/balance.sh
+# shellcheck source=src/files/usr/lib/lw/multipart.sh
+. /usr/lib/lw/multipart.sh
+# shellcheck disable=SC1091  # Provided by OpenWrt's libubox.
+. /usr/share/libubox/jshn.sh
+
+reply() {
+    local code="$1" retry="${2:-0}" active=0 answered=0 remaining=0 preset=unknown channel=''
+    local chat_requested=0
+    bal_load_cached quiet
+    bal_reading
+    if [ -n "$NT_MCC" ]; then
+        preset=unavailable
+        ! nt_preset_ok || preset=available
+    fi
+    if bal_pending; then
+        channel=$BAL_CHANNEL
+        if bal_request_read && [ "$BAL_REQUEST" = "$BAL_SENT" ]; then chat_requested=1; fi
+        [ "$(nt_get "$BAL_RUN/answer")" != "$BAL_SENT" ] || answered=1
+        if bal_window; then
+            active=1
+            [ "$BAL_AGE" -ge "$BAL_WINDOW" ] || remaining=$((BAL_WINDOW - BAL_AGE))
+        fi
+    fi
+    json_init
+    if [ "$code" = ok ]; then json_add_boolean ok 1; else json_add_boolean ok 0; fi
+    json_add_string code "$code"
+    json_add_int retry_after "$retry"
+    json_add_string preset "$preset"
+    json_add_string mccmnc "$NT_MCC"
+    json_add_string amount "$BAL_AMOUNT"
+    json_add_string currency "$BAL_CUR"
+    json_add_string checked_at "$BAL_DATE"
+    json_add_string channel "$channel"
+    json_add_boolean active "$active"
+    json_add_boolean answered "$answered"
+    json_add_boolean chat_requested "$chat_requested"
+    json_add_int remaining "$remaining"
+    if grep -q '/usr/sbin/lw-notify balance$' /etc/crontabs/root 2>/dev/null; then
+        json_add_boolean weekly 1
+    else
+        json_add_boolean weekly 0
+    fi
+    json_dump
+}
+
+poll_messages() {
+    local json="$1" message amount rc=0
+    printf '%s\n' "$json" | jsonfilter -e '@.msg[*]' >"$BAL_RUN/messages"
+    while IFS= read -r message; do
+        nt_fields "$message"
+        amount=$(nt_amount "$NT_FROM" "$NT_TEXT")
+        [ -n "$amount" ] || continue
+        if bal_accept "$(bal_key)" "$amount" "$message"; then
+            continue
+        elif [ "$?" = 2 ]; then
+            rc=1
+        fi
+    done <"$BAL_RUN/messages"
+    return "$rc"
+}
+
+poll_locked() {
+    local now last json read_rc=0
+    bal_load_cached
+    bal_read_started
+    [ "$BAL_READ" = 1 ] || { echo no_window; return; }
+    now=$(nt_now)
+    last=$(nt_get "$BAL_RUN/poll")
+    if [ -n "$last" ] && [ "$((now - last))" -lt "$BAL_POLL" ]; then
+        printf 'poll_interval|%s\n' "$((BAL_POLL - now + last))"
+        return
+    fi
+    exec 9>"$LW_AT_LOCK" || { echo state_error; return; }
+    flock -n 9 || { echo modem_busy; return; }
+    printf '%s\n' "$now" | lw_write_atomic "$BAL_RUN/poll" || { echo state_error; return; }
+    json=$(bal_read_modem) || read_rc=$?
+    exec 9>&-
+    [ "$read_rc" = 0 ] || { echo read_failed; return; }
+    bal_read_completed
+    if ! poll_messages "$json" || ! bal_read_done; then echo state_error; return; fi
+    echo ok
+}
+
+poll() (
+    bal_window || { echo no_window; return; }
+    bal_prepare || { echo state_error; return; }
+    exec 7>"$BAL_LOCK" || { echo state_error; return; }
+    flock -n 7 || { echo busy; return; }
+    poll_locked
+)
+
+run() {
+    local result retry=0
+    [ "$#" = 1 ] || { reply invalid_action; return; }
+    case $1 in
+        state) result=ok ;;
+        query) result=$(bal_query luci) ;;
+        poll) result=$(poll) ;;
+        *) result=invalid_action ;;
+    esac
+    case ${result%%|*} in
+        poll_interval) retry=${result#*|} ;;
+        rate_limited) retry=${result#*|}; retry=${retry%%|*} ;;
+        '') result=state_error ;;
+    esac
+    reply "${result%%|*}" "$retry"
+}
+
+run "$@" 2>/dev/null

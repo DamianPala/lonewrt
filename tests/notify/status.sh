@@ -71,7 +71,7 @@ passes 2
 balance_asked
 sms_in 3 1466 '11/05/26 09:12:00' 'Imate: 12.40 do 05.01.; '
 passes 2
-lw_expect_eq "$(cat /etc/lw-notify/lastbal)" "12.40|2026-11-07 11:30" "newest reading kept"
+lw_expect_eq "$(cut -d'|' -f1,2 /etc/lw-balance/lastbal)" "12.40|2026-11-07 11:30" "newest reading kept"
 
 # no signal reading: the lines stay and say unknown (R39c); no Wi-Fi answer either
 rm -f /tmp/lw-signal.log
@@ -224,20 +224,20 @@ lw_expect_eq "$(line_of "$(status)" '⏱')" "⏱ Up 3 d 15 h, since 11 Nov 16:58
 bal_line() { line_of "$(status)" '💶'; }
 wall_set '2026-11-15 07:58'
 lw_uptime_set 1500
-printf '0.31|2026-11-14 07:59\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-14 07:59|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked yesterday 07:59)" "23 h 59 min old"
-printf '0.31|2026-11-14 07:57\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-14 07:57|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked yesterday 07:57, 1 day ago)" "just over a day old"
-printf '0.31|2026-11-13 20:00\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-13 20:00|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 13 Nov 20:00, 2 days ago)" "over a day, the day before yesterday"
-printf '0.31|2026-11-09 10:00\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-09 10:00|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 9 Nov 10:00, 6 days ago)" "six dates back"
-printf '0.31|2026-10-25 10:00\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-10-25 10:00|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 25 Oct 10:00, 21 days ago)" "across a month"
 ntp_off
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 25 Oct 10:00)" "old reading, unsynced clock"
 ntp_on
-printf '0.31|\n' >/etc/lw-notify/lastbal
+printf '0.31||EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked unknown)" "reading without a time"
 expect_all_html
 echo ok
