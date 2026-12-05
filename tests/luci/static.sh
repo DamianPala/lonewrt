@@ -26,20 +26,21 @@ view=$(jsonfilter -i "$MENU" -e '@["admin/status/presence"].action.path')
 lw_expect_eq "$(jsonfilter -i "$MENU" -e '@["admin/status/presence"].depends.acl[0]')" "$GROUP" "the menu depends on the ACL group"
 
 # the ACL: read for what only reads, write for what changes something, nothing else, and nothing but
-# the program (the MAC of `class` is the one part that is a pattern)
+# the program (the MAC of `class` and the MAC and text of `name` are the parts that are patterns; a device name is the one call that
+# changes the store of the bot's names, R117, so it is a write call like the rest, D401)
 acl_calls() {
     awk -v want="$1" '/"read"/ { s = "read" } /"write"/ { s = "write" }
         s == want && /lw-presence-action/ { sub(/.*lw-presence-action /, ""); sub(/".*/, ""); print }' "$ACL" | sort | tr '\n' '|'
 }
 lw_expect_eq "$(acl_calls read)" "csv hours|csv stays|summary|" "the read entries"
-lw_expect_eq "$(acl_calls write)" "alert arrived off|alert arrived on|alert empty off|alert empty on|class *|presence off confirm|presence on|" "the write entries"
-lw_expect_eq "$(grep -c '"/' "$ACL")" 10 "no other path than the program's ten calls"
+lw_expect_eq "$(acl_calls write)" "alert arrived off|alert arrived on|alert empty off|alert empty on|class *|name *|presence off confirm|presence on|" "the write entries"
+lw_expect_eq "$(grep -c '"/' "$ACL")" 11 "no other path than the program's eleven calls"
 for k in read write; do
     lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].${k}['cgi-io'][0]")" exec "$k: cgi-io exec"
 done
 # a call the ACL allows is not a usage error of the program
 for args in 'summary' 'csv stays' 'csv hours' 'presence on' 'presence off confirm' 'alert arrived on' 'alert arrived off' \
-    'alert empty on' 'alert empty off' 'class aa:bb:cc:dd:ee:ff auto'; do
+    'alert empty on' 'alert empty off' 'class aa:bb:cc:dd:ee:ff auto' 'name aa:bb:cc:dd:ee:ff' 'name aa:bb:cc:dd:ee:ff Kitchen'; do
     rc=0
     # shellcheck disable=SC2086
     LW_PRESENCE_ACTION_WAIT=1 "$ACT" $args >/dev/null 2>&1 || rc=$?
@@ -48,7 +49,7 @@ done
 
 # the page: the calls it makes are the calls of the ACL
 calls=$(grep -o "call(\[[^]]*\]" "$JS" | sed "s/call(\[//; s/\]//; s/'//g; s/, / /g" | sort -u | tr '\n' '|')
-lw_expect_eq "$calls" "alert key want ? on : off|class dev.mac want|csv kind|presence off confirm|presence on|summary|" "the calls of the page"
+lw_expect_eq "$calls" "alert key want ? on : off|class dev.mac want|csv kind|name dev.mac|name dev.mac want|presence off confirm|presence on|summary|" "the calls of the page"
 grep -q "ACTION = '$ACT'" "$JS" || lw_fail "the page does not run $ACT"
 # no way out of the page but fs.exec_direct to its program; nothing kept in the browser
 ! grep -qE 'XMLHttpRequest|fetch\(|WebSocket|sendBeacon|request\.(get|post)|rpc\.declare' "$JS" || lw_fail "the page reaches out another way than its program (R89)"
@@ -64,7 +65,8 @@ for t in 'Presence is on' 'When someone was in the flat, from the devices on the
     'Someone there' 'Telegram is not set up in this image.' 'Off by default. Saved as soon as you tick a box; the bot has the same switches in ⚙️ Settings.' 'Data use per device: Services › Bandwidth Monitor.' \
     'Presence data cannot be read.' 'Devices most at once' 'someone here: quiet' 'busy (stronger colour = longer activity, the TV counts too)' \
     'A stay is the time someone lived in the flat, from arrival until everyone left. A day out doesn' 'The CSV has all stays and every hour.' \
-    'No stays' 'No data' 'Download CSV' 'Auto (' 'Turn presence off?'; do
+    'No stays' 'No data' 'Download CSV' 'Auto (' 'Turn presence off?' \
+    "Names save automatically, up to 24 characters. Clear the field to use the device\\'s original name." ' Telegram uses the same names.' 'Device name for '; do
     grep -qF -- "$t" "$JS" || lw_fail "the page lacks the text: $t"
 done
 # no traffic column (D236); the device list has the one setting and no other kind of device (D225)

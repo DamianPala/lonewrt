@@ -306,8 +306,8 @@ classes_out=$(pr_q classes 0)
 multi_out=$(lw-presence query multi now classes:0)
 pr_expect_has "$classes_out" "^V	$(colon "$GL")	.*	auto	guest	" "Auto with its own class, not the old Home"
 pr_expect_has "$multi_out" "^V	$(colon "$GL")	.*	auto	guest	" "a multi read says the same"
-pr_expect_has "$classes_out" "^V	$(colon "$TV")	.*	auto	home	.*	home	a$" "an Auto device keeps its class"
-pr_expect_has "$classes_out" "^V	$(colon "$GL")	.*	guest	h$" "fields 12 and 13: what Auto gives, the setting of the table"
+pr_expect_has "$classes_out" "^V	$(colon "$TV")	.*	auto	home	.*	home	a	[^	]*	$" "an Auto device keeps its class"
+pr_expect_has "$classes_out" "^V	$(colon "$GL")	.*	guest	h	[^	]*	$" "fields 12 and 13: what Auto gives, the setting of the table; 14 and 15 the names of R117"
 sleep 8
 rm "$T/pr/nice-delay"
 export LW_PRESENCE_CACHE_FG=1

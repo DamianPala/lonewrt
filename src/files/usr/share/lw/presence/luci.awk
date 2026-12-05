@@ -50,9 +50,11 @@ view == "hours" && $1 == "H" { hrs = push(hrs, sprintf("{\"date\":%s,\"levels\":
 
 view == "gaps" && $1 == "G" { ng++; gf[ng] = $2; gl[ng] = $3 }
 
+# R117: name is what the bot calls the device, base the same without the owner's name (the placeholder of
+# the name field), owner the owner's name or empty (the value of the field)
 view == "classes" && $1 == "V" {
-    devs = push(devs, sprintf("{\"mac\":%s,\"name\":%s,\"link\":%s,\"setting\":%s,\"class\":%s,\"now\":%s,\"always\":%s,\"first\":%s,\"last\":%s}",
-        js(toupper($2)), js($3), js($4), js($5), js($6), bool($9), bool($10), js(fdt($7)), js(fdt($8))))
+    devs = push(devs, sprintf("{\"mac\":%s,\"name\":%s,\"base\":%s,\"owner\":%s,\"link\":%s,\"setting\":%s,\"class\":%s,\"now\":%s,\"always\":%s,\"first\":%s,\"last\":%s}",
+        js(toupper($2)), js($3), js($14), js($15), js($4), js($5), js($6), bool($9), bool($10), js(fdt($7)), js(fdt($8))))
 }
 
 function month_json() {
