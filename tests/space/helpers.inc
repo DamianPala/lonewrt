@@ -51,7 +51,7 @@ sp_plant_sms() {
 
 # SP_KEEP: the files the guard never touches, with the reason (R104h)
 SP_KEEP="/etc/config/system /etc/dropbear/dropbear_ed25519_host_key /etc/tailscale/tailscaled.state
-/etc/lw-notify/devnames /etc/lw-notify/seen /etc/lw-notify/names /etc/lw-notify/outage
+/etc/lw-notify/devnames /etc/lw-notify/seen /etc/lw-notify/names /etc/lw-notify/outage-sent /etc/lw-link.outage
 /etc/lw-notify/queue/000001-x /etc/lw-presence/202603.gz /etc/lw-presence/devices /etc/lw-presence/first
 /etc/lw-presence/classes /etc/lw-presence/events /etc/wwan-recover.state /root/wwan-recover-snapshot.txt
 /root/stray.txt /etc/lw-build"
@@ -59,7 +59,8 @@ SP_KEEP="/etc/config/system /etc/dropbear/dropbear_ed25519_host_key /etc/tailsca
 sp_plant_untouchable() {
     mkdir -p /etc/dropbear /etc/tailscale /etc/lw-notify/queue /etc/lw-presence
     for f in /etc/dropbear/dropbear_ed25519_host_key /etc/tailscale/tailscaled.state \
-        /etc/lw-notify/devnames /etc/lw-notify/seen /etc/lw-notify/names /etc/lw-notify/outage \
+        /etc/lw-notify/devnames /etc/lw-notify/seen /etc/lw-notify/names \
+        /etc/lw-notify/outage-sent /etc/lw-link.outage \
         /etc/lw-notify/queue/000001-x /etc/lw-presence/devices /etc/lw-presence/first \
         /etc/lw-presence/classes /etc/lw-presence/events /etc/wwan-recover.state /root/stray.txt \
         /etc/lw-build; do

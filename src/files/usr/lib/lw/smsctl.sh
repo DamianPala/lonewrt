@@ -193,9 +193,10 @@ sc_fit() {
 }
 
 # sc_outage_secs: how long the failure lasts, in NT_RC_CYCLES cycles of the recovery script, or from
-# the record of the notification service when it has the exact start (R40a).
+# the repair's outage record when it has the exact start (R40a, R112).
 sc_outage_secs() {
-    _scs=$((NT_RC_CYCLES * NT_CYCLE))
+    nt_rec_load || :
+    _scs=$((NT_RC_CYCLES * LW_LINK_CYCLE))
     _sc0=$(nt_rec_get start)
     case $_sc0 in '' | *[!0-9]*) return 0 ;; esac
     if [ "$(nt_rec_get state)" = open ] && [ "$(nt_rec_get ntp)" = 1 ] && nt_clock_ok; then
@@ -394,5 +395,5 @@ sc_reboot() {
     fi
     lw_log "$NT_TAG" "SMS command REBOOT accepted, restarting the router"
     [ "$NT_TG" != 1 ] || nt_rb_record "$1" sms
-    nt_rb_go
+    nt_rb_go sms "$1"
 }

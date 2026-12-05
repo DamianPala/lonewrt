@@ -30,7 +30,7 @@ up() {
 # fresh: a new boot well past the grace, no failure, nothing sent, operator DNS silent, no ping log
 fresh() {
     boot_sim 1000
-    rm -f "$STATE" "$T/at"/*
+    rm -f "$STATE" /etc/lw-link.outage "$T/at"/*
     : >/root/openwrt.log
     : >"$T/net-calls"
     : >"$T/events"

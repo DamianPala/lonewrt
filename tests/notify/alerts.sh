@@ -44,17 +44,19 @@ expect_last '⚙️ <b>Settings</b> – language, automatic messages, home devic
 
 # the R40c scenario: on, EDGE entered twice in one outage -> one 2G message, one Internet back
 wall_set '2026-11-07 14:20'
+start=$(cat "$T/wall")
 rec_state 1 0
 pass
 wall_set '2026-11-07 14:25'
 rec_state 2 0
+rec_open "$start"
 pass
 n=$(sent)
 : >/tmp/lw-edge
 pass
 lw_expect_eq "$(sent)" $((n + 1)) "messages on entering EDGE"
 lw_expect_eq "$(last_text)" "$TWOG" "2G message"
-lw_expect_grep /etc/lw-notify/outage '^edge=1'
+lw_expect_grep /etc/lw-notify/outage-sent "^edge=$start$"
 passes 3
 lw_expect_eq "$(sent)" $((n + 1)) "messages while on EDGE"
 # a ladder reboot, EDGE again in the same outage
@@ -72,6 +74,7 @@ passes 2
 lw_expect_eq "$(sent)" $((n + 1)) "messages on the third EDGE entry"
 # LTE is back
 wall_set '2026-11-07 15:20'
+rec_close "$start" 2 3600
 rm -f /etc/wwan-recover.state /tmp/lw-edge
 pass
 lw_expect_eq "$(sent)" $((n + 2)) "messages when LTE is back"
@@ -98,15 +101,18 @@ tg_push "$TG_CHAT" /alerts
 pass
 expect_last '❌ 2G backup'
 wall_set '2026-11-08 14:20'
+start=$(cat "$T/wall")
 rec_state 1 0
 pass
 rec_state 2 0
+rec_open "$start"
 pass
 n=$(sent)
 : >/tmp/lw-edge
 passes 2
 lw_expect_eq "$(sent)" "$n" "2G message with the switch off"
 wall_set '2026-11-08 14:50'
+rec_close "$start" 0 1800
 rm -f /etc/wwan-recover.state /tmp/lw-edge
 pass
 lw_expect_eq "$(sent)" $((n + 1)) "messages when LTE is back (switch off)"

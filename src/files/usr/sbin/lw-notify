@@ -21,6 +21,8 @@ umask 077
 
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
 # shellcheck source=src/files/usr/lib/lw/probe.sh
 . /usr/lib/lw/probe.sh
 # shellcheck source=src/files/usr/lib/lw/lang.sh
@@ -182,6 +184,7 @@ nt_since_line() {
 
 # nt_outage_line (R40a): the record on flash; an open one is the failure going on now.
 nt_outage_line() {
+    nt_rec_load || :
     _os=$(nt_rec_get start)
     case $_os in
         '' | *[!0-9]*)
@@ -192,12 +195,7 @@ nt_outage_line() {
     esac
     _ot=$(nt_when "$(nt_local "$_os")")
     if [ "$(nt_rec_get state)" = open ]; then
-        if [ "$(nt_rec_get ntp)" != 1 ]; then
-            # start before NTP: counted back from the cycles once the clock is right, as the 2G one
-            ! nt_clock_ok ||
-                _ot=$(nt_when "$(nt_local $(($(nt_wall) - NT_RC_CYCLES * NT_CYCLE)))")
-            _ot="~$_ot"
-        fi
+        _ot=$(nt_outage_since "$_os")
         _or=$(nt_plural "$NT_RC_REBOOTS" n.restart.one n.restart.few n.restart.many)
         nt_t st.out.open "$_ot" "$_or"
         echo
@@ -308,7 +306,6 @@ nt_verdict() {
 # nt_status (R39c): the verdict, what to do about it, then the details, the numbers last in a quote.
 nt_status() {
     nt_recover_read || :
-    nt_boot_reason
     _sig=$(tail -n 1 "$NT_SIGLOG" 2>/dev/null)
     nt_send "$(nt_verdict)
 $(nt_action_line)

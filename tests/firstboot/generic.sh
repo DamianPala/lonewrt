@@ -121,6 +121,9 @@ for s in lw-modem-mode lw-firstboot cron; do
     ls /etc/rc.d/S*"$s" >/dev/null 2>&1 || lw_fail "$s is not enabled"
 done
 
+# R112a: boot consumes the intent only after the existing init script's shutdown hook accepted it.
+[ -L /etc/rc.d/K01lw-firstboot ] || lw_fail "restart attribution shutdown hook is not enabled"
+
 # R8a: a second run (power lost before boot removed the script) changes nothing
 first=$(fb_state)
 fb_uci_defaults
@@ -129,6 +132,7 @@ lw_expect_eq "$(fb_state)" "$first" "state after a second uci-defaults run"
 # R7b: once syslog runs, lw-firstboot logs /etc/lw-build and clears its marker
 [ -f /etc/lw-firstboot.pending ] || lw_fail "no first-boot marker"
 /etc/init.d/lw-firstboot start
+lw_expect_grep /tmp/lw-link.boot '^power$'
 i=0
 while [ -f /etc/lw-firstboot.pending ] && [ "$i" -lt 10 ]; do
     sleep 1

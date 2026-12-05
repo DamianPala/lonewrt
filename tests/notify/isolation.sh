@@ -57,7 +57,7 @@ lw_expect_eq "$(uci get network.wwan.modes)" lte "network.wwan.modes"
 lw_expect_eq "$(cat "$T/sms-sent" 2>/dev/null)" "" "SMS sent for a command from before the start"
 
 # static: no interface or modem change, and the only SMS are the balance query of the preset and the replies to SMS
-# admins (R27, R46), both through nt_sms_send; the one restart command is the line `reboot` of
+# admins (R27, R46), both through nt_sms_send; the one restart command is the reboot invocation of
 # nt_rb_go in reboot.sh, which the tap handler of R45 and the SMS command of R46b call
 N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/etc/init.d/lw-notify /fw/src/files/etc/hotplug.d/iface/95-lw-notify
@@ -75,7 +75,7 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 restarts=$(grep -nE '^[^#]*\b(reboot|poweroff|halt)\b' $N |
     grep -vE ':[0-9]+:.*(/reboot|nt_reboot|reboot\.sh|reboot_req|NT_DIR/reboot|nt_rb_|nt_bs_add reboot |SC_OPENINGS=|commands: status, reboot|: reboot not done)|:[0-9]+: *reboot\)|= reboot \]' || :)
 case $restarts in
-    /fw/src/files/usr/lib/lw/reboot.sh:*:'    reboot') ;;
+    /fw/src/files/usr/lib/lw/reboot.sh:*:'    if ! reboot; then rm -f "$LW_LINK_RESTART"; fi') ;;
     *) lw_fail "restart commands in the notification code: $restarts" ;;
 esac
 lw_expect_eq "$(printf '%s\n' "$restarts" | wc -l | tr -d ' ')" 1 "restart commands in the notification code"

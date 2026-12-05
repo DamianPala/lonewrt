@@ -31,7 +31,8 @@ notify_setup() {
     : >"$T/at-calls"
     export PATH LW_NOTIFY_CLOCK="$T/uptime" LW_NOTIFY_POLL=0 LW_NOTIFY_DOWN_GRACE=0 \
         LW_NOTIFY_HTTP_LIMIT=2 LW_NOTIFY_AT_LIMIT=2 LW_NOTIFY_READ_LIMIT=3 LW_NOTIFY_SEND_LIMIT=3 \
-        LW_NOTIFY_WALL="$T/wall" LW_NOTIFY_WWAN_STATS="$T/wwan0" LW_NOTIFY_ST_LIMIT=5 \
+        LW_NOTIFY_WALL="$T/wall" LW_LINK_WALL="$T/wall" LW_LINK_BOOT_ID="$T/boot_id" \
+        LW_NOTIFY_WWAN_STATS="$T/wwan0" LW_NOTIFY_ST_LIMIT=5 \
         LW_NOTIFY_ST_TOTAL=12 LW_NOTIFY_ST_POLL=1 LW_NOTIFY_BOOT_ID="$T/boot_id" \
         LW_NOTIFY_LEASES="$T/leases" LW_NOTIFY_TS_LIMIT=3 LW_PRESENCE_SYS="$T/pr/sys"
     echo boot-0 >"$T/boot_id"
@@ -467,3 +468,17 @@ no_link_logged() {
 
 # elapsed_since T0: seconds since T0 (date +%s).
 elapsed_since() { echo $(($(date +%s) - $1)); }
+
+# R112: fixtures at the read boundary. The ladder tests exercise the record's writer.
+rec_open() {
+    printf 'state=open\nstart=%s\nntp=%s\nrestarts=0\n' "$1" "${2:-1}" >/etc/lw-link.outage
+}
+
+rec_close() {
+    printf 'state=closed\nstart=%s\nrestarts=%s\ndur=%s\nstart_approx=%s\ndur_approx=%s\n' \
+        "$1" "$2" "$3" "${4:-0}" "${5:-0}" >/etc/lw-link.outage
+}
+
+boot_cause() {
+    sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/link-records.sh; lw_link_boot'
+}

@@ -34,7 +34,7 @@ NT_RECOVER_STATE=/etc/wwan-recover.state
 # learns that DNSSEC dates are valid), and /var is RAM, so a reboot removes it again.
 NT_WALL=${LW_NOTIFY_WALL:-}
 NT_NTP=${LW_NOTIFY_NTP:-/var/state/dnsmasqsec}
-NT_OUT=$NT_DIR/outage
+NT_OUT_SENT=$NT_DIR/outage-sent
 NT_LASTBAL=$NT_DIR/lastbal
 # Present = the 2G backup message is off (R37c); it follows the saved bot state (D359).
 NT_NO2G=$NT_DIR/no-2g
@@ -43,8 +43,6 @@ NT_NO2G=$NT_DIR/no-2g
 NT_RB=$NT_DIR/reboot
 # Changes at every boot: tells a restart that happened from one that did not (R45a)
 NT_BOOT_ID=${LW_NOTIFY_BOOT_ID:-/proc/sys/kernel/random/boot_id}
-# Period of the recovery cron job: a failure cycle (R15)
-NT_CYCLE=300
 # Seconds; tests shorten them through the environment
 NT_POLL=${LW_NOTIFY_POLL:-15}
 NT_FULL_EVERY=${LW_NOTIFY_FULL_EVERY:-20}
@@ -1321,35 +1319,9 @@ nt_recover_read() {
     done <"$NT_RECOVER_STATE"
 }
 
-# nt_boot_reason: once per boot, at the first pass. A restart somebody asked for in the chat leaves
-# its note on flash (R45a). Otherwise a restart with an unfinished failure that already used a
-# self-repair reboot, and passive mode not yet reached, was the self-repair (R16, R19: in passive
-# mode it no longer reboots); anything else is a power cut or a person (R39c). Kept in RAM, so it
-# costs no flash write. The file holds a code and not a sentence, so /status says it in the chat's
-# language at the moment it is asked (nt_since_line): "power", "selfrepair", "sms NUMBER" or
-# "tg NAME".
-nt_boot_reason() {
-    [ ! -f "$NT_RUN/boot_reason" ] || return 0
-    if nt_rb_pending; then
-        if [ "$(nt_rb_get via)" = sms ]; then
-            printf 'sms %s\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
-        else
-            printf 'tg %s\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
-        fi
-        return 0
-    fi
-    nt_recover_read || :
-    _why=power
-    if [ "$NT_RC_CYCLES" -gt 0 ] && [ "$NT_RC_REBOOTS" -gt 0 ] && [ "$NT_RC_PASSIVE" = 0 ]; then
-        _why=selfrepair
-    fi
-    printf '%s\n' "$_why" >"$NT_RUN/boot_reason"
-}
-
-# nt_boot_reason_text: the sentence for the code in $NT_RUN/boot_reason (see nt_boot_reason), as HTML
-# text; the name or number after the code came from outside (R37g).
+# R39c: words come from the current chat language, with external names escaped.
 nt_boot_reason_text() {
-    _bw=$(head -n 1 "$NT_RUN/boot_reason" 2>/dev/null)
+    _bw=$(head -n 1 "$LW_LINK_BOOT" 2>/dev/null)
     case $_bw in
         selfrepair) nt_t why.self ;;
         "sms "*) nt_t why.sms "$(nt_hd "${_bw#sms }")" ;;
@@ -1358,45 +1330,12 @@ nt_boot_reason_text() {
     esac
 }
 
-# Outage record on flash, $NT_OUT, written at the start (when the failure reaches a second cycle,
-# so one-cycle blips cost no write) and at the end (R40a). Keys: state=open|closed, start (epoch),
-# ntp (clock right at the start), and once closed: dur (s), restarts, start_approx, dur_approx.
-nt_rec_get() { sed -n "s/^$1=//p" "$NT_OUT" 2>/dev/null | head -n 1; }
-
-# nt_rec_open: the record on flash is open, and the outage it holds is not closed in RAM. When the
-# "back" message went but the closed record could not be written (a full overlay), the RAM marker
-# $NT_RUN/out_closed names that outage by its message key, so the message is not sent again every pass
-# and the next outage does not count as a continuation of this one (R104t).
-nt_rec_open() {
-    [ "$(nt_rec_get state)" = open ] &&
-        [ "$(head -n 1 "$NT_RUN/out_closed" 2>/dev/null)" != "out$(nt_rec_get start)" ]
+# R112: take one snapshot so a repair rename cannot mix an open start with a closed duration.
+nt_rec_load() {
+    # R104t: a completed outage is visible while repair retries its atomic flash write.
+    NT_REC=$(cat "$LW_LINK_CLOSING" 2>/dev/null || cat "$LW_LINK_OUTAGE" 2>/dev/null)
 }
-
-# nt_outage_open: the failure reached its second cycle; start and clock state come from the first
-# sighting kept in RAM.
-nt_outage_open() {
-    read -r _os _ons <"$NT_RUN/out_pending"
-    printf 'state=open\nstart=%s\nntp=%s\n' "$_os" "$_ons" | lw_write_atomic "$NT_OUT" || return 0
-    rm -f "$NT_RUN/out_pending" "$NT_RUN/out_closed"
-}
-
-# nt_outage_run: the recovery state shows a failure (cycles > 0). Remembers the largest cycle and
-# reboot counts of this boot in RAM, notes the start at the first sighting.
-nt_outage_run() {
-    [ "$NT_RC_CYCLES" -le "$(nt_get "$NT_RUN/out_cycles" 0)" ] ||
-        echo "$NT_RC_CYCLES" >"$NT_RUN/out_cycles"
-    [ "$NT_RC_REBOOTS" -le "$(nt_get "$NT_RUN/out_reboots" -1)" ] ||
-        echo "$NT_RC_REBOOTS" >"$NT_RUN/out_reboots"
-    ! nt_rec_open || return 0
-    if [ ! -f "$NT_RUN/out_pending" ]; then
-        # a failure first seen already past its first cycle began before we looked (service
-        # restart or reboot): its start is then estimated from the cycle count, as without NTP
-        _ons=0
-        if [ "$NT_RC_CYCLES" -le 1 ] && nt_clock_ok; then _ons=1; fi
-        echo "$(nt_wall) $_ons" >"$NT_RUN/out_pending"
-    fi
-    [ "$NT_RC_CYCLES" -lt 2 ] || nt_outage_open
-}
+nt_rec_get() { printf '%s\n' "$NT_REC" | sed -n "s/^$1=//p" | head -n 1; }
 
 # nt_restarts_text N (R40): how the outage was fixed.
 nt_restarts_text() {
@@ -1407,78 +1346,85 @@ nt_restarts_text() {
     esac
 }
 
-# nt_outage_close: the failure is over (the recovery state is gone) and the record is open: one
-# "Internet back" message into the queue, then the record is closed. Duration and start are exact
-# when the clock was right at both ends; otherwise the duration is the cycle count times the cron
-# period, the start is counted back from now when the clock is right now, and both get a "~"
-# (R40b). A reboot without a failure never gets here: there is no open record then.
-nt_outage_close() {
-    _cs=$(nt_rec_get start)
-    # keyed on the stored start: a cut before the record is closed must not queue a second message
-    _ck=out$_cs
-    _cn=$(nt_rec_get ntp)
-    _cc=$(nt_get "$NT_RUN/out_cycles" 0)
-    _cr=$(nt_get "$NT_RUN/out_reboots" '?')
-    _cw=$(nt_wall)
-    case $_cs in '' | *[!0-9]*) _cs=$_cw _cn=0 ;; esac
-    _sa=0 _da=0
-    if [ "$_cn" = 1 ] && nt_clock_ok; then
-        _cd=$((_cw - _cs))
-    else
-        _da=1
-        _cd=$((_cc * NT_CYCLE))
-        [ "$_cc" -gt 0 ] || _cd=$((_cw - _cs))
-        if [ "$_cn" != 1 ]; then
-            _sa=1
-            ! nt_clock_ok || _cs=$((_cw - _cd))
-        fi
-    fi
-    [ "$_cd" -ge 0 ] || _cd=0
-    _tl=
-    [ "$_sa" = 0 ] || _tl='~'
-    _tw=
-    [ "$_da" = 0 ] || _tw='~'
-    # the message is queued once, here or by an earlier pass; one that cannot be queued stays due
-    nt_in_queue "$_ck" || nt_enqueue "$_ck" "$(nt_t out.back "$_tw$(nt_span "$_cd")" \
-        "$_tl$(nt_when "$(nt_local "$_cs")")" "$(nt_restarts_text "$_cr")")" || return 0
-    # R104t: the outage counts as closed in RAM from here, whether or not the record can be written
-    echo "$_ck" >"$NT_RUN/out_closed"
-    if printf 'state=closed\nstart=%s\ndur=%s\nrestarts=%s\nstart_approx=%s\ndur_approx=%s\n' \
-        "$_cs" "$_cd" "$_cr" "$_sa" "$_da" | lw_write_atomic "$NT_OUT"; then
-        rm -f "$NT_RUN/out_closed"
-    fi
+# R104t: serialize enqueue and marking against the hotplug flusher.
+nt_outage_queue() (
+    flock -n 8 || return 0
+    [ "$(head -n 1 "$NT_RUN/$2" 2>/dev/null)" != "$3" ] || return 0
+    [ "$(lw_link_get "$1" "$NT_OUT_SENT")" != "$4" ] || return 0
+    nt_in_queue "$3" || nt_enqueue "$3" "$5" || return 0
+    printf '%s\n' "$3" >"$NT_RUN/$2"
+    {
+        printf '%s=%s\n' "$1" "$4"
+        for _other in edge back; do
+            [ "$_other" != "$1" ] || continue
+            _value=$(lw_link_get "$_other" "$NT_OUT_SENT")
+            [ -z "$_value" ] || printf '%s=%s\n' "$_other" "$_value"
+        done
+    } | lw_write_atomic "$NT_OUT_SENT" || :
+)
+
+# nt_outage_seen: this start of the bot has looked at the record once (RAM, so each boot looks again).
+nt_outage_seen() {
+    mkdir -p "$NT_RUN"
+    : >"$NT_RUN/out_init"
 }
 
-# nt_2g_on: the 2G backup message is switched on (the default).
+# nt_outage_marks_init: D402. The first look without a record or with an open one leaves an empty
+# sent-mark file, so a record the repair closes before the bot's first pass of a later boot is
+# announced; only a closed record found by a bot that never looked before is adopted.
+nt_outage_marks_init() {
+    [ ! -e "$NT_RUN/out_init" ] && [ ! -e "$NT_OUT_SENT" ] || return 0
+    mkdir -p "$NT_DIR"
+    : | lw_write_atomic "$NT_OUT_SENT" || :
+}
+
+# nt_outage_first_closed: D402. A bot that starts with no sent marks at all (an owner who came from an
+# image without the bot, or the first start after setup) finds a closed record it never watched end;
+# it counts it as announced, so no stale "Internet back" goes. An open record is announced when it
+# closes, as usual, because the first look finds it open. Returns 0 when it dealt with the record.
+nt_outage_first_closed() {
+    [ ! -e "$NT_RUN/out_init" ] || return 1
+    if [ -e "$NT_OUT_SENT" ]; then
+        nt_outage_seen
+        return 1
+    fi
+    (
+        flock -n 8 || exit 1
+        printf '%s\n' "out$_out_id" >"$NT_RUN/out_closed"
+        printf 'back=%s\n' "$_out_id" | lw_write_atomic "$NT_OUT_SENT" || :
+    ) 8>"$NT_RUN/queue.lock" || return 0
+    nt_outage_seen
+    return 0
+}
+
+nt_outage_back() {
+    # R104t: a closed record stays for good; once announced, a pass reads one mark, not the text.
+    [ "$(lw_link_get back "$NT_OUT_SENT")" != "$_out_id" ] || return 0
+    _start_prefix='' _dur_prefix=''
+    [ "$(nt_rec_get start_approx)" = 0 ] || _start_prefix='~'
+    [ "$(nt_rec_get dur_approx)" = 0 ] || _dur_prefix='~'
+    nt_outage_queue back out_closed "out$_out_id" "$_out_id" \
+        "$(nt_t out.back "$_dur_prefix$(nt_span "$(nt_rec_get dur)")" \
+        "$_start_prefix$(nt_when "$(nt_local "$_out_start")")" \
+        "$(nt_restarts_text "$(nt_rec_get restarts)")")" 8>"$NT_RUN/queue.lock"
+}
+
+# R40c: an open record survives EDGE entries in several different boots.
 nt_2g_on() { [ ! -e "$NT_NO2G" ]; }
 
-# nt_edge_tick (R40c): the router is on the EDGE backup in an outage that the record already
-# holds: one "slow" message per outage. The mark goes into the open record after the message is
-# queued, so the second EDGE entry after a ladder reboot (the marker is RAM) stays quiet, and a
-# cut between the two steps can only repeat the message, not lose it. Costs one flash write per
-# outage that gets the message, none when the switch is off.
 nt_edge_tick() {
-    [ -e "$NT_EDGE" ] || return 0
-    nt_rec_open || return 0
-    [ "$(nt_rec_get edge)" != 1 ] || return 0
-    nt_2g_on || return 0
-    _es=$(nt_rec_get start)
-    _en=$(nt_rec_get ntp)
-    case $_es in '' | *[!0-9]*) return 0 ;; esac
-    _et=
-    if [ "$_en" != 1 ]; then
-        _et='~'
-        ! nt_clock_ok || _es=$(($(nt_wall) - NT_RC_CYCLES * NT_CYCLE))
-    fi
-    _ek=edge$(nt_rec_get start)
-    # R104t: the message went once when the RAM marker names this outage, whatever the record says
-    if [ "$(head -n 1 "$NT_RUN/edge_sent" 2>/dev/null)" != "$_ek" ]; then
-        nt_in_queue "$_ek" || nt_enqueue "$_ek" "$(nt_t edge.msg "$(nt_t edge.what)" \
-            "$_et$(nt_when "$(nt_local "$_es")")")" || return 0
-        echo "$_ek" >"$NT_RUN/edge_sent"
-    fi
-    printf 'state=open\nstart=%s\nntp=%s\nedge=1\n' "$(nt_rec_get start)" "$_en" |
-        lw_write_atomic "$NT_OUT" || :
+    [ -e "$NT_EDGE" ] && nt_2g_on || return 0
+    [ "$(lw_link_get edge "$NT_OUT_SENT")" != "$_out_id" ] || return 0
+    nt_recover_read || :
+    nt_outage_queue edge edge_sent "edge$_out_id" "$_out_id" \
+        "$(nt_t edge.msg "$(nt_t edge.what)" "$(nt_outage_since "$_out_start")")" \
+        8>"$NT_RUN/queue.lock"
+}
+
+nt_outage_since() {
+    _since_ntp=$(nt_rec_get ntp)
+    [ "$_since_ntp" = 1 ] || printf '~'
+    nt_when "$(nt_local "$(lw_link_display_start "$1" "$_since_ntp" "$NT_RC_CYCLES")")"
 }
 
 # nt_alert_line ON KEY: one line of the list: a tick when the message is on, the mark OFF otherwise.
@@ -1556,23 +1502,25 @@ nt_alerts_tap() {
     nt_edit "$NT_CBMSG" "$(nt_alerts_text)" "$(nt_alerts_markup)" || :
 }
 
-# nt_outage_tick: one look at the recovery state per pass, read-only unless an outage starts or
-# ends (R34c, R40, R40a). The state file exists exactly while a failure lasts (R21c).
 nt_outage_tick() {
-    nt_boot_reason
-    if [ -f "$NT_RECOVER_STATE" ]; then
-        nt_recover_read
-        # a damaged file (no readable cycles) changes nothing
-        [ "$NT_RC_CYCLES" -gt 0 ] || return 0
-        nt_outage_run
-        nt_edge_tick
+    nt_rec_load || {
+        nt_outage_marks_init
+        nt_outage_seen
         return 0
-    fi
-    if nt_rec_open; then
-        mkdir -p "$NT_DIR"
-        nt_outage_close
-    fi
-    rm -f "$NT_RUN/out_pending" "$NT_RUN/out_cycles" "$NT_RUN/out_reboots"
+    }
+    _out_start=$(nt_rec_get start)
+    lw_link_number "$_out_start" || return 0
+    _out_id=$(nt_rec_get id)
+    _out_id=${_out_id:-$_out_start}
+    case $_out_id in *[!a-zA-Z0-9-]*) return 0 ;; esac
+    case $(nt_rec_get state) in
+        open)
+            nt_outage_marks_init
+            nt_outage_seen
+            nt_edge_tick
+            ;;
+        closed) nt_outage_first_closed || nt_outage_back ;;
+    esac
 }
 
 # Tailscale, the bot's side (SPEC R37, R65 to R69d, R72 to R72d, D140 to D160). The service of the

@@ -156,10 +156,13 @@ rm -f /tmp/lw-edge
 echo 6,0,0 >"$T/modem/zsnt"
 lw_net up down
 
-# the restart reason (R39c): decided at the first pass after the boot and kept; a failure that
-# already used a self-repair reboot means the self-repair did it, passive mode means a person
-lw_reboot_sim 120
+# R112a: a repair reboot is attributed by the boot record, not by ladder state.
+wall_set '2026-11-07 11:20'
+sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/link-records.sh; lw_link_restart selfrepair'
+sh /etc/rc.common /etc/init.d/lw-firstboot shutdown
+reboot_sim 120
 wall_set '2026-11-07 11:22'
+boot_cause
 printf 'cycles=8\nreboots=1\nclass=hang\npassive=0\nuptime=900\n' >/etc/wwan-recover.state
 sig_line -86dBm 4.6dB
 ntp_on
@@ -169,10 +172,11 @@ s=$(status)
 lw_expect_eq "$(line_of "$s" '⏱')" "⏱ Up 2 min, since today 11:20 (restarted by self-repair)" "self-repair"
 rm -f /etc/wwan-recover.state
 # the file holds the reason as a code, which /status words in the chat's language (R91)
-lw_expect_grep /tmp/lw-notify/boot_reason "selfrepair"
+lw_expect_grep /tmp/lw-link.boot "selfrepair"
 lw_expect_eq "$(line_of "$(status)" '⏱')" "⏱ Up 2 min, since today 11:20 (restarted by self-repair)" "kept"
 lw_reboot_sim 120
 wall_set '2026-11-07 11:22'
+boot_cause
 printf 'cycles=50\nreboots=6\nclass=hang\npassive=1\nuptime=900\n' >/etc/wwan-recover.state
 ntp_on
 pass
