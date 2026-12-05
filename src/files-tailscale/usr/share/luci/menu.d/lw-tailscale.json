@@ -1,0 +1,14 @@
+{
+	"admin/status/tailscale": {
+		"title": "Tailscale",
+		"order": 7,
+		"action": {
+			"type": "view",
+			"path": "status/tailscale"
+		},
+		"depends": {
+			"acl": [ "lw-tailscale" ],
+			"fs": { "/usr/sbin/lw-tailscale": "executable" }
+		}
+	}
+}

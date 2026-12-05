@@ -30,6 +30,15 @@ The bot warns you 14 days before the date when key expiry is still on.
 
 This needs MagicDNS, which is on by default; the DNS page of the admin console shows it.
 
+## The page in LuCI
+
+**Status > Tailscale** shows whether the router is connected, its Tailscale name and address, and when the sign-in ends.
+When the router is not added, **Get sign-in link** asks Tailscale for a link; open it with the account you use on your phone or computer, and keep it private.
+**Sign out of Tailscale…** removes the router from your account after a confirmation.
+It works only when you open LuCI on the router's own network or through WireGuard: over Tailscale itself the router refuses, because the sign-out would cut your own connection.
+The router decides this by itself and refuses when it cannot tell. The page needs a LuCI account with write access to get a link or sign out.
+After a sign-out the bot sends one message with a new sign-in link, as after a removal in the admin console.
+
 ## The router's network (optional)
 
 With `TS_ADVERTISE_LAN` set to `1`, your devices can also reach the devices on the router's network, such as a camera.

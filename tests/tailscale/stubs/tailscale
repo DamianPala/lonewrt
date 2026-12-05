@@ -9,6 +9,10 @@
 #   up-mode    what `up` does: url (prints a link and ends with an error, as a timeout would),
 #              accept (reaches Running), refuse (Tailscale refuses the key), noanswer (no internet),
 #              wait (prints nothing and waits for the timeout)
+#   up-url     the link `up` prints in the url mode (default: a made-up address that is not Tailscale's)
+#   logout-mode what `logout` does (L5, R115e): ok (default; NeedsLogin), stopped (Stopped, as a daemon
+#              that was stopped), fail (exit 1, nothing changes), done-hang (NeedsLogin, then hangs as a
+#              timeout would), hang (hangs, nothing changes), none-after (the daemon goes away)
 #   set-fail   `set` fails when the file exists
 #   hang       every command hangs (a daemon that does not answer) when the file exists
 #   offline    Self.Online is false while Running (a router removed in the admin page, R68b, D161);
@@ -66,7 +70,7 @@ case $cmd in
         echo "up $*" >>"$D/calls"
         case $(val up-mode) in
             url)
-                url=https://login.example.invalid/a/FAKELINK01
+                url=$(val up-url) || url=https://login.example.invalid/a/FAKELINK01
                 echo "$url" >"$D/authurl"
                 # as 1.104.1 prints it: warnings on stdout, one with a hint address that is not the
                 # link, then the link and the failed wait on stderr (tests/vm/80-tailscale.sh)
@@ -96,6 +100,20 @@ case $cmd in
                 echo 'timeout waiting for Tailscale service to enter a Running state; check health with "tailscale status"' >&2
                 exit 1
                 ;;
+        esac
+        ;;
+    logout)
+        echo "logout" >>"$D/calls"
+        case $(val logout-mode) in
+            fail) exit 1 ;;
+            hang) exec sleep 3600 ;;
+            stopped) echo Stopped >"$D/backend" ;;
+            none-after) rm -f "$D/backend" ;;
+            done-hang)
+                echo NeedsLogin >"$D/backend"
+                exec sleep 3600
+                ;;
+            *) echo NeedsLogin >"$D/backend" ;;
         esac
         ;;
     *)
