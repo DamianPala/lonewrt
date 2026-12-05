@@ -125,6 +125,14 @@ check_luci() {
     [ -x "$r/usr/libexec/lw-presence-action" ] || fail "D255: /usr/libexec/lw-presence-action is not executable"
     ! grep -qE 'https?://' "$r/www/luci-static/resources/view/status/presence.js" ||
         fail "R89: the presence page names an address outside the router"
+    # R109, R110, R111, D391: the widget and the page Internet, in every image
+    for f in www/luci-static/resources/view/status/internet.js www/luci-static/resources/view/status/include/05_internet.js \
+        www/luci-static/resources/lw/internet.js usr/share/luci/menu.d/lw-internet.json usr/share/rpcd/acl.d/lw-internet.json \
+        usr/libexec/lw-internet-action; do
+        cmp -s "$r/$f" "$FW/src/files/$f" || fail "R109: the image's /$f is not the repository's"
+        ! grep -qE '@[A-Z][A-Z0-9_]*@' "$r/$f" || fail "R109: a placeholder is left in /$f"
+    done
+    [ -x "$r/usr/libexec/lw-internet-action" ] || fail "R109d: /usr/libexec/lw-internet-action is not executable"
 }
 
 # check_wifi ROOTFS: R99, R101, D360, D361. Every image holds the mesh-capable wpad (the string is

@@ -1,0 +1,132 @@
+'use strict';
+'require baseclass';
+'require fs';
+
+/* What the Overview widget Internet and Status > Internet share (SPEC R109 to R111e, R89a, D391): the one
+   read of /usr/libexec/lw-internet-action, the rows of the table of R110 in words, and the formats of times.
+   English only (R91d). Every value that comes from the router is shown as literal text (R89a): children are
+   arrays, never a lone string. */
+
+var ACTION = '/usr/libexec/lw-internet-action';
+var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/* the colours of the verdicts live in classes; the words carry the meaning, the colour only backs them (R110) */
+var CSS = [
+	'.lwi { font-size: 14px }',
+	'.lwi * { box-sizing: border-box }',
+	'.lwi p { margin: 0 }',
+	'.lwi .lwi-verdict { font-size: 18px; font-weight: 700; overflow-wrap: anywhere }',
+	'.lwi .lwi-descr { margin-top: 4px; overflow-wrap: anywhere }',
+	'.lwi .lwi-ok { color: #1e7b34 }',
+	'.lwi .lwi-warn { color: #8a5a00 }',
+	'.lwi .lwi-bad { color: #b3261e }',
+	'.lwi .lwi-muted { opacity: .8 }',
+	'.lwi a { overflow-wrap: anywhere }',
+	'[data-darkmode="true"] .lwi .lwi-ok { color: #6fd08c }',
+	'[data-darkmode="true"] .lwi .lwi-warn { color: #f0c36d }',
+	'[data-darkmode="true"] .lwi .lwi-bad { color: #ff8a80 }'
+].join('\n');
+
+function str(v) { return (typeof v === 'string') ? v : ''; }
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+/* a time of the reply: {at, local: "YYYY-MM-DD HH:MM", approx}; no time is at 0 */
+function known(t) {
+	return !!t && typeof t === 'object' && t.at > 0 && /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(str(t.local));
+}
+
+return baseclass.extend({
+	css: CSS,
+
+	/* the one read. It never rejects: an answer that is not the state, or no answer at all, is `failed`, which
+	   shows row 1 (R110, R110a, R111e) */
+	read: function() {
+		return Promise.resolve().then(function() {
+			return fs.exec_direct(ACTION, ['state'], 'json');
+		}).then(function(r) {
+			if (r && typeof r === 'object' && r.ok === true && r.code === 'state' &&
+				typeof r.row === 'number' && r.row >= 1 && r.row <= 7 && Math.floor(r.row) === r.row)
+				return r;
+			return { ok: false, row: 1, failed: true };
+		}).catch(function() {
+			return { ok: false, row: 1, failed: true };
+		});
+	},
+
+	/* "14:02", with "~" before it while the clock was not set (R40b); empty for no time */
+	hhmm: function(t) {
+		return known(t) ? (t.approx ? '~' : '') + t.local.slice(11, 16) : '';
+	},
+
+	/* "today at 11:05", "yesterday at 18:40", "5 Nov at 09:12" (R113's way), "~" before it when approximate */
+	when: function(t, nowLocal) {
+		if (!known(t))
+			return 'unknown';
+		var day = t.local.slice(0, 10), hm = t.local.slice(11, 16), now = str(nowLocal).slice(0, 10), text;
+		var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(now), yday = '';
+		if (m)
+			yday = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 1)).toISOString().slice(0, 10);
+		if (day === now)
+			text = 'today at ' + hm;
+		else if (day === yday)
+			text = 'yesterday at ' + hm;
+		else
+			text = (+day.slice(8, 10)) + ' ' + MON[(+day.slice(5, 7)) - 1] + ' at ' + hm;
+		return (t.approx ? '~' : '') + text;
+	},
+
+	/* "32 min", "1 h 05 min", "2 d 4 h", as the bot says a span (R39c) */
+	span: function(s) {
+		var m = Math.max(1, Math.round(s / 60));
+		if (m < 60)
+			return m + ' min';
+		if (m < 1440)
+			return Math.floor(m / 60) + ' h ' + pad(m % 60) + ' min';
+		return Math.floor(m / 1440) + ' d ' + Math.floor(m % 1440 / 60) + ' h';
+	},
+
+	/* the verdict and the sentence under it for the row of R110, as an array of nodes */
+	verdict: function(d, hrefs) {
+		var row = d.row, since = this.hhmm(d.since), pre = since ? 'Since ' + since + '. ' : '';
+		var cls = 'lwi-muted', head, more = null;
+		switch (row) {
+		case 2:
+			head = 'Checking the connection after startup';
+			more = ['This can take up to 10 minutes.'];
+			break;
+		case 3:
+			cls = 'lwi-bad';
+			head = 'Internet does not work';
+			more = (d.sim_pin === true) ?
+				['SIM PIN required. ', E('a', { 'href': hrefs.wwan, 'data-lw': 'wwan' }, ['Open WWAN settings']), ' to enter it.'] :
+				['The SIM card is not ready. Check the card.'];
+			break;
+		case 4:
+			cls = 'lwi-warn';
+			head = 'Internet works, but slow (2G backup)';
+			more = ['The router switches back to 4G by itself when it can.'];
+			break;
+		case 5:
+			cls = 'lwi-bad';
+			head = 'Internet does not work';
+			more = [pre + 'The router could not reconnect by itself. If you are near it, unplug it for 10 seconds, then plug it back in.'];
+			break;
+		case 6:
+			cls = 'lwi-bad';
+			head = 'Internet does not work';
+			more = [pre + 'The router is trying to reconnect. Nothing to do yet.'];
+			break;
+		case 7:
+			cls = 'lwi-ok';
+			head = 'Internet works';
+			break;
+		default:
+			head = 'Internet status unavailable';
+			more = ['The router\'s status cannot be read right now.'];
+		}
+		var out = [E('p', { 'class': 'lwi-verdict ' + cls, 'data-lw': 'verdict', 'data-row': String(row) }, [head])];
+		if (more)
+			out.push(E('p', { 'class': 'lwi-descr', 'data-lw': 'descr' }, more));
+		return out;
+	}
+});

@@ -1,0 +1,492 @@
+#!/bin/sh
+# The program behind the Overview widget Internet and the LuCI page Status > Internet (SPEC R109 to R109f,
+# R110, R110a, R111 to R111e, R112, R112a, D391, D393, D401). Both run it with fs.exec_direct, which the ACL
+# file lw-internet.json allows call by call (the read group; nothing here writes). It only reads files
+# (R109d): the repair's records (link-records.sh), the failure state, the signal log, the LTE quality record
+# and /etc/lw-build. It runs no sms_tool, no AT command, no ping and no ubus call, and writes nothing.
+# busybox ash.
+#
+#   state   one JSON object on one line, exit 0:
+#             {"ok":true,"code":"state","row":N,...}   N is the row of the R110 table (1 to 7); every
+#               value that is not known is an empty string, 0 or null, never a guess. Times come as
+#               an epoch, the router's local "YYYY-MM-DD HH:MM" and an approx flag (R40b, R39c).
+#             {"ok":false,"code":"state_error"}        the program's own libraries are missing
+#         A file that exists but cannot be read, a status older than 15 min and a status that does not
+#         parse give row 1; no status in this boot, or an offline status with no failure (the first 10 min
+#         after a start, R17), gives row 2 (R110, R110a).
+# A call the page never makes prints a usage line on stderr and exits 2.
+umask 077
+# the CGI environment's PATH is short; the tests put their stand-ins in front, so only add
+PATH=${PATH:-/bin}:/usr/sbin:/usr/bin:/sbin:/bin
+
+usage() {
+    echo "usage: lw-internet-action state" >&2
+    exit 2
+}
+[ $# -eq 1 ] && [ "$1" = state ] || usage
+
+STATE=${LW_INTERNET_STATE:-/etc/wwan-recover.state}
+SIGLOG=${LW_INTERNET_SIGLOG:-/tmp/lw-signal.log}
+BUILD=${LW_INTERNET_BUILD:-/etc/lw-build}
+RELEASE=${LW_INTERNET_RELEASE:-/etc/openwrt_release}
+QUALITY=${LW_QUALITY_RUN:-/var/run/lw-quality}
+FIRST=/tmp/lw-link.first
+TS_BIN=${LW_INTERNET_TS_BIN:-/usr/sbin/lw-tailscale}
+# R110a: a status that the repair has not rewritten for 15 min is no status
+STALE=900
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
+# shellcheck disable=SC1091  # Provided by OpenWrt's libubox.
+. /usr/share/libubox/jshn.sh 2>/dev/null || {
+    echo '{"ok":false,"code":"state_error"}'
+    exit 0
+}
+
+# is_num VALUE: digits only, at most 10
+is_num() {
+    case $1 in '' | *[!0-9]*) return 1 ;; esac
+    [ "${#1}" -le 10 ]
+}
+
+# local_of EPOCH: the router's "YYYY-MM-DD HH:MM", empty for no time
+local_of() {
+    is_num "$1" && [ "$1" -gt 0 ] || return 0
+    date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || :
+}
+
+# add_time NAME EPOCH APPROX: {"at":EPOCH,"local":"..","approx":bool}; an unknown time is at 0
+add_time() {
+    json_add_object "$1"
+    if is_num "$2" && [ "$2" -gt 0 ]; then
+        json_add_int at "$2"
+        json_add_string local "$(local_of "$2")"
+    else
+        json_add_int at 0
+        json_add_string local ''
+    fi
+    json_add_boolean approx "${3:-0}"
+    json_close_object
+}
+
+# slurp FILE: the text of FILE in $FILE_TEXT, read with builtins (the helper runs every 5 s while Overview is
+# open, so it forks as little as it can); exit 1 for a directory or a file that cannot be read
+slurp() {
+    FILE_TEXT=
+    [ -f "$1" ] && [ -r "$1" ] || return 1
+    while IFS= read -r sl_line || [ -n "$sl_line" ]; do
+        FILE_TEXT="$FILE_TEXT$sl_line
+"
+        sl_line=
+    done <"$1"
+    FILE_TEXT=${FILE_TEXT%?}
+}
+
+# readable FILE: exit 0 when FILE is absent or can be read, 1 when it exists and cannot be (a directory,
+# a failing read); the text of a readable one is in $FILE_TEXT
+readable() {
+    FILE_TEXT=
+    [ -e "$1" ] || return 0
+    slurp "$1" || { FILE_TEXT=; return 1; }
+}
+
+# load_failure: the failure state of R21d into F_CYCLES, F_REBOOTS, F_CLASS, F_PASSIVE; absent means no failure
+load_failure() {
+    F_CYCLES=0 F_REBOOTS=0 F_CLASS=none F_PASSIVE=0
+    while IFS='=' read -r k v; do
+        case $k in
+            class) case $v in sim | account | hang | unknown) F_CLASS=$v ;; esac ;;
+            cycles) ! is_num "$v" || F_CYCLES=$v ;;
+            reboots) ! is_num "$v" || F_REBOOTS=$v ;;
+            passive) [ "$v" != 1 ] || F_PASSIVE=1 ;;
+        esac
+    done <<EOF_STATE
+$STATE_TEXT
+EOF_STATE
+}
+
+# load_status: R110a. S_OK is 1 for a status that parses, with S_TIME, S_RESULT, S_NET, S_FIRST and S_CPIN
+load_status() {
+    S_OK=0 S_TIME='' S_RESULT='' S_NET='' S_FIRST='' S_CPIN=''
+    while IFS='=' read -r k v; do
+        case $k in
+            time) [ -n "$S_TIME" ] || S_TIME=$v ;;
+            result) [ -n "$S_RESULT" ] || S_RESULT=$v ;;
+            network) [ -n "$S_NET" ] || S_NET=$v ;;
+            first_offline) [ -n "$S_FIRST" ] || S_FIRST=$v ;;
+            cpin) [ -n "$S_CPIN" ] || S_CPIN=$v ;;
+        esac
+    done <<EOF_STATUS
+$STATUS_TEXT
+EOF_STATUS
+    is_num "$S_TIME" || return 0
+    case $S_RESULT in online | offline) ;; *) return 0 ;; esac
+    case $S_NET in LTE | EDGE) ;; *) S_NET= ;; esac
+    is_num "$S_FIRST" || S_FIRST=
+    S_OK=1
+}
+
+# stale: exit 0 when the status is older than STALE. A status written before ntpd set the clock in this
+# boot has a time far behind the clock now; its age is then at most the uptime (R110a, R40b).
+stale() {
+    st_age=$((NOW - S_TIME))
+    if [ "$CLOCK" = 1 ] && [ "$S_TIME" -lt $((NOW - UP - 60)) ]; then st_age=$UP; fi
+    [ "$st_age" -ge -60 ] && [ "$st_age" -le "$STALE" ] && return 1
+    return 0
+}
+
+# first_approx: R40b, is the first offline time approximate. The repair's mark of that failure's first
+# cycle says whether NTP had set the clock then; without it the open record says so; without both
+# only a clock that is set now can be trusted.
+first_approx() {
+    FA=1
+    [ -n "$S_FIRST" ] || return 0
+    if [ -f "$FIRST" ]; then
+        read -r fa_start fa_ntp _ <"$FIRST" 2>/dev/null || :
+        if [ "$fa_start" = "$S_FIRST" ]; then
+            [ "$fa_ntp" = 1 ] && FA=0
+            return 0
+        fi
+    fi
+    if [ "$OT_STATE" = open ] && [ "$OT_START" = "$S_FIRST" ]; then
+        [ "$OT_NTP" = 1 ] && FA=0
+        return 0
+    fi
+    [ "$CLOCK" = 1 ] && FA=0
+    return 0
+}
+
+# decide_row: the first row of the table of R110 that applies
+decide_row() {
+    ROW=7
+    if [ "$UNREADABLE" = 1 ]; then ROW=1; return 0; fi
+    if [ ! -e "$LW_LINK_STATUS" ]; then ROW=2; return 0; fi
+    if [ "$S_OK" != 1 ] || stale; then ROW=1; return 0; fi
+    if [ "$F_CYCLES" -gt 0 ] && [ "$F_CLASS" = sim ]; then ROW=3
+    elif [ "$S_NET" = EDGE ] && [ "$S_RESULT" = online ]; then ROW=4
+    elif [ "$F_CYCLES" -gt 0 ] && [ "$S_RESULT" = offline ]; then
+        if [ "$F_PASSIVE" = 1 ]; then ROW=5; else ROW=6; fi
+    elif [ "$S_RESULT" = offline ]; then
+        # R110 row 2, R17: in the first 10 min after a start the repair writes an offline status and starts no failure
+        ROW=2
+    fi
+}
+
+# sim_pin: the modem's last answer to AT+CPIN? (from the status) was SIM PIN
+sim_pin() {
+    case $S_CPIN in
+        *"SIM PIN2"*) return 1 ;;
+        *"SIM PIN"*) return 0 ;;
+    esac
+    return 1
+}
+
+# R39e, the bot's rating of the signal
+rating() {
+    awk -v r="$1" -v s="$2" 'BEGIN {
+        if ((r != "" && r + 0 < -105) || (s != "" && s + 0 < 0)) print "poor"
+        else if (r == "" || s == "") print "unknown"
+        else if (r + 0 >= -95 && s + 0 >= 10) print "good"
+        else print "fair" }'
+}
+
+# num TEXT: the number of a reading such as "-86dBm" into NUM (with NUM_INT and NUM_FRAC, the digits of
+# either side of the point), empty when there is none
+num() {
+    NUM='' NUM_INT='' NUM_FRAC=''
+    n_sign='' n_rest=$1
+    case $n_rest in -*) n_sign=- n_rest=${n_rest#-} ;; esac
+    case $n_rest in [0-9]*) ;; *) return 0 ;; esac
+    NUM_INT=${n_rest%%[!0-9]*}
+    n_rest=${n_rest#"$NUM_INT"}
+    NUM=$n_sign$NUM_INT
+    case $n_rest in
+        .[0-9]*)
+            n_rest=${n_rest#.}
+            NUM_FRAC=${n_rest%%[!0-9]*}
+            NUM=$NUM.$NUM_FRAC
+            ;;
+    esac
+}
+
+# netname TEXT: SIG_NET, the generation of the log's network name
+netname() {
+    case $1 in
+        LTE-A*) SIG_NET=4G+ ;;
+        LTE*) SIG_NET=4G ;;
+        5G* | NR*) SIG_NET=5G ;;
+        WCDMA* | UMTS* | HSPA* | HSDPA* | HSUPA*) SIG_NET=3G ;;
+        EDGE* | GSM* | GPRS*) SIG_NET=2G ;;
+        *) SIG_NET= ;;
+    esac
+}
+
+# band_of TEXT: SIG_BAND, the band name of a log field such as "B3(1800_MHz)" without the frequency
+band_of() {
+    SIG_BAND=${1%%(*}
+    while :; do
+        case $SIG_BAND in
+            *_*) SIG_BAND=${SIG_BAND%%_*}${SIG_BAND#*_} ;;
+            *) break ;;
+        esac
+    done
+}
+
+# load_signal: the newest line of the signal log (R28) into SIG_*; CHECK_AT is 0 without a readable line.
+# The fields are read once, the first of each key; a "?" is a missing reading.
+load_signal() {
+    CHECK_AT=0 SIG_NET='' SIG_BANDS='' SIG_RATING=unknown SIG_RSRP='' SIG_SINR='' SIG_PING=''
+    SIG_LINE=$(tail -n 1 "$SIGLOG" 2>/dev/null) || SIG_LINE=
+    stamp=${SIG_LINE%% *}
+    case $stamp in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]:[0-9][0-9]:[0-9][0-9]) ;;
+        *) SIG_LINE=; return 0 ;;
+    esac
+    CHECK_AT=$(date -d "${stamp%_*} ${stamp#*_}" +%s 2>/dev/null) || CHECK_AT=0
+    is_num "$CHECK_AT" || CHECK_AT=0
+    f_net='' f_pb='' f_s1='' f_rsrp='' f_sinr='' f_rtt=''
+    set -f
+    for w in $SIG_LINE; do
+        case $w in
+            net=*) [ -n "$f_net" ] || f_net=${w#net=} ;;
+            pb=*) [ -n "$f_pb" ] || f_pb=${w#pb=} ;;
+            s1=*) [ -n "$f_s1" ] || f_s1=${w#s1=} ;;
+            rsrp=*) [ -n "$f_rsrp" ] || f_rsrp=${w#rsrp=} ;;
+            sinr=*) [ -n "$f_sinr" ] || f_sinr=${w#sinr=} ;;
+            rtt=*) [ -n "$f_rtt" ] || f_rtt=${w#rtt=} ;;
+        esac
+    done
+    set +f
+    [ "$f_net" != '?' ] || f_net=
+    [ "$f_pb" != '?' ] || f_pb=
+    [ "$f_s1" != '?' ] || f_s1=
+    [ "$f_rsrp" != '?' ] || f_rsrp=
+    [ "$f_sinr" != '?' ] || f_sinr=
+    [ "$f_rtt" != '?' ] || f_rtt=
+    netname "$f_net"
+    band_of "$f_pb"
+    b1=$SIG_BAND
+    band_of "$f_s1"
+    b2=$SIG_BAND
+    case $b2 in - | '?') b2= ;; esac
+    SIG_BANDS=$b1
+    [ -z "$b1" ] || [ -z "$b2" ] || SIG_BANDS="$b1+$b2"
+    num "$f_rsrp"
+    SIG_RSRP=$NUM
+    num "$f_sinr"
+    SIG_SINR=$NUM
+    SIG_RATING=$(rating "$SIG_RSRP" "$SIG_SINR")
+    # the round trip in whole ms, half up; a negative one is no reading
+    num "$f_rtt"
+    if [ -n "$NUM_INT" ] && [ "${NUM#-}" = "$NUM" ]; then
+        while :; do
+            case $NUM_INT in 0?*) NUM_INT=${NUM_INT#0} ;; *) break ;; esac
+        done
+        SIG_PING=$NUM_INT
+        case $NUM_FRAC in [5-9]*) SIG_PING=$((NUM_INT + 1)) ;; esac
+    fi
+}
+
+# load_quality: R95, R111b. Q_ON is 1 while a checked exclusion holds a band left out (the record's step is
+# held); its planned end is on the router's uptime clock, so the time is the end's distance from now
+load_quality() {
+    Q_ON=0 Q_BAND=0 Q_END=0
+    [ -f "$QUALITY/record" ] || return 0
+    q_row=$(awk 'NR == 1 && (NF == 17 || NF == 18) && $5 ~ /^[0-9]+$/ && $5 >= 1 && $5 <= 64 &&
+        $6 == "held" && $8 ~ /^[0-9]+$/ && $8 > 0 && length($8) <= 9 { print $5, $8 }' "$QUALITY/record" 2>/dev/null) || return 0
+    [ -n "$q_row" ] || return 0
+    Q_ON=1 Q_BAND=${q_row% *}
+    Q_END=$((NOW + ${q_row#* } - UP))
+}
+
+# load_outage: R112, R111c. The record's snapshot as the bot reads it (an outage being closed first); O_STATE is
+# none, open, closed or unknown
+load_outage() {
+    O_STATE=none O_START=0 O_APPROX=0 O_DUR=0 O_DAPPROX=0 O_RESTARTS=
+    OT_STATE='' OT_START='' OT_NTP='' OT_RESTARTS='' OT_SAPPROX='' OT_DAPPROX='' OT_DUR=''
+    OUT_TEXT=
+    if [ -f "$LW_LINK_CLOSING" ] && slurp "$LW_LINK_CLOSING"; then OUT_TEXT=$FILE_TEXT; fi
+    if [ -z "$OUT_TEXT" ] && [ -e "$LW_LINK_OUTAGE" ]; then
+        if slurp "$LW_LINK_OUTAGE"; then OUT_TEXT=$FILE_TEXT; else OUT_TEXT=; O_STATE=unknown; fi
+    fi
+    [ -n "$OUT_TEXT" ] || return 0
+    while IFS='=' read -r k v; do
+        case $k in
+            state) [ -n "$OT_STATE" ] || OT_STATE=$v ;;
+            start) [ -n "$OT_START" ] || OT_START=$v ;;
+            ntp) [ -n "$OT_NTP" ] || OT_NTP=$v ;;
+            restarts) [ -n "$OT_RESTARTS" ] || OT_RESTARTS=$v ;;
+            start_approx) [ -n "$OT_SAPPROX" ] || OT_SAPPROX=$v ;;
+            dur_approx) [ -n "$OT_DAPPROX" ] || OT_DAPPROX=$v ;;
+            dur) [ -n "$OT_DUR" ] || OT_DUR=$v ;;
+        esac
+    done <<EOF_OUTAGE
+$OUT_TEXT
+EOF_OUTAGE
+    is_num "$OT_START" || { O_STATE=unknown; return 0; }
+    O_START=$OT_START
+    O_RESTARTS=$OT_RESTARTS
+    is_num "$O_RESTARTS" || O_RESTARTS=
+    case $OT_STATE in
+        open)
+            O_STATE=open
+            [ "$OT_NTP" = 1 ] || O_APPROX=1
+            # R40b: an approximate start is dated from the cycles when the clock is set, as the bot does
+            O_START=$(lw_link_display_start "$OT_START" "$OT_NTP" "$F_CYCLES")
+            O_RESTARTS=$F_REBOOTS
+            ;;
+        closed)
+            O_STATE=closed
+            [ "$OT_SAPPROX" = 0 ] || O_APPROX=1
+            [ "$OT_DAPPROX" = 0 ] || O_DAPPROX=1
+            O_DUR=$OT_DUR
+            is_num "$O_DUR" || O_DUR=0
+            ;;
+        *) O_STATE=unknown ;;
+    esac
+}
+
+# load_restart: R112a, R39c. The cause of this start from the repair's boot record, as /status names it
+load_restart() {
+    R_AT=0 R_CAUSE=power R_WHO=
+    [ "$CLOCK" != 1 ] || R_AT=$((NOW - UP))
+    r_line=
+    if [ -f "$LW_LINK_BOOT" ] && [ -r "$LW_LINK_BOOT" ]; then IFS= read -r r_line <"$LW_LINK_BOOT" || :; fi
+    case $r_line in
+        selfrepair) R_CAUSE=selfrepair ;;
+        "sms "*) R_CAUSE=sms R_WHO=${r_line#sms } ;;
+        "tg "*) R_CAUSE=tg R_WHO=${r_line#tg } ;;
+    esac
+}
+
+# add_firmware: R111d, from /etc/lw-build (R7b) and the release file; a missing value is "unknown"
+add_firmware() {
+    fw_built='' fw_version='' fw_profile='' fw_ts='' fw_os=''
+    if slurp "$BUILD"; then
+        while IFS='=' read -r k v; do
+            case $k in
+                built) [ -n "$fw_built" ] || fw_built=$v ;;
+                version) [ -n "$fw_version" ] || fw_version=$v ;;
+                profile) [ -n "$fw_profile" ] || fw_profile=$v ;;
+                tailscale) [ -n "$fw_ts" ] || fw_ts=$v ;;
+            esac
+        done <<EOF_BUILD
+$FILE_TEXT
+EOF_BUILD
+    fi
+    case $fw_built in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) fw_built=${fw_built%"${fw_built#??????????}"} ;;
+        *) fw_built= ;;
+    esac
+    if [ -f "$RELEASE" ] && [ -r "$RELEASE" ]; then
+        while IFS='=' read -r k v; do
+            [ "$k" = DISTRIB_RELEASE ] || continue
+            v=${v#[\'\"]}
+            fw_os=${v%[\'\"]}
+            break
+        done <"$RELEASE"
+    fi
+    json_add_object firmware
+    json_add_string version "${fw_version:-unknown}"
+    json_add_string profile "${fw_profile:-unknown}"
+    json_add_string built "${fw_built:-unknown}"
+    json_add_string openwrt "${fw_os:-unknown}"
+    if [ -f "$TS_BIN" ]; then
+        json_add_boolean tailscale_image 1
+        json_add_string tailscale "${fw_ts:-unknown}"
+    else
+        json_add_boolean tailscale_image 0
+        json_add_string tailscale ''
+    fi
+    json_close_object
+}
+
+# R111b: the self-repair of a failure and its limit (R16, R19)
+add_repair() {
+    json_add_object repair
+    if [ "$ROW" -ge 3 ] && [ "$ROW" -le 6 ] && [ "$F_CYCLES" -gt 0 ]; then
+        limit=6
+        case $F_CLASS in account | sim) limit=2 ;; esac
+        json_add_boolean active 1
+        json_add_int used "$F_REBOOTS"
+        json_add_int limit "$limit"
+        json_add_string cause "$F_CLASS"
+        if [ "$F_PASSIVE" = 1 ] || [ "$F_REBOOTS" -ge "$limit" ]; then
+            json_add_boolean at_limit 1
+        else
+            json_add_boolean at_limit 0
+        fi
+    else
+        json_add_boolean active 0
+    fi
+    json_close_object
+}
+
+readable "$LW_LINK_STATUS" || UNREADABLE=1
+STATUS_TEXT=$FILE_TEXT
+readable "$STATE" || UNREADABLE=1
+STATE_TEXT=$FILE_TEXT
+UNREADABLE=${UNREADABLE:-0}
+
+NOW=$(lw_link_wall)
+is_num "$NOW" || NOW=0
+UP=$(lw_uptime 2>/dev/null) || UP=0
+is_num "$UP" || UP=0
+CLOCK=0
+if lw_link_clock_ok; then CLOCK=1; fi
+
+load_failure
+load_status
+load_outage
+first_approx
+decide_row
+load_signal
+load_quality
+load_restart
+
+json_init
+json_add_boolean ok 1
+json_add_string code state
+json_add_int row "$ROW"
+json_add_int now "$NOW"
+json_add_string now_local "$(local_of "$NOW")"
+json_add_boolean clock "$CLOCK"
+json_add_string network "$S_NET"
+if [ "$ROW" -ge 5 ] && [ "$ROW" -le 6 ]; then
+    # R40b: an approximate start is dated from the cycles when the clock is set, as History and the bot do
+    [ -z "$S_FIRST" ] || S_FIRST=$(lw_link_display_start "$S_FIRST" "$((1 - FA))" "$F_CYCLES")
+    add_time since "$S_FIRST" "$FA"
+else
+    add_time since 0 0
+fi
+if sim_pin; then json_add_boolean sim_pin 1; else json_add_boolean sim_pin 0; fi
+add_time check "$CHECK_AT" "$((1 - CLOCK))"
+json_add_string net "$SIG_NET"
+json_add_string bands "$SIG_BANDS"
+json_add_string signal "$SIG_RATING"
+json_add_string rsrp "$SIG_RSRP"
+json_add_string sinr "$SIG_SINR"
+json_add_string ping "$SIG_PING"
+add_repair
+json_add_object slow_cell
+json_add_boolean active "$Q_ON"
+json_add_int band "$Q_BAND"
+if [ "$Q_ON" = 1 ]; then add_time until "$Q_END" "$((1 - CLOCK))"; else add_time until 0 0; fi
+json_close_object
+json_add_object outage
+json_add_string state "$O_STATE"
+add_time start "$O_START" "$O_APPROX"
+json_add_int dur "$O_DUR"
+json_add_boolean dur_approx "$O_DAPPROX"
+if [ -n "$O_RESTARTS" ]; then json_add_int restarts "$O_RESTARTS"; else json_add_null restarts; fi
+json_close_object
+json_add_object restart
+add_time start "$R_AT" "$((1 - CLOCK))"
+json_add_int uptime "$UP"
+json_add_string cause "$R_CAUSE"
+json_add_string who "$R_WHO"
+json_close_object
+add_firmware
+json_dump

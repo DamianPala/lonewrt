@@ -72,6 +72,14 @@ for o in "$D" "$RENDER/ts-plain"; do
     done
     [ "$(stat -c %a "$o/usr/libexec/lw-presence-action")" = 755 ] || fail "lw-presence-action is not 0755 in ${o##*/}"
 done
+# R109, R110, R111, D391: the widget, the page and their files are in every overlay, the program executable
+for o in "$D" "$RENDER/ts-plain"; do
+    for f in www/luci-static/resources/view/status/internet.js www/luci-static/resources/view/status/include/05_internet.js \
+        www/luci-static/resources/lw/internet.js usr/share/luci/menu.d/lw-internet.json usr/share/rpcd/acl.d/lw-internet.json; do
+        [ "$(stat -c %a "$o/$f")" = 644 ] || fail "$f is not 0644 in ${o##*/}"
+    done
+    [ "$(stat -c %a "$o/usr/libexec/lw-internet-action")" = 755 ] || fail "lw-internet-action is not 0755 in ${o##*/}"
+done
 # Directory modes become those of /, /etc, /usr/sbin ... in the image (cp -p in ImageBuilder)
 bad=$(find "$D" "$F" -type d ! -perm 755 ! -path "$F/etc/dropbear" ! -path "$F/etc/tailscale")
 [ -z "$bad" ] || fail "overlay dirs not 0755: $bad"
