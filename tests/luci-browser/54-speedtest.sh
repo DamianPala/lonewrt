@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# The Speed test section of Status > Internet (SPEC R114 to R114b, R41, R41a, R41c, R109c, R89a, D395, D401) in a
+# headless browser, with the real luci.js and cbi.js and stand-ins for the answers of lw-speedtest-action: the cost
+# sentence above the button and no dialog; the click, `Testing… This takes about 1 minute.` and the result within
+# the polls; a page opened while a test runs, and its result after it; each case of R114a in place of the button,
+# from the state and from a refusal of the start whatever the page showed; the result words of R114 with the
+# verdict thresholds of R41a, `used about <n> MB` only when it is there, `Previous today at <HH:MM>`, the failure
+# with the ping verdict; a result of an earlier day shown only to a page that saw the test run; a read-only
+# session with the state, the result and no button; hostile names as text. LW_LUCI_INT_DIR points at another
+# copy of the files, to see the test fail on it.
+LWT_NAME=int-speed
+# shellcheck source=tests/luci-browser/internet.bash
+source "$(dirname "$0")/internet.bash"
+
+open_page
+SEC='[data-lw=speedtest]'
+STATE="window.lwiRep['lw-speedtest-action state']"
+START="window.lwiRep['lw-speedtest-action start']"
+mount() { mount_page 'lwiBase(7)' "$STATE = $1; ${2:-}"; }
+count() { js "lwiCount('$1')"; }
+btn() { js "var b = document.querySelector('$SEC [data-lw=run]'); b ? (b.disabled ? 'disabled' : 'enabled') : 'none'"; }
+fast() { js 'window.lwiPolls.length'; }
+tick() { js 'window.lwiTick()' >/dev/null; wait_for 'window.lwiTicked === true' || fail "tick"; }
+refusal() { q "$SEC [data-lw=refusal]"; }
+rows() { js "[].map.call(document.querySelectorAll('$SEC [data-lw=result] .tr'), function(r) { return r.children[0].textContent + '=' + r.children[1].textContent; }).join('|')"; }
+click() { js "document.querySelector('$SEC [data-lw=run]').click(); true" >/dev/null; }
+
+COST="The test uses about 330 MB of mobile data and takes about 1 minute."
+
+# --- an idle section: the cost above the button, no dialog (R114, D395) -------------------------------------------------
+mount 'lwsBase()'
+expect "the section is after Balance" "$(js '[].map.call(document.querySelectorAll(".lwi .cbi-section"), function(s) { return s.firstElementChild.textContent; }).join("|")')" "Connection|History|Balance|Speed test|Firmware information"
+expect "the cost, word for word" "$(q "$SEC [data-lw=cost]")" "$COST"
+expect "the button, its classes" "$(q "$SEC [data-lw=run]")|$(js "document.querySelector('$SEC [data-lw=run]').className")" "Run speed test|btn cbi-button cbi-button-action important"
+expect "the cost stands above the button" "$(js "var c = document.querySelector('$SEC [data-lw=cost]'), b = document.querySelector('$SEC [data-lw=run]'); !!(c.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)")" true
+expect "no result, no refusal, no wait" "$(has "$SEC [data-lw=result]")|$(has "$SEC [data-lw=refusal]")|$(has "$SEC [data-lw=testing]")" "false|false|false"
+expect "no dialog and no fast poll" "$(js 'document.querySelectorAll("[role=dialog], .modal").length')|$(fast)" "0|1"
+expect "the page read the state, not more" "$(js 'window.lwiCalls.filter(function(c) { return c.indexOf("speedtest") > 0; }).join()')" "/usr/libexec/lw-speedtest-action state json"
+
+# --- the click: at once, a wait, the result (R114) -----------------------------------------------------------------------------
+RUNNING="lwsBase({ available: false, reason: 'running', running: true, by: 'luci' })"
+mount 'lwsBase()' "$START = { ok: true, code: 'started' }"
+js "window.lwiRepHold = 'lw-speedtest-action start'; true" >/dev/null
+click
+wait_for "window.lwiCount('lw-speedtest-action start') === 1" || fail "the click made no call"
+expect "the call is the exact start" "$(js 'window.lwiCalls.filter(function(c) { return c.indexOf("start") > 0; }).join()')" "/usr/libexec/lw-speedtest-action start json"
+expect "while the start is out the button is disabled" "$(btn)" disabled
+js "document.querySelector('$SEC [data-lw=run]').click(); true" >/dev/null
+expect "a second click sends nothing" "$(count 'lw-speedtest-action start')" 1
+js "$STATE = $RUNNING; window.lwiRepRelease(); true" >/dev/null
+wait_for "document.querySelector('$SEC [data-lw=testing]') !== null" || fail "no wait after the start"
+expect "the wait: its words" "$(q "$SEC [data-lw=testing]")" "Testing… This takes about 1 minute."
+expect "no button, no cost sentence while it runs" "$(btn)|$(has "$SEC [data-lw=cost]")" "none|false"
+expect "the wait has its own poll beside the page's" "$(fast)" 2
+RES="lwsOk()"
+js "$STATE = lwsBase({ result: $RES }); true" >/dev/null
+tick
+expect "the result: Download with its verdict, Upload" "$(rows)" "Download=62 Mbit/s · fast|Upload=18 Mbit/s"
+expect "the line under it" "$(q "$SEC [data-lw=detail]")" "Ping 38 ms · jitter 4 ms · server Example ISP, Exampletown, 12 km · used about 320 MB"
+expect "no wait left, the button and the cost are back" "$(has "$SEC [data-lw=testing]")|$(btn)|$(q "$SEC [data-lw=cost]")" "false|enabled|$COST"
+expect "the poll of the wait is gone, the page's stays" "$(fast)" 1
+expect "a first test of the day has no Previous" "$(has "$SEC [data-lw=previous]")" false
+
+# --- the result words (R114, R41a) -------------------------------------------------------------------------------------------------
+verdict_of() { mount "lwsBase({ result: lwsOk({ download: $1 }) })"; rows; }
+expect "50 is fast" "$(verdict_of 50)" "Download=50 Mbit/s · fast|Upload=18 Mbit/s"
+expect "49 is OK" "$(verdict_of 49)" "Download=49 Mbit/s · OK|Upload=18 Mbit/s"
+expect "10 is OK" "$(verdict_of 10)" "Download=10 Mbit/s · OK|Upload=18 Mbit/s"
+expect "9 is slow" "$(verdict_of 9)" "Download=9 Mbit/s · slow|Upload=18 Mbit/s"
+expect "2 is slow" "$(verdict_of 2)" "Download=2 Mbit/s · slow|Upload=18 Mbit/s"
+expect "1 is very slow" "$(verdict_of 1)" "Download=1 Mbit/s · very slow|Upload=18 Mbit/s"
+mount "lwsBase({ result: lwsOk({ used_mb: null, jitter: null }) })"
+expect "no counters: no used line, no jitter" "$(q "$SEC [data-lw=detail]")" "Ping 38 ms · server Example ISP, Exampletown, 12 km"
+mount "lwsBase({ result: lwsOk({ ping: null, distance: null, server: '', upload: null }) })"
+expect "values the tool did not give: unknown" "$(q "$SEC [data-lw=detail]")|$(rows)" "Ping unknown · jitter 4 ms · server unknown · used about 320 MB|Download=62 Mbit/s · fast|Upload=unknown"
+mount "lwsBase({ result: lwsOk({ prev: { at: '09:20', download: 48, upload: 15 } }) })"
+expect "Previous today" "$(q "$SEC [data-lw=previous]")" "Previous today at 09:20: download 48 Mbit/s · upload 15 Mbit/s"
+mount "lwsBase({ result: lwsOk({ prev: { at: 'x', download: 48, upload: 15 } }) })"
+expect "a previous time that is no time: left out" "$(has "$SEC [data-lw=previous]")" false
+
+# --- a result of an earlier day is shown only to a page that saw the test run (R114b) -----------------------------------------------
+mount "lwsBase({ result: lwsOk({ today: false }) })"
+expect "yesterday's test: not shown" "$(has "$SEC [data-lw=result]")|$(btn)" "false|enabled"
+mount "lwsBase({ result: lwsOk({ today: false, at: '' }) })" "$START = { ok: true, code: 'started' }"
+js "$STATE = $RUNNING; true" >/dev/null
+click
+wait_for "document.querySelector('$SEC [data-lw=testing]') !== null" || fail "no wait"
+js "$STATE = lwsBase({ result: lwsOk({ today: false, at: '' }) }); true" >/dev/null
+tick
+expect "a router with no clock: the page that ran the test shows its result" "$(rows)" "Download=62 Mbit/s · fast|Upload=18 Mbit/s"
+
+# --- a page opened while a test runs (R114a): the sentence, the result when it ends ----------------------------------------------
+mount "lwsBase({ available: false, reason: 'running', running: true, by: 'bot' })"
+expect "opened mid-test: A speed test is already running." "$(refusal)|$(btn)|$(has "$SEC [data-lw=cost]")" "A speed test is already running.|none|false"
+expect "and it waits for the end with a poll of its own" "$(fast)" 2
+js "$STATE = lwsBase({ result: lwsOk({ today: false }) }); true" >/dev/null
+tick
+expect "the test ended: its result, though it is of an earlier day by the clock" "$(rows)|$(btn)|$(fast)" "Download=62 Mbit/s · fast|Upload=18 Mbit/s|enabled|1"
+
+# --- the cases of R114a in place of the button (from the state) --------------------------------------------------------------------
+case_of() { # REASON TEXT
+    mount "lwsBase({ available: false, reason: '$1' })"
+    expect "$1: the sentence of R114a" "$(refusal)" "$2"
+    expect "$1: no button, no cost" "$(btn)|$(has "$SEC [data-lw=cost]")" "none|false"
+}
+case_of unreadable "Speed test unavailable right now."
+case_of edge "Speed test unavailable on 2G."
+case_of failure "Reconnect to the internet to run a speed test."
+case_of no_signal "Available once the first check is done."
+case_of 'surprise' "Speed test unavailable right now."
+mount "'reject'"
+expect "the state cannot be read: its sentence, no button" "$(refusal)|$(btn)" "Speed test unavailable right now.|none"
+mount "{ ok: true, code: 'state' }"
+expect "an answer that is no state: the same" "$(refusal)" "Speed test unavailable right now."
+mount "lwsBase({ ok: false, code: 'state_error' })"
+expect "an error answer: the same" "$(refusal)" "Speed test unavailable right now."
+mount "lwsBase({ available: false, reason: 'edge', result: lwsOk() })"
+expect "a result stays above the sentence" "$(has "$SEC [data-lw=result]")|$(refusal)" "true|Speed test unavailable on 2G."
+
+# --- the router refuses a start whatever the page showed (R114b): the case's own sentence ---------------------------------------------------
+refused() { # CODE TEXT
+    mount 'lwsBase()' "$START = { ok: false, code: '$1' }"
+    js "$STATE = lwsBase({ available: false, reason: '$1', running: $([ "$1" = running ] && echo true || echo false) }); true" >/dev/null
+    click
+    wait_for "document.querySelector('$SEC [data-lw=refusal]') !== null" || fail "no sentence for the refusal $1"
+    expect "refused $1: the sentence" "$(refusal)" "$2"
+    expect "refused $1: no button, no wait" "$(btn)|$(has "$SEC [data-lw=testing]")" "none|false"
+}
+refused running "A speed test is already running."
+refused edge "Speed test unavailable on 2G."
+refused failure "Reconnect to the internet to run a speed test."
+refused no_signal "Available once the first check is done."
+refused unreadable "Speed test unavailable right now."
+refused state_error "Speed test unavailable right now."
+mount 'lwsBase()' "$START = 'reject'"
+js "$STATE = lwsBase({ available: false, reason: 'unreadable' }); true" >/dev/null
+click
+wait_for "document.querySelector('$SEC [data-lw=refusal]') !== null" || fail "no sentence for a refused call"
+expect "a call that fails altogether (no access): its sentence" "$(refusal)" "Speed test unavailable right now."
+# a refusal because a test runs does not make this page the one that started it
+mount 'lwsBase()' "$START = { ok: false, code: 'running' }"
+js "$STATE = lwsBase({ available: false, reason: 'running', running: true, by: 'bot' }); true" >/dev/null
+click
+wait_for "document.querySelector('$SEC [data-lw=refusal]') !== null" || fail "no sentence"
+expect "refused because a test runs: not Testing…" "$(has "$SEC [data-lw=testing]")" false
+
+# --- the failure (R114, R41c): what failed and the ping verdict of that test -----------------------------------------------------------------
+fail_of() { # REASON NET_PING
+    mount "lwsBase({ result: { status: 'fail', at: '2027-01-15 07:30', today: true, reason: '$1', net_ping: '$2' } })"
+    echo "$(q "$SEC [data-lw=failure]")|$(q "$SEC [data-lw=failure-ping]")"
+}
+expect "timeout, internet up" "$(fail_of timeout up)" "Speed test failed: it did not finish in time.|The internet itself works, try again later."
+expect "gone, internet down" "$(fail_of gone down)" "Speed test failed: it did not finish in time.|The internet itself does not work either (no answer to ping), try again later."
+expect "error, a ping time" "$(fail_of error 21)" "Speed test failed: no speedtest.net server answered.|The internet itself works (ping 21 ms), try again later."
+expect "error, no verdict" "$(fail_of error '')" "Speed test failed: no speedtest.net server answered.|Try again later."
+expect "a verdict that is no verdict" "$(fail_of error '<b>x</b>')" "Speed test failed: no speedtest.net server answered.|Try again later."
+expect "a failure has no rows and the button is there" "$(has "$SEC [data-lw=result]")|$(btn)" "false|enabled"
+
+# --- a session that can only read (D401): the state and the result, no button ------------------------------------------------------------------
+mount "lwsBase({ result: lwsOk() })" 'window.lwiReadOnly = true'
+expect "read-only: the result" "$(rows)" "Download=62 Mbit/s · fast|Upload=18 Mbit/s"
+expect "read-only: no button, no cost" "$(btn)|$(has "$SEC [data-lw=cost]")" "none|false"
+expect "read-only: it says so" "$(q "$SEC [data-lw=readonly]")" "This account can only look at this page. Running a speed test needs write access."
+mount "$RUNNING" 'window.lwiReadOnly = true'
+expect "read-only while a test runs: the sentence, and it reads the state" "$(refusal)|$(fast)" "A speed test is already running.|2"
+mount "lwsBase({ available: false, reason: 'edge' })" 'window.lwiReadOnly = true'
+expect "read-only: a refusal case shows as for anyone" "$(refusal)" "Speed test unavailable on 2G."
+js 'window.lwiReadOnly = false; true' >/dev/null
+
+# --- the router says who may write: `session access` for the group of this section, not the menu's groups (D401) ---------------------------------------
+mount 'lwsBase()'
+expect "the page asks for the write part of its own group, once" "$(js 'window.lwiAccessCalls.filter(function(c) { return c.indexOf("lw-speedtest") > 0; }).join("|")')" "session access access-group lw-speedtest write"
+expect "a session that may write: the button, no read-only text" "$(btn)|$(has "$SEC [data-lw=readonly]")" "enabled|false"
+mount 'lwsBase()' "window.lwiAccess = { 'lw-speedtest': false }"
+expect "access false for this group: read-only text, no button" "$(btn)|$(q "$SEC [data-lw=readonly]")" "none|This account can only look at this page. Running a speed test needs write access."
+mount 'lwsBase()' "window.lwiAccess = { 'lw-speedtest': 'reject' }"
+expect "the access call fails: read-only too (no button is the safe side)" "$(btn)|$(has "$SEC [data-lw=readonly]")" "none|true"
+mount 'lwsBase()' "window.lwiAccess = { 'lw-speedtest': 'yes' }"
+expect "an answer that is not a plain true is no" "$(btn)" none
+mount 'lwsBase()' "window.lwiAccess = { 'lw-balance': false }"
+expect "the other section's group does not decide this one" "$(btn)" enabled
+js 'window.lwiAccess = {}; true' >/dev/null
+
+# --- values from the router are text (R89a) -----------------------------------------------------------------------------------------------------
+EVIL='<img src=x onerror=window.lwiXss=1>'
+mount "lwsBase({ result: lwsOk({ server: '$EVIL', prev: { at: '09:20', download: 1, upload: 2 } }) })"
+sleep 0.4
+expect "the server name is text" "$(q "$SEC [data-lw=detail]")" "Ping 38 ms · jitter 4 ms · server $EVIL, 12 km · used about 320 MB"
+mount "lwsBase({ available: false, reason: '$EVIL' })"
+expect "a reason that is no case: the unreadable sentence" "$(refusal)" "Speed test unavailable right now."
+sleep 0.4
+expect "no script ran, no element came out of a value" "$(js 'window.lwiXss === undefined && !window.lwiUnhandled && document.querySelectorAll(".lwi img, .lwi b").length === 0')" true
+
+# --- the page goes: the poll of the wait goes with it; the test goes on (nothing is called to stop it) ----------------------------------------------
+mount "$RUNNING"
+tick
+js 'window.lwiCalls = []; document.getElementById("mount").textContent = ""; window.lwiTick()' >/dev/null
+wait_for 'window.lwiTicked === true' || fail "the last tick did not finish"
+expect "both polls are taken away" "$(js 'window.lwiPolls.length')" 0
+expect "and nothing was called when the page went" "$(js 'window.lwiCalls.length')" 0
+echo ok

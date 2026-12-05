@@ -13,9 +13,16 @@
 #   speedtest.msg     the message waiting for Telegram, with speedtest.msg.at (its uptime)
 #   speedtest.last    the last good result of this boot: "YYYY-MM-DD hh:mm|down|up|ping" (R41b, D56)
 #   speedtest.raw     what the tool printed last time, for a look when it fails (no token in it)
+#   speedtest.by      "luci" while a test started in LuCI is on (R114b); absent for the bot's own
+#   speedtest.shown   the newest finished test of either, whole, for the LuCI page: "at=" (the start,
+#                     empty without a synced clock), the result's lines and, when a good test of the
+#                     same day came before it, "prev=hh:mm|down|up" (R114b)
+#   speedtest.lock    held by the start of either path, so two starts cannot both pass (R41c)
 #
 # "Running" is a live process, not a file: a pid file whose process is gone is only a leftover, so
-# nothing a crash leaves behind can block the next test (R41c).
+# nothing a crash leaves behind can block the next test (R41c). The state is in RAM whatever runs
+# the test, with the bot or without it: /usr/libexec/lw-speedtest-action (LuCI, R114) uses the same
+# directory and the same functions, so there is one test at a time and one result (R114b).
 
 # Whole test: 80 s for the tool (it takes 40 s on the router) and up to 10 s for the ping after a
 # failure, 100 s as the last resort; with the pass that picks the result up and one Telegram call
@@ -28,12 +35,27 @@ NT_ST_KEEP=${LW_NOTIFY_ST_KEEP:-600}
 NT_ST_POLL=${LW_NOTIFY_ST_POLL:-3}
 NT_ST_STATS=${LW_NOTIFY_WWAN_STATS:-/sys/class/net/wwan0/statistics}
 
+NT_ST_LUCI=/usr/libexec/lw-speedtest-action
+
+# nt_ping_try: the "online" of the recovery script (R77, probe.sh): a cellular answer for one of the
+# families of the session. It serves the verdict of /status, the SMS status reply, the 2G message and
+# the speed test's failure line, also one that LuCI started. On success NT_PING_MS holds the average
+# round trip of the first answer in whole ms (empty when ping printed none).
+nt_ping_try() {
+    lw_probe_round notify || return 1
+    NT_PING_MS=$(nt_st_int "$LW_P_MS")
+    return 0
+}
+
+# nt_st_by: "luci" while the test on is one that LuCI started (R114b).
+nt_st_by() { head -n 1 "$NT_RUN/speedtest.by" 2>/dev/null; }
+
 # nt_st_alive: the worker wrapper still runs. The command line is checked, so a pid that was reused
-# by another program does not count (the match is on "lw-notify" and not on "speedtest-run": a
-# pid whose fork has not exec'd yet still shows the service's own command line).
+# by another program does not count (the match is on "lw-notify" or the helper of LuCI and not on
+# "speedtest-run": a pid whose fork has not exec'd yet still shows the starter's own command line).
 nt_st_alive() {
     _sp=$(nt_get "$NT_RUN/speedtest.pid")
-    [ -n "$_sp" ] && grep -q lw-notify "/proc/$_sp/cmdline" 2>/dev/null
+    [ -n "$_sp" ] && grep -qE 'lw-notify|lw-speedtest-action' "/proc/$_sp/cmdline" 2>/dev/null
 }
 
 # nt_st_active: a test is running or its result has not reached the chat yet.
@@ -42,25 +64,32 @@ nt_st_active() {
         [ -f "$NT_RUN/speedtest.msg" ]
 }
 
-# nt_st_busy: a new test must wait.
+# nt_st_busy: a new test must wait. A test of LuCI is over when its worker is gone: its leftover
+# files never block a start (R41c), and nt_st_finish clears them.
 nt_st_busy() {
-    nt_st_alive || [ -f "$NT_RUN/speedtest.result" ] || [ -f "$NT_RUN/speedtest.msg" ]
+    nt_st_alive && return 0
+    [ "$(nt_st_by)" != luci ] || return 1
+    [ -f "$NT_RUN/speedtest.result" ] || [ -f "$NT_RUN/speedtest.msg" ]
 }
 
 # nt_st_kill: stop a running test with everything under it and forget it (service stop, start).
 nt_st_kill() {
+    # R114b: a test started in LuCI belongs to no service; it ends by its own limit and keeps its result
+    [ "$(nt_st_by)" != luci ] || return 0
     if nt_st_alive; then
         # busybox kill takes "-PID" for a group only without "--"
         kill -TERM "-$_sp" 2>/dev/null || kill -TERM "$_sp" 2>/dev/null || :
     fi
     rm -f "$NT_RUN"/speedtest.pid "$NT_RUN"/speedtest.start "$NT_RUN"/speedtest.result* \
-        "$NT_RUN"/speedtest.msg* "$NT_RUN"/speedtest.out "$NT_RUN"/speedtest.err
+        "$NT_RUN"/speedtest.msg* "$NT_RUN"/speedtest.out "$NT_RUN"/speedtest.err "$NT_RUN"/speedtest.by
 }
 
-# nt_st_start: the worker, detached. NT_ST_WATCH is the service pid; the worker stops itself when
-# that process is gone, whatever way it died (set by the service loop only).
+# nt_st_start [luci]: the worker, detached. For the bot NT_ST_WATCH is the service pid; the worker
+# stops itself when that process is gone, whatever way it died (set by the service loop only). A
+# test of LuCI has no service to watch: it runs to its end under the same whole-test limit (R114b).
+# The lock of nt_st_launch (fd 8) is closed for the worker, so it never holds it.
 nt_st_start() {
-    rm -f "$NT_RUN"/speedtest.result* "$NT_RUN"/speedtest.msg*
+    rm -f "$NT_RUN"/speedtest.result* "$NT_RUN"/speedtest.msg* "$NT_RUN"/speedtest.by
     if nt_clock_ok; then
         nt_local "$(nt_wall)" >"$NT_RUN/speedtest.start"
     else
@@ -68,21 +97,43 @@ nt_st_start() {
     fi
     # no --foreground here: at its limit the wrapper signals its whole group (worker, watchdog,
     # tool), not only the worker, whose death would leave the watchdog and the tool running
-    setsid timeout -k 3 "$NT_ST_TOTAL" /usr/sbin/lw-notify speedtest-run \
-        "${NT_ST_WATCH:-}" </dev/null >/dev/null 2>&1 &
+    if [ "${1:-}" = luci ]; then
+        echo luci >"$NT_RUN/speedtest.by"
+        setsid timeout -k 3 "$NT_ST_TOTAL" "$NT_ST_LUCI" run </dev/null >/dev/null 2>&1 8>&- &
+    else
+        setsid timeout -k 3 "$NT_ST_TOTAL" /usr/sbin/lw-notify speedtest-run \
+            "${NT_ST_WATCH:-}" </dev/null >/dev/null 2>&1 8>&- &
+    fi
     echo "$!" >"$NT_RUN/speedtest.pid"
 }
 
+# nt_st_launch bot|luci [GATE]: the one way to start a test (R41c, R114b). Under one lock it refuses
+# while a test runs or its result has not been picked up (exit 1) and on EDGE (exit 2), then runs
+# GATE, a function whose non-zero exit is the refusal (LuCI's other cases), and starts the worker.
+# Exit 3: the state directory or the lock cannot be used.
+nt_st_launch() (
+    mkdir -p "$NT_RUN" 2>/dev/null || exit 3
+    exec 8>"$NT_RUN/speedtest.lock" || exit 3
+    flock -n 8 || exit 1
+    nt_st_busy && exit 1
+    [ ! -e "$NT_EDGE" ] || exit 2
+    if [ -n "${2:-}" ]; then
+        _slg=0
+        "$2" || _slg=$?
+        [ "$_slg" = 0 ] || exit "$_slg"
+    fi
+    nt_st_start "${1:-}"
+)
+
 # nt_speedtest_cmd (R41, R41c): the answer to /speedtest.
 nt_speedtest_cmd() {
-    if nt_st_busy; then
-        nt_send "$(nt_t st.running)"
-    elif [ -e "$NT_EDGE" ]; then
-        nt_send "$(nt_t st.skipped)"
-    else
-        nt_st_start
-        nt_send "$(nt_t st.started)"
-    fi
+    _src=0
+    nt_st_launch bot || _src=$?
+    case $_src in
+        0) nt_send "$(nt_t st.started)" ;;
+        2) nt_send "$(nt_t st.skipped)" ;;
+        *) nt_send "$(nt_t st.running)" ;;
+    esac
 }
 
 # nt_st_num VALUE: VALUE when it is a plain number, otherwise nothing.
@@ -93,10 +144,14 @@ nt_st_num() {
     esac
 }
 
-# nt_st_txt VALUE: a name from the tool, as one short line without control characters, as HTML text
-# (R37g).
+# nt_st_plain VALUE: a name from the tool, as one short line without control characters.
+nt_st_plain() {
+    printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-60
+}
+
+# nt_st_txt VALUE: the same as HTML text (R37g).
 nt_st_txt() {
-    _stt=$(printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-60)
+    _stt=$(nt_st_plain "$1")
     nt_hd "$_stt"
 }
 
@@ -181,6 +236,9 @@ nt_st_write_ok() {
         printf 'jitter=%s\n' "$(nt_st_num "$(nt_st_jget "$1" jitter)")"
         printf 'sponsor=%s\n' "$(nt_st_txt "$(nt_st_jget "$1" server.sponsor)")"
         printf 'city=%s\n' "$(nt_st_txt "$(nt_st_jget "$1" server.name)")"
+        # the same names as plain text, for the LuCI page, which shows no HTML (R89a)
+        printf 'sponsor_t=%s\n' "$(nt_st_plain "$(nt_st_jget "$1" server.sponsor)")"
+        printf 'city_t=%s\n' "$(nt_st_plain "$(nt_st_jget "$1" server.name)")"
         printf 'dist=%s\n' "$(nt_st_num "$(nt_st_jget "$1" server.distance)")"
         printf 'mb=%s\n' "$_smb"
     } | lw_write_atomic "$NT_RUN/speedtest.result"
@@ -264,6 +322,42 @@ nt_st_fail_text() {
     esac
 }
 
+# nt_st_keep STAMP: the finished test, whole, for the LuCI page (R114b): the stamp of its start, its
+# result lines and the good test of the same day that came before it. Call it before nt_st_remember
+# replaces that one. Of either path: LuCI shows the last test of the bot too.
+nt_st_keep() {
+    {
+        printf 'at=%s\n' "$1"
+        cat "$NT_RUN/speedtest.result"
+        if nt_st_last && [ -n "$1" ] && [ "${NT_ST_AT%% *}" = "${1%% *}" ]; then
+            printf 'prev=%s|%s|%s\n' "${NT_ST_AT#* }" "$NT_ST_DL" "$NT_ST_UL"
+        fi
+    } | lw_write_atomic "$NT_RUN/speedtest.shown"
+}
+
+# nt_st_remember STAMP (R41b): the good test becomes the one /status and the next result's "Previous
+# today" know; without a synced clock it has no day and is not kept.
+nt_st_remember() {
+    [ -n "$1" ] || return 0
+    printf '%s|%s|%s|%s\n' "$1" "$(nt_st_int "$(nt_st_get dl)")" \
+        "$(nt_st_int "$(nt_st_get ul)")" "$(nt_st_int "$(nt_st_get ping)")" |
+        sed 's/||/|?|/g; s/|$/|?/' >"$NT_RUN/speedtest.last"
+}
+
+# nt_st_finish (R114b): a test of LuCI has ended. Its result, or a failure "gone" when its worker died
+# without one, is kept as the shown and the last good test, and nothing goes to the chat. Run by the
+# worker itself, and by the service's pass for a worker that is gone.
+nt_st_finish() {
+    _sst=$(head -n 1 "$NT_RUN/speedtest.start" 2>/dev/null)
+    if [ ! -f "$NT_RUN/speedtest.result" ]; then
+        printf 'status=fail\nreason=gone\n' >"$NT_RUN/speedtest.result"
+    fi
+    nt_st_keep "$_sst"
+    [ "$(nt_st_get status)" != ok ] || nt_st_remember "$_sst"
+    rm -f "$NT_RUN/speedtest.result" "$NT_RUN/speedtest.pid" "$NT_RUN/speedtest.start" \
+        "$NT_RUN/speedtest.by"
+}
+
 # nt_st_collect: the finished test (or the worker that vanished without a result) becomes a
 # message. A good result is remembered after the text is made, so "Previous" is the one before.
 nt_st_collect() {
@@ -272,13 +366,10 @@ nt_st_collect() {
     if [ ! -f "$NT_RUN/speedtest.result" ]; then
         printf 'status=fail\nreason=gone\n' >"$NT_RUN/speedtest.result"
     fi
+    nt_st_keep "$_sst"
     if [ "$(nt_st_get status)" = ok ]; then
         nt_st_ok_text "$_sst" | lw_write_atomic "$NT_RUN/speedtest.msg"
-        if [ -n "$_sst" ]; then
-            printf '%s|%s|%s|%s\n' "$_sst" "$(nt_st_int "$(nt_st_get dl)")" \
-                "$(nt_st_int "$(nt_st_get ul)")" "$(nt_st_int "$(nt_st_get ping)")" |
-                sed 's/||/|?|/g; s/|$/|?/' >"$NT_RUN/speedtest.last"
-        fi
+        nt_st_remember "$_sst"
     else
         nt_st_fail_text | lw_write_atomic "$NT_RUN/speedtest.msg"
     fi
@@ -290,6 +381,12 @@ nt_st_collect() {
 # and is dropped after NT_ST_KEEP s (a rejected one at once, R34f).
 nt_st_tick() {
     nt_st_active || return 0
+    # R114b: a test started in LuCI posts nothing; its own worker keeps the result, and only a worker
+    # that died is cleaned up here
+    if [ "$(nt_st_by)" = luci ]; then
+        nt_st_alive || nt_st_finish
+        return 0
+    fi
     if [ ! -f "$NT_RUN/speedtest.msg" ]; then
         if [ -f "$NT_RUN/speedtest.result" ] || ! nt_st_alive; then
             nt_st_collect

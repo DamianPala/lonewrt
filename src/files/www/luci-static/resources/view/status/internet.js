@@ -3,22 +3,28 @@
 'require dom';
 'require poll';
 'require lw.internet as lwi';
+'require lw.balance as lwb';
+'require lw.speedtest as lws';
 
 /* Status > Internet (SPEC R111 to R111e, R109 to R109e, R110, R110a, R89a, D391, D401). One read of
    /usr/libexec/lw-internet-action (through lw/internet.js) feeds every section. The page updates by itself
    every POLL_S seconds, has no refresh button, and offers `Try again` only after a failed read, which only
-   repeats the read (R111e). Balance and Speed test are not here: renderBalance and renderSpeedtest stand in
-   their places of R111's order and return nothing. English only (R91d). Every value from the router is shown
-   as literal text (R89a): children are arrays or textContent, never a lone string. */
+   repeats the read (R111e). Balance and Speed test are the sections of lw/balance.js and lw/speedtest.js
+   (R113 to R114b): each keeps its own node and state, which the page puts in their places of R111's order
+   and never rebuilds, and reads again with the page's own poll. English only (R91d). Every value from the
+   router is shown as literal text (R89a): children are arrays or textContent, never a lone string. */
 
 var POLL_S = 30;
 var CELLULAR = 'admin/modem/modemdata';
+var SMS = 'admin/modem/sms';
 
 var CSS = [
 	/* light values first; LuCI's dark mode ([data-darkmode="true"]) swaps them further down (R87, R109b) */
 	'.lwi .lwi-sec { margin: 0 0 18px; display: flex; flex-direction: column; gap: 10px }',
 	'.lwi .lwi-sec h3 { margin: 0 }',
 	'.lwi .lwi-hint { font-size: 12px; opacity: .85; overflow-wrap: anywhere }',
+	'.lwi .lwi-big { font-size: 18px; font-weight: 700; overflow-wrap: anywhere }',
+	'.lwi .lwi-status { overflow-wrap: anywhere }',
 	'.lwi .lwi-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }',
 	'.lwi .lwi-btns .btn { min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center }',
 	'.lwi .table { width: 100%; max-width: 760px }',
@@ -200,18 +206,21 @@ function signature(d) {
 }
 
 return view.extend({
+	/* independent reads, none of which rejects (the access ones answer false instead): a section that cannot be read says so */
 	load: function() {
-		return lwi.read();
+		return Promise.all([lwi.read(), lwb.read(), lwb.canWrite(), lws.read(), lws.canWrite()]).then(function(r) {
+			return { info: r[0], bal: r[1], balWrite: r[2], spd: r[3], spdWrite: r[4] };
+		});
 	},
 
-	/* R111: Balance stands here, after History; its slice fills it in */
-	renderBalance: function(_ctx) {
-		return null;
+	/* R111: Balance stands after History (R113 to R113d) */
+	renderBalance: function(ctx) {
+		return ctx.bal.node;
 	},
 
-	/* R111: Speed test stands here, after Balance; its slice fills it in */
-	renderSpeedtest: function(_ctx) {
-		return null;
+	/* R111: Speed test stands after Balance (R114 to R114b) */
+	renderSpeedtest: function(ctx) {
+		return ctx.spd.node;
 	},
 
 	lwPaint: function(ctx) {
@@ -237,21 +246,34 @@ return view.extend({
 			return;
 		ctx.sig = sig;
 		this.lwPaint(ctx);
+		/* "today at" and "yesterday at" of the balance follow the router's day */
+		if (ctx.bal)
+			ctx.bal.paint();
 	},
 
 	lwRefresh: function(ctx) {
 		var self = this;
-		return lwi.read().then(function(d) {
+		return Promise.all([lwi.read().then(function(d) {
 			if (document.body.contains(ctx.root))
 				self.lwApply(ctx, d, false);
-		});
+		}), ctx.bal.refresh(), ctx.spd.refresh()]);
 	},
 
 	render: function(data) {
-		var self = this, ctx = { cur: data, info: null, good: null, busy: false, seen: false, sig: null,
+		var self = this, ctx = { cur: data.info, info: null, good: null, busy: false, seen: false, sig: null,
 			hrefs: { wwan: L.url('admin/network/network') } };
 		ctx.body = E('div', { 'data-lw': 'body' });
 		ctx.root = E('div', { 'class': 'lwi', 'data-lw': 'page' }, [E('style', {}, [lwi.css + '\n' + CSS]), E('h2', {}, ['Internet']), ctx.body]);
+		var env = {
+			poll: poll,
+			alive: function() { return document.body.contains(ctx.root); },
+			nowLocal: function() { return (ctx.info && typeof ctx.info.now_local === 'string') ? ctx.info.now_local : ''; },
+			smsHref: L.url(SMS)
+		};
+		if (data.info && data.info.ok === true)
+			ctx.info = data.info;
+		ctx.bal = lwb.create(data.bal, env, data.balWrite);
+		ctx.spd = lws.create(data.spd, env, data.spdWrite);
 		/* R111e: Try again only repeats the read */
 		ctx.retry = function() {
 			if (ctx.busy)
@@ -264,7 +286,7 @@ return view.extend({
 					self.lwApply(ctx, d, true);
 			});
 		};
-		self.lwApply(ctx, data, true);
+		self.lwApply(ctx, data.info, true);
 		/* R111: read again while the page is open; a read that is out is not overtaken */
 		ctx.tick = function() {
 			if (document.body.contains(ctx.root))

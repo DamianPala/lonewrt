@@ -1,0 +1,225 @@
+#!/bin/sh
+# The program behind the Speed test section of the LuCI page Status > Internet (SPEC R114 to R114b, R41
+# to R41d, R109c to R109e, D395, D401). The page runs it with fs.exec_direct, which the ACL file
+# lw-speedtest.json allows call by call: `state` in the read group, `start` in the write group. busybox ash.
+#
+#   state   one JSON line, exit 0. `ok` is false only when jshn is missing (code state_error). Otherwise
+#             {"ok":true,"code":"state","available":bool,"reason":R,"running":bool,"by":B,"result":{...}}
+#           R is empty when a test may start, else the first case of R114a that applies, as a code:
+#           unreadable, running, edge, failure, no_signal. B is "luci", "bot" or empty (who started the test
+#           that runs). `result` is there when a test of this boot has ended, whoever started it:
+#             status ok|fail, at "YYYY-MM-DD HH:MM" of its start ("" without a synced clock), today bool,
+#             download/upload/ping/jitter/distance/used_mb whole numbers or null, server "" or "<name>",
+#             reason timeout|error|gone, net_ping "" | down | up | <ms>, prev {at "HH:MM", download, upload}
+#             (the good test of the same day before it, R114b). A worker of LuCI that died without a result
+#             shows as a failure `gone`. It only reads files and writes nothing (R109d).
+#   start   {"ok":true,"code":"started"} when a test has started, detached: it returns at once and the test
+#           runs to its end, also when the page is closed (R114b). Otherwise {"ok":false,"code":R} with the
+#           code of the case of R114a that refuses it, whatever the page showed, or state_error.
+#   run     the worker `start` runs in its own process group under the whole-test limit; not for the page,
+#           and not in the ACL file.
+#
+# The test, its state and its one result are the bot's own (usr/lib/lw/speedtest.sh, the directory
+# /tmp/lw-notify in RAM), with the bot or without it: one test at a time (R41c), one result (R114b). A
+# test of LuCI sends nothing to the chat, and /status shows it (R41b). A call the page never makes prints a
+# usage line on stderr and exits 2.
+umask 077
+# the CGI environment's PATH is short; the tests put their stand-ins in front, so only add
+PATH=${PATH:-/bin}:/usr/sbin:/usr/bin:/sbin:/bin
+
+usage() {
+    echo "usage: lw-speedtest-action state|start" >&2
+    exit 2
+}
+[ $# -eq 1 ] || usage
+case $1 in state | start | run) ;; *) usage ;; esac
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/probe.sh
+. /usr/lib/lw/probe.sh
+# shellcheck source=src/files/usr/lib/lw/notify.sh
+. /usr/lib/lw/notify.sh
+# shellcheck source=src/files/usr/lib/lw/speedtest.sh
+. /usr/lib/lw/speedtest.sh
+# shellcheck disable=SC1091  # Provided by OpenWrt's libubox.
+. /usr/share/libubox/jshn.sh 2>/dev/null || {
+    echo '{"ok":false,"code":"state_error"}'
+    exit 0
+}
+
+# unreadable: R114a case 1. The state directory or a file the answer rests on is there and cannot be
+# read. Nothing is made here: without the directory no test has run in this boot.
+unreadable() {
+    for f in "$NT_RUN" "$NT_RUN/speedtest.pid" "$NT_RUN/speedtest.shown" "$NT_RECOVER_STATE" "$NT_SIGLOG"; do
+        [ ! -e "$f" ] || { [ -r "$f" ] && { [ -f "$f" ] || [ "$f" = "$NT_RUN" ]; }; } || return 0
+    done
+    return 1
+}
+
+# in_failure: the link repair holds a failure (R21d, R114a case 4)
+in_failure() {
+    [ -f "$NT_RECOVER_STATE" ] || return 1
+    while IFS='=' read -r k v; do
+        [ "$k" = cycles ] || continue
+        case $v in '' | *[!0-9]*) return 1 ;; esac
+        [ "$v" -gt 0 ]
+        return
+    done <"$NT_RECOVER_STATE"
+    return 1
+}
+
+# has_signal: the signal log has a line of this boot (R28, R114a case 5)
+has_signal() {
+    line=$(tail -n 1 "$NT_SIGLOG" 2>/dev/null) || return 1
+    case ${line%% *} in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]:[0-9][0-9]:[0-9][0-9]) return 0 ;;
+    esac
+    return 1
+}
+
+# gate: what nt_st_launch asks under its lock after it has found no test and no EDGE: exit 4 failure, 5 no
+# signal line yet
+gate() {
+    ! in_failure || return 4
+    has_signal || return 5
+}
+
+# refusal: the first case of R114a that applies, as its code; nothing when none does
+refusal() {
+    if unreadable; then echo unreadable
+    elif nt_st_busy; then echo running
+    elif [ -e "$NT_EDGE" ]; then echo edge
+    elif in_failure; then echo failure
+    elif ! has_signal; then echo no_signal
+    fi
+}
+
+# add_int NAME VALUE: a whole number, null for none
+add_int() {
+    if [ -n "$2" ]; then json_add_int "$1" "$2"; else json_add_null "$1"; fi
+}
+
+# load_result: the shown test into R_* (the first value of each key); a worker of LuCI that died leaves its
+# pid file and no result: that is a failure `gone` of the test, not an old result
+load_result() {
+    R_STATUS='' R_AT='' R_DL='' R_UL='' R_PING='' R_JITTER='' R_SPONSOR='' R_CITY='' R_DIST='' R_MB=''
+    R_REASON='' R_NETPING='' R_PREV=''
+    if [ -f "$NT_RUN/speedtest.pid" ] && [ "$(nt_st_by)" = luci ] && ! nt_st_alive; then
+        R_STATUS=fail R_REASON=gone
+        R_AT=$(head -n 1 "$NT_RUN/speedtest.start" 2>/dev/null)
+        return 0
+    fi
+    [ -f "$NT_RUN/speedtest.shown" ] || return 0
+    while IFS='=' read -r k v; do
+        case $k in
+            status) [ -n "$R_STATUS" ] || R_STATUS=$v ;;
+            at) [ -n "$R_AT" ] || R_AT=$v ;;
+            dl) [ -n "$R_DL" ] || R_DL=$v ;;
+            ul) [ -n "$R_UL" ] || R_UL=$v ;;
+            ping) [ -n "$R_PING" ] || R_PING=$v ;;
+            jitter) [ -n "$R_JITTER" ] || R_JITTER=$v ;;
+            sponsor_t) [ -n "$R_SPONSOR" ] || R_SPONSOR=$v ;;
+            city_t) [ -n "$R_CITY" ] || R_CITY=$v ;;
+            dist) [ -n "$R_DIST" ] || R_DIST=$v ;;
+            mb) [ -n "$R_MB" ] || R_MB=$v ;;
+            reason) [ -n "$R_REASON" ] || R_REASON=$v ;;
+            net_ping) [ -n "$R_NETPING" ] || R_NETPING=$v ;;
+            prev) [ -n "$R_PREV" ] || R_PREV=$v ;;
+        esac
+    done <"$NT_RUN/speedtest.shown"
+}
+
+# server_name: the tool's sponsor and place as one name, without the company form (as the bot's line)
+server_name() {
+    sv=$(printf '%s' "$R_SPONSOR" | sed -E 's/ +(AD|DOO|D\.O\.O\.|d\.o\.o\.|LLC|Ltd|Inc|GmbH)$//')
+    if [ -n "$R_CITY" ]; then
+        if [ -n "$sv" ]; then sv="$sv, $R_CITY"; else sv=$R_CITY; fi
+    fi
+    printf '%s' "$sv"
+}
+
+add_result() {
+    load_result
+    [ -n "$R_STATUS" ] || return 0
+    json_add_object result
+    json_add_string status "$R_STATUS"
+    json_add_string at "$R_AT"
+    if [ -n "$R_AT" ] && nt_st_today "$R_AT"; then json_add_boolean today 1; else json_add_boolean today 0; fi
+    if [ "$R_STATUS" = ok ]; then
+        add_int download "$(nt_st_int "$R_DL")"
+        add_int upload "$(nt_st_int "$R_UL")"
+        add_int ping "$(nt_st_int "$R_PING")"
+        add_int jitter "$(nt_st_int "$R_JITTER")"
+        add_int distance "$(nt_st_int "$R_DIST")"
+        add_int used_mb "$(nt_st_num "$R_MB")"
+        json_add_string server "$(server_name)"
+        json_add_string reason ''
+        json_add_string net_ping ''
+        if [ -n "$R_PREV" ]; then
+            oldIFS=$IFS
+            IFS='|'
+            # shellcheck disable=SC2086  # three fields split on |
+            set -- $R_PREV
+            IFS=$oldIFS
+            json_add_object prev
+            json_add_string at "$1"
+            add_int download "$(nt_st_num "$2")"
+            add_int upload "$(nt_st_num "$3")"
+            json_close_object
+        fi
+    else
+        json_add_string reason "$R_REASON"
+        json_add_string net_ping "$R_NETPING"
+    fi
+    json_close_object
+}
+
+state() {
+    code=$(refusal)
+    json_init
+    json_add_boolean ok 1
+    json_add_string code state
+    if [ -z "$code" ]; then json_add_boolean available 1; else json_add_boolean available 0; fi
+    json_add_string reason "$code"
+    if [ "$code" = running ]; then
+        json_add_boolean running 1
+        if [ "$(nt_st_by)" = luci ]; then json_add_string by luci; else json_add_string by bot; fi
+    else
+        json_add_boolean running 0
+        json_add_string by ''
+    fi
+    [ "$code" = unreadable ] || add_result
+    json_dump
+}
+
+reply_code() {
+    json_init
+    if [ "$1" = started ]; then json_add_boolean ok 1; else json_add_boolean ok 0; fi
+    json_add_string code "$1"
+    json_dump
+}
+
+# R114b: the refusals of R114a are made again here, under the lock of the start, whatever the page showed
+start() {
+    if unreadable; then reply_code unreadable; return; fi
+    rc=0
+    nt_st_launch luci gate || rc=$?
+    case $rc in
+        0) reply_code started ;;
+        1) reply_code running ;;
+        2) reply_code edge ;;
+        4) reply_code failure ;;
+        5) reply_code no_signal ;;
+        3) reply_code unreadable ;;
+        *) reply_code state_error ;;
+    esac
+}
+
+# the worker: the tool runs under its own limit, then the result is kept for the page and for /status
+run() {
+    nt_st_run ''
+    nt_st_finish
+}
+
+"$1" 2>/dev/null
