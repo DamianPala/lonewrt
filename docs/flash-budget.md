@@ -119,7 +119,7 @@ Below that it removes things in a fixed order and measures again after each step
 | 1 | 768 KiB | 1 024 KiB | stale temp files (`*.tmp.<pid>` of writers that are gone, or older than 10 min); the oldest log pieces, one at a time; a rotated log `.old` that could not be archived; the SMS archive down to its 5 newest dumps; the oldest presence months, one at a time, never the current one |
 | 2 | 384 KiB after level 1 | 768 KiB | the active log emptied in place (no restart, no change of settings); old months of the `nlbwmon` counters; `/root/wwan-recover-snapshot.txt.old` |
 
-It never touches `/etc/config`, the SSH host keys, `/etc/tailscale`, the bot's names, seen and outage files, or the current month of the presence history and of the counters.
+It never touches `/etc/config`, the SSH host keys, `/etc/tailscale`, the bot's names, seen and outage-sent files, the link repair's outage record, or the current month of the presence history and of the counters.
 It writes one syslog line (tag `lw-space`) when it removed something, and one line per boot when the space stays low after cleaning; `/status` shows the free flash in its `Tech:` line, and a short line when less than 384 KiB are left after cleaning.
 When the space stays under 768 KiB after every step, the guard rests for 6 hours of uptime; what holds the space then is yours to remove (packages installed by hand with `apk` are the usual cause: `apk del <name>`).
 `logread -e lw-space` shows what it did since the restart.
