@@ -30,6 +30,8 @@ lw_expect_eq "$(jsonfilter -i "$MENU" -e "@[\"$NODE\"].action.type")" view "menu
 view=$(jsonfilter -i "$MENU" -e "@[\"$NODE\"].action.path")
 [ -f "$TS/www/luci-static/resources/view/$view.js" ] || lw_fail "the menu names the view $view, which is not there"
 lw_expect_eq "$(jsonfilter -i "$MENU" -e "@[\"$NODE\"].depends.acl[0]")" "$GROUP" "the menu depends on the ACL group"
+# R115: beside Status > WireGuard, whose luci-proto-wireguard entry has order 92; Presence (8) must not come between
+lw_expect_eq "$(jsonfilter -i "$MENU" -e "@[\"$NODE\"].order")" 91 "menu order: just before WireGuard"
 lw_expect_eq "$(jsonfilter -i "$MENU" -e "@[\"$NODE\"].depends.fs['/usr/sbin/lw-tailscale']")" executable \
     "the menu depends on the service's file, so an image without Tailscale shows nothing (R109)"
 lw_expect_eq "$(jsonfilter -i "$MENU" -e '@[*]' | wc -l | tr -d ' ')" 1 "one menu entry"

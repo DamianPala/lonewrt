@@ -16,7 +16,7 @@
 
 var POLL_S = 30;
 var CELLULAR = 'admin/modem/modemdata';
-var SMS = 'admin/modem/sms';
+var SMS = 'admin/modem/luci-app-sms-tool-js';
 
 var CSS = [
 	/* light values first; LuCI's dark mode ([data-darkmode="true"]) swaps them further down (R87, R109b) */
@@ -121,7 +121,7 @@ function connection(ctx) {
 		parts.push(kv(rows));
 		parts.push(E('p', { 'class': 'lwi-hint', 'data-lw': 'cellular' }, [
 			'Signal history and modem details: ',
-			E('a', { 'href': L.url(CELLULAR) }, ['Status › Cellular Network'])
+			E('a', { 'href': L.url(CELLULAR) }, ['Modem › Modemdata Status'])
 		]));
 	}
 	return section('connection', [E('h3', {}, ['Connection'])].concat(parts));

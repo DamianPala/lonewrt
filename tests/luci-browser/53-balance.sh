@@ -4,7 +4,7 @@
 # `Not checked yet`; `Not available for this operator (<MCC-MNC>)` with no button, also from a click; the click
 # with its two notes (the second only when no weekly query is scheduled) and `Waiting for your operator's SMS…`;
 # the send failure text; the polls of the wait, with `busy`, `modem_busy` and `poll_interval` meaning wait, the
-# reply that ends the wait and `No reply yet. Look in Modem › SMS.` when the window ends with nothing; a page
+# reply that ends the wait and `No reply yet. Look in Modem › SMS Messages.` when the window ends with nothing; a page
 # opened in a window that keeps waiting for the rest of it; no second click while it waits or a click is out; a
 # read-only session with the state, no button and no polls; hostile values as text. LW_LUCI_INT_DIR points at
 # another copy of the files, to see the test fail on it.
@@ -25,7 +25,7 @@ fast() { js 'window.lwiPolls.length'; }
 # the polls of the page: the page's own, and the one of the wait while there is one
 settle() { sleep 0.3; }
 
-SMS_NOTE="Sends an SMS to your mobile operator. No internet needed. If no reply comes, look in Modem › SMS."
+SMS_NOTE="Sends an SMS to your mobile operator. No internet needed. If no reply comes, look in Modem › SMS Messages."
 ONLY_OPEN="Only while this page is open: this image does not check the balance on its own."
 
 # --- the reading (R113) ------------------------------------------------------------------------------------------
@@ -34,7 +34,7 @@ expect "the section is the third, after History" "$(js '[].map.call(document.que
 expect "the reading and when" "$(q "$SEC [data-lw=reading]")" "12.38 EUR · checked today at 07:00"
 expect "the button" "$(q "$SEC [data-lw=check]")|$(btn)" "Check balance|enabled"
 expect "its classes: the one primary action of the section" "$(js "document.querySelector('$SEC [data-lw=check]').className")" "btn cbi-button cbi-button-action important"
-expect "the cost note, with the link to Modem › SMS" "$(q "$SEC [data-lw=cost]")|$(js "document.querySelector('$SEC [data-lw=cost] a').getAttribute('href')")" "$SMS_NOTE|/cgi-bin/luci/admin/modem/sms"
+expect "the cost note, with the link to Modem › SMS Messages" "$(q "$SEC [data-lw=cost]")|$(js "document.querySelector('$SEC [data-lw=cost] a').getAttribute('href')")" "$SMS_NOTE|/cgi-bin/luci/admin/modem/luci-app-sms-tool-js"
 expect "no weekly query: the second note" "$(q "$SEC [data-lw=onlyopen]")" "$ONLY_OPEN"
 expect "no waiting text, no notice" "$(q "$SEC [data-lw=waiting]")|$(has "$SEC [data-lw=failed]")|$(has "$SEC [data-lw=noreply]")" "|false|false"
 expect "nothing but a read at the start, no dialog" "$(js 'window.lwiCalls.filter(function(c) { return c.indexOf("balance") > 0; }).join()')" "/usr/libexec/lw-balance-action state json"
@@ -122,7 +122,7 @@ mount 'lwbBase()' "$QUERY = lwbBase({ code: 'ok', $WIN }); $POLL = lwbBase({ ok:
 js "document.querySelector('$SEC [data-lw=check]').click(); true" >/dev/null
 wait_for "document.querySelector('$SEC [data-lw=waiting]').textContent !== ''" || fail "no wait"
 js "$STATE = lwbBase({ channel: 'luci', active: false, answered: false }); window.lwiTick()" >/dev/null; wait_for 'window.lwiTicked === true' || fail "tick"
-expect "no reply: the sentence of the spec" "$(q "$SEC [data-lw=noreply]")" "No reply yet. Look in Modem › SMS."
+expect "no reply: the sentence of the spec" "$(q "$SEC [data-lw=noreply]")" "No reply yet. Look in Modem › SMS Messages."
 expect "the old reading stays, the button is back, the wait is over" "$(q "$SEC [data-lw=reading]")|$(btn)|$(q "$SEC [data-lw=waiting]")|$(fast)" "12.38 EUR · checked today at 07:00|enabled||1"
 # the sentence is not there for a reply that counted, nor before any query
 mount 'lwbBase({ channel: "luci", active: false, answered: true })'

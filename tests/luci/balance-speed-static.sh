@@ -116,8 +116,8 @@ grep -q "lwb.canWrite()" "$VIEW" && grep -q "lws.canWrite()" "$VIEW" || lw_fail 
 
 # the texts of R113 to R114b word for word
 for t in "Not checked yet" "Check balance" "Waiting for your operator\\'s SMS…" "The SMS could not be sent. Try again in a minute." \
-    "No reply yet. Look in Modem › SMS." \
-    "Sends an SMS to your mobile operator. No internet needed. If no reply comes, look in " 'Modem › SMS' \
+    "No reply yet. Look in Modem › SMS Messages." \
+    "Sends an SMS to your mobile operator. No internet needed. If no reply comes, look in " 'Modem › SMS Messages' \
     "Only while this page is open: this image does not check the balance on its own." \
     "Not available for this operator (" 'Balance unavailable right now.'; do
     grep -qF -- "$t" "$BAL_JS" || lw_fail "lw/balance.js lacks the text: $t"

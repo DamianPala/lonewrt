@@ -21,8 +21,8 @@ expect "the sections, in the order of R111" "$(js '[].map.call(document.querySel
 expect "the verdict of row 7" "$(q "$CONN [data-lw=verdict]")" "Internet works"
 expect "Last check, with the time of the newest log line" "$(q '[data-lw=lastcheck]')" "Last check at 07:56. The router checks every 5 minutes; this page updates by itself."
 expect "the rows of Connection" "$(section_rows connection)" "Network=4G+ · bands B3+B1|Signal=good · RSRP -95 dBm · SINR 12 dB|Ping=41 ms"
-expect "the link to the cellular page" "$(js 'var a = document.querySelector("[data-lw=cellular] a"); a.textContent + "|" + a.getAttribute("href")')" "Status › Cellular Network|/cgi-bin/luci/admin/modem/modemdata"
-expect "and the words before it" "$(q '[data-lw=cellular]')" "Signal history and modem details: Status › Cellular Network"
+expect "the link to the cellular page" "$(js 'var a = document.querySelector("[data-lw=cellular] a"); a.textContent + "|" + a.getAttribute("href")')" "Modem › Modemdata Status|/cgi-bin/luci/admin/modem/modemdata"
+expect "and the words before it" "$(q '[data-lw=cellular]')" "Signal history and modem details: Modem › Modemdata Status"
 expect "the page reads the state of its three programs and nothing else" "$(js 'window.lwiCalls.join()')" "/usr/libexec/lw-internet-action state json,/usr/libexec/lw-balance-action state json,/usr/libexec/lw-speedtest-action state json"
 expect "no refresh and no Try again in Connection" "$(js 'document.querySelectorAll(".lwi [data-lw=connection] button, .lwi input, .lwi select").length')" 0
 expect "no footer of a form" "$(js 'document.querySelectorAll(".cbi-page-actions, .cbi-button-save").length')" 0

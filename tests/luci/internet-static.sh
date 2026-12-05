@@ -89,7 +89,7 @@ for t in 'Internet status unavailable' "The router\\'s status cannot be read rig
     grep -qF -- "$t" "$LIB" || lw_fail "the shared words lack: $t"
 done
 for t in 'Connection' 'History' 'Firmware information' 'Last check at ' '. The router checks every 5 minutes; this page updates by itself.' \
-    "'Network'" "'Signal'" "'Ping'" "'Self-repair'" "'Slow-cell check'" 'Signal history and modem details: ' 'Status › Cellular Network' \
+    "'Network'" "'Signal'" "'Ping'" "'Self-repair'" "'Slow-cell check'" 'Signal history and modem details: ' 'Modem › Modemdata Status' \
     'the modem seems not to respond' 'the data package seems used up' 'cause unknown' 'stopped: waiting for the SIM' \
     ' restarts used; checks again every 5 min' ' restarts used, ' ' left out' "'Last outage'" "'Last restart'" 'None recorded' \
     'Now, since ' ' (on 2G)' 'Recovered automatically' 'Recovered after ' 'Router restarted itself to reconnect' 'Restarted from Telegram' \

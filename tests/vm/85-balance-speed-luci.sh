@@ -265,7 +265,7 @@ check "the sections stand in the order of R111" is '
   [...document.querySelectorAll("[data-lw=page] .cbi-section h3")].map((e) => e.textContent).join("|") === "Connection|History|Balance|Speed test|Firmware information"'
 check "Balance: Not checked yet, the button and its notes" is '
   (() => { const b = document.querySelector("[data-lw=balance]").innerText; return b.includes("Not checked yet") && b.includes("Check balance") &&
-    b.includes("Sends an SMS to your mobile operator. No internet needed. If no reply comes, look in Modem › SMS.") &&
+    b.includes("Sends an SMS to your mobile operator. No internet needed. If no reply comes, look in Modem › SMS Messages.") &&
     b.includes("Only while this page is open: this image does not check the balance on its own."); })()'
 check "Speed test: the cost above the button" is '
   (() => { const s = document.querySelector("[data-lw=speedtest]").innerText; return s.includes("The test uses about 330 MB of mobile data and takes about 1 minute.") && s.includes("Run speed test"); })()'

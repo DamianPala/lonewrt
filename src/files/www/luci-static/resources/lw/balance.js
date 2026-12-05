@@ -27,9 +27,9 @@ var TXT = {
 	check: 'Check balance',
 	waiting: 'Waiting for your operator\'s SMS…',
 	sendFailed: 'The SMS could not be sent. Try again in a minute.',
-	noReply: 'No reply yet. Look in Modem › SMS.',
+	noReply: 'No reply yet. Look in Modem › SMS Messages.',
 	cost: 'Sends an SMS to your mobile operator. No internet needed. If no reply comes, look in ',
-	smsLink: 'Modem › SMS',
+	smsLink: 'Modem › SMS Messages',
 	onlyOpen: 'Only while this page is open: this image does not check the balance on its own.',
 	readOnly: 'This account can only look at this page. Checking the balance needs write access.'
 };
@@ -90,7 +90,7 @@ return baseclass.extend({
 	canWrite: canWrite,
 
 	/* create(first, env): the section for the first read. env: poll (LuCI's), alive() while the page is there,
-	   nowLocal() the router's "YYYY-MM-DD HH:MM" of now or '', smsHref the link of Modem › SMS */
+	   nowLocal() the router's "YYYY-MM-DD HH:MM" of now or '', smsHref the link of Modem › SMS Messages */
 	create: function(first, env, write) {
 		var c = { st: first, write: write === true, busy: false, notice: '', skip: 0, fast: null };
 		var node = E('div', { 'class': 'cbi-section lwi-sec', 'data-lw': 'balance' });
