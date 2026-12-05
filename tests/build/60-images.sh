@@ -133,6 +133,14 @@ check_luci() {
         ! grep -qE '@[A-Z][A-Z0-9_]*@' "$r/$f" || fail "R109: a placeholder is left in /$f"
     done
     [ -x "$r/usr/libexec/lw-internet-action" ] || fail "R109d: /usr/libexec/lw-internet-action is not executable"
+    # R113 to R114b, D401: Balance and Speed test of the page, with their programs and ACL files, in every image
+    for f in www/luci-static/resources/lw/balance.js www/luci-static/resources/lw/speedtest.js \
+        usr/share/rpcd/acl.d/lw-balance.json usr/share/rpcd/acl.d/lw-speedtest.json \
+        usr/libexec/lw-balance-action usr/libexec/lw-speedtest-action; do
+        cmp -s "$r/$f" "$FW/src/files/$f" || fail "R113: the image's /$f is not the repository's"
+        ! grep -qE '@[A-Z][A-Z0-9_]*@' "$r/$f" || fail "R113: a placeholder is left in /$f"
+    done
+    [ -x "$r/usr/libexec/lw-speedtest-action" ] || fail "R114: /usr/libexec/lw-speedtest-action is not executable"
 }
 
 # check_wifi ROOTFS: R99, R101, D360, D361. Every image holds the mesh-capable wpad (the string is

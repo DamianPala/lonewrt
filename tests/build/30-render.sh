@@ -80,6 +80,16 @@ for o in "$D" "$RENDER/ts-plain"; do
     done
     [ "$(stat -c %a "$o/usr/libexec/lw-internet-action")" = 755 ] || fail "lw-internet-action is not 0755 in ${o##*/}"
 done
+# R113 to R114b, D401: Balance and Speed test of that page, their two programs and ACL files, in every overlay
+for o in "$D" "$RENDER/ts-plain"; do
+    for f in www/luci-static/resources/lw/balance.js www/luci-static/resources/lw/speedtest.js \
+        usr/share/rpcd/acl.d/lw-balance.json usr/share/rpcd/acl.d/lw-speedtest.json; do
+        [ "$(stat -c %a "$o/$f")" = 644 ] || fail "$f is not 0644 in ${o##*/}"
+    done
+    for f in usr/libexec/lw-balance-action usr/libexec/lw-speedtest-action; do
+        [ "$(stat -c %a "$o/$f")" = 755 ] || fail "$f is not 0755 in ${o##*/}"
+    done
+done
 # Directory modes become those of /, /etc, /usr/sbin ... in the image (cp -p in ImageBuilder)
 bad=$(find "$D" "$F" -type d ! -perm 755 ! -path "$F/etc/dropbear" ! -path "$F/etc/tailscale")
 [ -z "$bad" ] || fail "overlay dirs not 0755: $bad"

@@ -63,6 +63,10 @@ body { background: var(--background-color-medium); color: var(--text-color-highe
 <script type="text/plain" id="lib-src">
 EOF
     cat "$RES/lw/internet.js"
+    echo '</script><script type="text/plain" id="bal-src">'
+    cat "$RES/lw/balance.js"
+    echo '</script><script type="text/plain" id="spd-src">'
+    cat "$RES/lw/speedtest.js"
     echo '</script><script type="text/plain" id="view-src">'
     cat "$RES/view/status/internet.js"
     echo '</script><script type="text/plain" id="widget-src">'
@@ -75,15 +79,34 @@ var dom = L.dom;
    lwiReply: an object (the answer of `state`), a function (returns a promise) or 'reject';
    lwiHold: true makes the next answer wait for lwiRelease() */
 window.lwiReply = null; window.lwiCalls = []; window.lwiPolls = []; window.lwiRemoved = 0; window.lwiHold = false;
+/* the other two programs, by "<program> <call>": lwiRep['lw-balance-action state'] and so on, each an object, a
+   function (returns a promise) or 'reject'; a call nobody set up is refused. lwiRepHold: the key of a call
+   whose answer waits for lwiRepRelease() */
+window.lwiRep = {}; window.lwiRepHold = null; window.lwiReadOnly = false;
+/* `session access` of the two sections: lwiAccess['<group>'] is true, false or 'reject' (the call fails); a group
+   nobody set is allowed, and lwiReadOnly says no to every group. Every call is in lwiAccessCalls */
+window.lwiAccess = {}; window.lwiAccessCalls = [];
+var rpc = { declare: function(spec) { return function(scope, object, fn) {
+  window.lwiAccessCalls.push([spec.object, spec.method, scope, object, fn].join(' '));
+  var v = window.lwiReadOnly ? false : window.lwiAccess[object];
+  if (v === 'reject') return Promise.reject(new Error('refused'));
+  return Promise.resolve(v === undefined ? true : v);
+}; } };
 var fs = { exec_direct: function(prog, args, type) {
   window.lwiCalls.push(prog + ' ' + args.join(' ') + ' ' + type);
-  var r = window.lwiReply;
+  var key = prog.split('/').pop() + ' ' + args[0], other = (prog.indexOf('lw-internet-action') < 0);
+  var r = other ? window.lwiRep[key] : window.lwiReply;
+  if (other && r === undefined) r = 'reject';
   function answer() {
     if (r === 'reject') return Promise.reject(new Error('refused'));
     if (typeof r === 'function') return r();
     return Promise.resolve(JSON.parse(JSON.stringify(r === undefined ? null : r)));
   }
-  if (window.lwiHold) {
+  if (other && window.lwiRepHold === key) {
+    window.lwiRepHold = null;
+    return new Promise(function(res, rej) { window.lwiRepRelease = function() { answer().then(res, rej); }; });
+  }
+  if (!other && window.lwiHold) {
     window.lwiHold = false;
     return new Promise(function(res, rej) { window.lwiRelease = function() { answer().then(res, rej); }; });
   }
@@ -101,14 +124,16 @@ window.addEventListener('unhandledrejection', function(e) {
 var baseclass = { extend: function(o) { return o; } };
 var view = baseclass;
 var lwi = new Function('baseclass', 'fs', 'E', document.getElementById('lib-src').textContent)(baseclass, fs, E);
-var viewMake = new Function('view', 'dom', 'poll', 'lwi', 'E', document.getElementById('view-src').textContent);
+var lwb = new Function('baseclass', 'fs', 'rpc', 'lwi', 'E', document.getElementById('bal-src').textContent)(baseclass, fs, rpc, lwi, E);
+var lws = new Function('baseclass', 'fs', 'rpc', 'E', document.getElementById('spd-src').textContent)(baseclass, fs, rpc, E);
+var viewMake = new Function('view', 'dom', 'poll', 'lwi', 'lwb', 'lws', 'E', document.getElementById('view-src').textContent);
 var widgetMake = new Function('baseclass', 'lwi', 'E', document.getElementById('widget-src').textContent);
 
 /* the page: a new view with the reply as it is now */
 window.lwiMountPage = function() {
   document.getElementById('mount').textContent = '';
-  window.lwiPolls = []; window.lwiCalls = []; window.lwiDone = false;
-  var page = viewMake(view, dom, poll, lwi, E);
+  window.lwiPolls = []; window.lwiCalls = []; window.lwiAccessCalls = []; window.lwiDone = false;
+  var page = viewMake(view, dom, poll, lwi, lwb, lws, E);
   page.load().then(function(d) { window.lwiPage = page; document.getElementById('mount').appendChild(page.render(d)); window.lwiDone = true; });
   return true;
 };
@@ -145,6 +170,21 @@ window.lwiBase = function(row, o) {
     firmware: { version: '0.10.0', profile: 'mine', built: '2026-12-04', openwrt: '25.12.6', tailscale_image: false, tailscale: '' }
   }, o || {});
 };
+/* the state of lw-balance-action (L2): `o` overrides keys */
+window.lwbBase = function(o) {
+  return Object.assign({ ok: true, code: 'ok', retry_after: 0, preset: 'available', mccmnc: '29702', amount: '12.38', currency: 'EUR',
+    checked_at: '2027-01-15 07:00', channel: '', active: false, answered: false, chat_requested: false, remaining: 0, weekly: false }, o || {});
+};
+/* the state of lw-speedtest-action: `o` overrides keys; lwsOk is a good result of today */
+window.lwsBase = function(o) {
+  return Object.assign({ ok: true, code: 'state', available: true, reason: '', running: false, by: '' }, o || {});
+};
+window.lwsOk = function(o) {
+  return Object.assign({ status: 'ok', at: '2027-01-15 07:30', today: true, download: 62, upload: 18, ping: 38, jitter: 4, distance: 12,
+    used_mb: 320, server: 'Example ISP, Exampletown', reason: '', net_ping: '' }, o || {});
+};
+/* how many calls (of the log) name this text */
+window.lwiCount = function(sub) { return window.lwiCalls.filter(function(c) { return c.indexOf(sub) >= 0; }).length; };
 window.lwiSince = function(local, approx) { return { at: 1799999000, local: local, approx: !!approx }; };
 </script>
 EOF

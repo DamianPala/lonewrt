@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The page Status > Internet (SPEC R111 to R111e, R110, R89a, R109d) in a headless browser, with the real luci.js
-# and cbi.js and a stand-in for the answers of its program: the sections in the order of R111 with Balance and
-# Speed test absent, the rows of Connection, History and Firmware information with their words, every missing
+# and cbi.js and a stand-in for the answers of its program: the sections in the order of R111 (Balance and Speed
+# test, whose helpers answer nothing here, show their unavailable lines; their own states are in 53), the rows of Connection, History and Firmware information with their words, every missing
 # value as `unknown`, self-repair and the slow-cell check only when they apply, a hostile value stays text, the
 # page reads again by itself and repaints only when something changed, and after a failed read it shows row 1
 # with a `Try again` that only repeats the read while the rows keep their last good values.
@@ -17,14 +17,14 @@ CONN='[data-lw=connection]'
 # --- the page, row 7: sections, order, words (R111, R111a) -----------------------------------------------------------
 mount_page 'lwiBase(7)'
 expect "the title" "$(q '.lwi h2')" Internet
-expect "the sections, in the order of R111, Balance and Speed test left out" "$(js '[].map.call(document.querySelectorAll(".lwi .cbi-section"), function(s) { return s.firstElementChild.textContent; }).join("|")')" "Connection|History|Firmware information"
+expect "the sections, in the order of R111" "$(js '[].map.call(document.querySelectorAll(".lwi .cbi-section"), function(s) { return s.firstElementChild.textContent; }).join("|")')" "Connection|History|Balance|Speed test|Firmware information"
 expect "the verdict of row 7" "$(q "$CONN [data-lw=verdict]")" "Internet works"
 expect "Last check, with the time of the newest log line" "$(q '[data-lw=lastcheck]')" "Last check at 07:56. The router checks every 5 minutes; this page updates by itself."
 expect "the rows of Connection" "$(section_rows connection)" "Network=4G+ · bands B3+B1|Signal=good · RSRP -95 dBm · SINR 12 dB|Ping=41 ms"
 expect "the link to the cellular page" "$(js 'var a = document.querySelector("[data-lw=cellular] a"); a.textContent + "|" + a.getAttribute("href")')" "Status › Cellular Network|/cgi-bin/luci/admin/modem/modemdata"
 expect "and the words before it" "$(q '[data-lw=cellular]')" "Signal history and modem details: Status › Cellular Network"
-expect "the page reads only the state" "$(js 'window.lwiCalls.join()')" "/usr/libexec/lw-internet-action state json"
-expect "no buttons at all: no refresh, no Try again" "$(js 'document.querySelectorAll(".lwi button, .lwi input, .lwi select").length')" 0
+expect "the page reads the state of its three programs and nothing else" "$(js 'window.lwiCalls.join()')" "/usr/libexec/lw-internet-action state json,/usr/libexec/lw-balance-action state json,/usr/libexec/lw-speedtest-action state json"
+expect "no refresh and no Try again in Connection" "$(js 'document.querySelectorAll(".lwi [data-lw=connection] button, .lwi input, .lwi select").length')" 0
 expect "no footer of a form" "$(js 'document.querySelectorAll(".cbi-page-actions, .cbi-button-save").length')" 0
 expect "no inline style" "$(js 'document.querySelectorAll(".lwi [style]").length')" 0
 expect "it polls, at least once a minute" "$(js 'window.lwiPolls.length + "|" + (window.lwiPolls[0].s <= 60)')" "1|true"
@@ -134,7 +134,7 @@ expect "a time that is no time is unknown" "$(section_rows history | tr '|' '\n'
 mount_page 'lwiBase(7)'
 js 'document.querySelector("[data-lw=copy]").setAttribute("data-mark", "kept"); document.querySelector("[data-lw=lastcheck]").setAttribute("data-mark", "kept"); true' >/dev/null
 tick_page
-expect "a poll reads again" "$(js 'window.lwiCalls.length')" 2
+expect "a poll reads again, all three" "$(js 'window.lwiCalls.length')" 6
 expect "the same state: nothing repainted, a selection in the block would stay" "$(js 'document.querySelector("[data-lw=copy]").getAttribute("data-mark")')" kept
 js 'window.lwiReply = lwiBase(7, { now: 1800000300, now_local: "2027-01-15 08:05", check: { at: 1800000100, local: "2027-01-15 08:01", approx: false }, restart: { start: { at: 1799990000, local: "2027-01-15 05:13", approx: false }, uptime: 10300, cause: "power", who: "" } })' >/dev/null
 tick_page
@@ -158,7 +158,7 @@ expect "and its sentence" "$(q '[data-lw=descr]')" "The router's status cannot b
 expect "Try again is there, once, the one primary button" "$(js 'var b = document.querySelectorAll(".lwi button"); b.length + "|" + b[0].textContent + "|" + b[0].className + "|" + b[0].disabled')" "1|Try again|btn cbi-button cbi-button-action important|false"
 expect "the rows keep their last good values under Last check at" "$(q '[data-lw=lastcheck]')" "Last check at 07:56. The router checks every 5 minutes; this page updates by itself."
 expect "the rows" "$(section_rows connection)" "Network=4G+ · bands B3+B1|Signal=good · RSRP -95 dBm · SINR 12 dB|Ping=55 ms"
-expect "the other sections stay" "$(js '[].map.call(document.querySelectorAll(".lwi .cbi-section"), function(s) { return s.firstElementChild.textContent; }).join("|")')" "Connection|History|Firmware information"
+expect "the other sections stay" "$(js '[].map.call(document.querySelectorAll(".lwi .cbi-section"), function(s) { return s.firstElementChild.textContent; }).join("|")')" "Connection|History|Balance|Speed test|Firmware information"
 expect "History stays" "$(section_rows history | tr '|' '\n' | tail -n 1)" "Last restart=today at 05:13 · Router restarted itself to reconnect"
 expect "Firmware stays" "$(js 'document.querySelector("[data-lw=copy]").textContent.split("\n")[0]')" "lonewrt 0.10.0 (profile mine, built 2026-12-04)"
 # Try again repeats the read and nothing else; while it is out the button is disabled

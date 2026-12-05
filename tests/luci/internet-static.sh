@@ -2,7 +2,7 @@
 # as text: the JSON files parse, the menu points at the view behind the ACL group, every exec line of the ACL is a
 # call that the shared reader makes and the program accepts, the group has a read part and nothing else, the
 # widget stands above System, the page has the sections of R111 in order with the two places of Balance and Speed
-# test empty, and the three files are English, run only their program, keep nothing in the browser, build no
+# test filled by lw/balance.js and lw/speedtest.js (their files are read by balance-speed-static.sh), and the three files are English, run only their program, keep nothing in the browser, build no
 # markup from a string and carry no inline style.
 # shellcheck source=tests/lib.sh
 . /fw/tests/lib.sh
@@ -97,12 +97,12 @@ for t in 'Connection' 'History' 'Firmware information' 'Last check at ' '. The r
     "' (profile '" "', built '" "'OpenWrt '" "'Tailscale '" "'Try again'"; do
     grep -qF -- "$t" "$VIEW" || lw_fail "the page lacks the text: $t"
 done
-# R111: the sections in order, Balance and Speed test as the two empty places between History and Firmware, no
+# R111: the sections in order, Balance and Speed test as the two places between History and Firmware, no
 # footer, no refresh button, Try again once, the poll goes with the view
 order=$(grep -nE "connection\(ctx\),|history\(ctx\),|this\.renderBalance\(ctx\),|this\.renderSpeedtest\(ctx\),|firmware\(ctx\)$" "$VIEW" | sed 's/^[0-9]*:[[:space:]]*//; s/(ctx).*//; s/this\.//' | tr '\n' ' ')
 lw_expect_eq "$order" "connection history renderBalance renderSpeedtest firmware " "the sections in the order of R111"
-lw_expect_eq "$(sed -n '/renderBalance: function/,/^\t},/p' "$VIEW" | grep -c 'return null')" 1 "renderBalance returns nothing"
-lw_expect_eq "$(sed -n '/renderSpeedtest: function/,/^\t},/p' "$VIEW" | grep -c 'return null')" 1 "renderSpeedtest returns nothing"
+lw_expect_eq "$(sed -n '/renderBalance: function/,/^\t},/p' "$VIEW" | grep -c 'return ctx.bal.node')" 1 "renderBalance gives the section of lw/balance.js"
+lw_expect_eq "$(sed -n '/renderSpeedtest: function/,/^\t},/p' "$VIEW" | grep -c 'return ctx.spd.node')" 1 "renderSpeedtest gives the section of lw/speedtest.js"
 lw_expect_eq "$(grep -c -E 'handle(Save|SaveApply|Reset): null' "$VIEW")" 3 "no footer"
 ! grep -qiE "refresh'|'check again|'reload" "$VIEW" || lw_fail "a refresh button (R111)"
 lw_expect_eq "$(grep -c "data-lw': 'retry'" "$VIEW")" 1 "one Try again"

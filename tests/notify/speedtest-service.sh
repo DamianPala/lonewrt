@@ -220,4 +220,39 @@ kill "$svc"
 gone "$svc" 6
 sleep 1
 st_orphans "end"
+
+# ---- R114b: a test started in LuCI belongs to no service. Stopping the service (TERM) and starting it
+# again does not end it; it runs to its end, its result is kept for the page and /status, nothing goes
+# to the chat, and no process is left after it
+st_mode ok 12
+export LW_NOTIFY_ST_LIMIT=40 LW_NOTIFY_ST_TOTAL=50
+rm -f "$T/speedtest/calls" /tmp/lw-notify/speedtest.*
+echo '2026-11-07_11:20:00 zsnt=6 net=LTE loss=0%' >/tmp/lw-signal.log
+ntp_on
+wall_set '2026-11-07 11:40'
+start_service
+n=$(sent)
+out=$(/usr/libexec/lw-speedtest-action start)
+case $out in *'"code": "started"'*) ;; *) lw_fail "the start from LuCI was refused: $out" ;; esac
+worker=$(cat /tmp/lw-notify/speedtest.pid)
+kill -0 "$worker" 2>/dev/null || lw_fail "no worker after the start"
+kill "$svc"
+gone "$svc" 6
+kill -0 "$worker" 2>/dev/null || lw_fail "stopping the service ended the test of LuCI"
+start_service
+kill -0 "$worker" 2>/dev/null || lw_fail "starting the service ended the test of LuCI"
+[ "$(cat /tmp/lw-notify/speedtest.by)" = luci ] || lw_fail "the test lost its mark"
+i=0
+while [ ! -f /tmp/lw-notify/speedtest.shown ] && [ "$i" -lt 30 ]; do
+    sleep 1
+    i=$((i + 1))
+done
+grep -q '^status=ok$' /tmp/lw-notify/speedtest.shown || lw_fail "no result kept for the page: $(cat /tmp/lw-notify/speedtest.shown 2>/dev/null)"
+lw_expect_eq "$(st_calls)" 1 "one client for the test of LuCI across the restart"
+lw_expect_eq "$(sent)" "$n" "nothing went to the chat"
+kill "$svc"
+gone "$svc" 6
+sleep 4
+st_orphans "a test of LuCI across a service restart"
+[ ! -e /tmp/lw-notify/speedtest.pid ] || lw_fail "pid file kept after the test of LuCI"
 echo ok

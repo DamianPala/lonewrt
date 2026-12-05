@@ -1,0 +1,17 @@
+{
+    "lw-speedtest": {
+        "description": "Read the speed test state and start a speed test",
+        "read": {
+            "cgi-io": ["exec"],
+            "file": {
+                "/usr/libexec/lw-speedtest-action state": ["exec"]
+            }
+        },
+        "write": {
+            "cgi-io": ["exec"],
+            "file": {
+                "/usr/libexec/lw-speedtest-action start": ["exec"]
+            }
+        }
+    }
+}
