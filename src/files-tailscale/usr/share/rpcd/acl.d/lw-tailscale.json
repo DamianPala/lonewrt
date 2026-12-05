@@ -1,0 +1,18 @@
+{
+	"lw-tailscale": {
+		"description": "Grant access to the Tailscale page (Status > Tailscale)",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/lw-tailscale-action state": [ "exec" ]
+			}
+		},
+		"write": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/lw-tailscale-action link": [ "exec" ],
+				"/usr/libexec/lw-tailscale-action signout": [ "exec" ]
+			}
+		}
+	}
+}
