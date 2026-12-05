@@ -1,0 +1,466 @@
+#!/bin/sh
+# The program behind the LuCI tab Status > System Log > Log History (SPEC R116 to R116c, D396, D401, D403).
+# The tab runs it with fs.exec_direct, which the ACL file lw-loghistory.json allows call by call: `info` in
+# the read group, the three downloads in the write group, so the router itself refuses a session that
+# has no write access (D401). It talks to files only, nothing on the network and no modem. busybox ash.
+#
+#   info    one JSON object on stdout (file metadata only, the one gzip it decodes is the first line of the
+#           oldest piece): {"ok":true,"host":"<sanitised HOSTNAME>","date":"YYYYMMDD",
+#           "logs":{"pieces":N,"bytes":N,"damaged":N,"oldest":"YYYY-MM-DD HH:MM"|""},
+#           "sms":{"files":N,"last":"YYYY-MM-DD HH:MM"|""},
+#           "last":{"kind":"logs"|"bundle"|"sms"|"","bytes":N,"damaged":N,"error":"<code>"|""}}
+#           `last` is what the newest download announced before it sent its bytes (R116: the page
+#           compares its size with what it received); `damaged` there counts the pieces left out.
+#   logs    <HOSTNAME>-logs-<YYYYMMDD>.log.gz: the pieces (R104o) in order, `<log_file>.old.arch`,
+#           `<log_file>.old`, the live log (R116a), one gzip stream; a piece that cannot be read is left out
+#   bundle  <HOSTNAME>-support-<YYYYMMDD>.tar.gz: only the listed parts (R116b, D403)
+#   sms     <HOSTNAME>-sms-<YYYYMMDD>.tar.gz: every file of /root/sms-archive/ (R116c)
+# A download reads its sources once, at the start, into a work directory in RAM (a copy: the guard's
+# rotation and archiving, which move the files, change nothing after it: the copy holds the guard's lock, and a
+# change while it copies makes it copy again), builds the whole file there, announces its size (`last`), opens the file, deletes
+# the work directory and only then sends the bytes, so no copy outlives the request, not even a killed
+# one. A refusal sends nothing, exits 1 and names its code in `last.error` and in syslog: running (another
+# download holds the lock), busy (the space guard holds its lock for more than a few seconds, or the log files moved on each of the copies), ram (not enough free memory
+# for the file), space (the RAM disk is full), read (a source cannot be read), empty (nothing to send). A call the page never makes prints a usage line on stderr and
+# exits 2.
+umask 077
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# the guard's own paths: the pieces, the SMS archive, the root of the snapshots, the log_file reader
+# shellcheck source=src/files/usr/lib/lw/space.sh
+. /usr/lib/lw/space.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
+
+LH_TAG=lw-loghistory
+LH_BUILD=${LW_LOGHISTORY_BUILD:-/etc/lw-build}
+LH_STATE=${LW_LOGHISTORY_STATE:-/etc/wwan-recover.state}
+LH_SNAP=$SP_ROOT/wwan-recover-snapshot.txt
+LH_SIGLOG=${LW_LOGHISTORY_SIGLOG:-/tmp/lw-signal.log}
+LH_RUN=${LW_LOGHISTORY_RUN:-/tmp}
+LH_MEMINFO=${LW_LOGHISTORY_MEMINFO:-/proc/meminfo}
+LH_LOCK=$LH_RUN/lw-loghistory.lock
+LH_LAST=$LH_RUN/lw-loghistory.last
+LH_WAIT=${LW_LOGHISTORY_WAIT:-5}
+LH_SPACE_LOCK=${LW_SPACE_LOCK:-/tmp/lw-space.lock}   # the space guard's lock (lw-space)
+LH_SPACE_WAIT=${LW_LOGHISTORY_SPACE_WAIT:-5}         # seconds the copy of the logs waits for the guard
+LH_RESERVE=8388608   # bytes of memory a download leaves to the rest of the router
+LH_TRIES=3           # copies of the log files before a moving rotation makes the request give up
+LH_PIECES="$SP_LOGDIR/log-[0-9][0-9][0-9][0-9][0-9][0-9].gz"
+
+usage() {
+    echo "usage: lw-loghistory-action info | logs | bundle | sms" >&2
+    exit 2
+}
+
+# host_name: the router's HOSTNAME as a file name part: letters, digits, dot, underscore and hyphen
+host_name() {
+    _lh_h=$(uci -q get 'system.@system[0].hostname')
+    [ -n "$_lh_h" ] || _lh_h=$(cat /proc/sys/kernel/hostname 2>/dev/null)
+    _lh_h=$(printf '%s' "$_lh_h" | tr -c 'A-Za-z0-9._-' '-' | sed 's/^[-.]*//' | cut -c1-63)
+    printf '%s\n' "${_lh_h:-router}"
+}
+
+# first_time: reads a syslog line on stdin, prints its time as YYYY-MM-DD HH:MM, or nothing when the line has
+# not the 24-character form of the log (`Sat Dec  5 10:11:12 2026 daemon.info tag: text`)
+first_time() {
+    awk 'BEGIN { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", m, " "); for (i = 1; i <= 12; i++) mon[m[i]] = i }
+    NR == 1 && match($0, /^[A-Z][a-z][a-z] [A-Z][a-z][a-z] [ 0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9] /) {
+        mo = mon[substr($0, 5, 3)]
+        if (mo > 0) printf "%s-%02d-%02d %s\n", substr($0, 21, 4), mo, substr($0, 9, 2) + 0, substr($0, 12, 5)
+    }'
+}
+
+# pieces: the piece files that exist, in the order of their numbers, one per line
+pieces() {
+    for _lh_f in $LH_PIECES; do
+        [ -f "$_lh_f" ] && printf '%s\n' "$_lh_f"
+    done
+}
+
+# sizes FILE...: "count bytes zero-size" of the files that exist, from the directory entries (no read)
+sizes() {
+    [ $# -gt 0 ] || { echo "0 0 0"; return; }
+    # shellcheck disable=SC2012  # sizes only, from the directory entries; the names are the guard's own
+    ls -ln -- "$@" 2>/dev/null | awk '$1 ~ /^-/ { n++; s += $5; if ($5 == 0) z++ } END { print n + 0, s + 0, z + 0 }'
+}
+
+# sweep: the work directories of requests that are gone (a kill -9 leaves one; a normal end, a term and
+# a closed pipe do not, and the file itself is deleted before it is sent, so this is for the build phase)
+sweep() {
+    for _lh_d in "$LH_RUN"/lw-lhwork.*; do
+        [ -d "$_lh_d" ] || continue
+        _lh_p=$(cat "$_lh_d/pid" 2>/dev/null)
+        case $_lh_p in
+            '' | *[!0-9]*) [ -n "$(find "$_lh_d" -maxdepth 0 -mmin +1 2>/dev/null)" ] || continue ;;
+            *) ! kill -0 "$_lh_p" 2>/dev/null || continue ;;
+        esac
+        rm -rf "$_lh_d"
+    done
+}
+
+# newest_sms: the time of the newest file of the SMS archive, YYYY-MM-DD HH:MM. The dumps are named by the time they were
+# made (R26), so the highest such name is the newest; with none, the newest file by its modification time
+newest_sms() {
+    _lh_n=
+    for _lh_f in "$SP_ARCH"/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]*; do
+        [ -f "$_lh_f" ] && _lh_n=${_lh_f##*/}
+    done
+    if [ -n "$_lh_n" ]; then
+        _lh_t=${_lh_n%%.*}
+    else
+        # shellcheck disable=SC2012  # only the newest by time is wanted
+        _lh_n=$(ls -1t "$SP_ARCH" 2>/dev/null | head -n 1)
+        [ -f "$SP_ARCH/$_lh_n" ] || return 0
+        _lh_t=$(date -r "$SP_ARCH/$_lh_n" +%Y%m%d-%H%M%S 2>/dev/null)
+    fi
+    case $_lh_t in
+        [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9])
+            printf '%s-%s-%s %s:%s\n' "$(echo "$_lh_t" | cut -c1-4)" "$(echo "$_lh_t" | cut -c5-6)" \
+                "$(echo "$_lh_t" | cut -c7-8)" "$(echo "$_lh_t" | cut -c10-11)" "$(echo "$_lh_t" | cut -c12-13)"
+            ;;
+    esac
+}
+
+# oldest_entry: the time of the first line of the oldest history that can be read: the first piece that
+# decodes, else the rotated and the live log. Decodes one line of one piece, never every piece.
+oldest_entry() {
+    _lh_o=
+    for _lh_f in $(pieces); do
+        [ -s "$_lh_f" ] || continue
+        _lh_o=$(gzip -dc <"$_lh_f" 2>/dev/null | head -n 1 | first_time)
+        [ -z "$_lh_o" ] || break
+    done
+    if [ -z "$_lh_o" ] && [ -n "$LH_LOG" ]; then
+        for _lh_f in "$LH_LOG.old.arch" "$LH_LOG.old" "$LH_LOG"; do
+            [ -s "$_lh_f" ] || continue
+            _lh_o=$(head -n 1 "$_lh_f" | first_time)
+            [ -z "$_lh_o" ] || break
+        done
+    fi
+    printf '%s' "$_lh_o"
+}
+
+do_info() {
+    sweep
+    LH_LOG=$(sp_log_file)
+    _lh_np=0 _lh_bp=0 _lh_dm=0
+    for _lh_f in $(pieces); do
+        _lh_np=$((_lh_np + 1))
+        _lh_z=$(sizes "$_lh_f")
+        _lh_bp=$((_lh_bp + $(echo "$_lh_z" | cut -d' ' -f2)))
+        # R116a: a piece with no bytes or that this program cannot open will be left out
+        if [ ! -r "$_lh_f" ] || [ "$(echo "$_lh_z" | cut -d' ' -f3)" != 0 ]; then _lh_dm=$((_lh_dm + 1)); fi
+    done
+    _lh_br=0
+    if [ -n "$LH_LOG" ]; then
+        _lh_br=$(sizes "$LH_LOG.old.arch" "$LH_LOG.old" "$LH_LOG" | cut -d' ' -f2)
+    fi
+    _lh_ns=0
+    for _lh_f in "$SP_ARCH"/*; do
+        [ -f "$_lh_f" ] && _lh_ns=$((_lh_ns + 1))
+    done
+    _lh_k='' _lh_b=0 _lh_d=0 _lh_e=''
+    # shellcheck disable=SC2034  # the fields of the file
+    [ ! -f "$LH_LAST" ] || read -r _lh_k _lh_b _lh_d _lh_e <"$LH_LAST" || :
+    case $_lh_k in logs | bundle | sms) ;; *) _lh_k= ;; esac
+    case $_lh_b$_lh_d in '' | *[!0-9]*) _lh_k= ;; esac
+    [ -n "$_lh_k" ] || { _lh_b=0 _lh_d=0 _lh_e=''; }
+    [ "$_lh_e" != - ] || _lh_e=
+    case $_lh_e in *[!a-z]*) _lh_e= ;; esac
+    printf '{"ok":true,"host":"%s","date":"%s","logs":{"pieces":%s,"bytes":%s,"damaged":%s,"oldest":"%s"},' \
+        "$(host_name)" "$(date +%Y%m%d)" "$_lh_np" "$((_lh_bp + _lh_br))" "$_lh_dm" "$(oldest_entry)"
+    printf '"sms":{"files":%s,"last":"%s"},"last":{"kind":"%s","bytes":%s,"damaged":%s,"error":"%s"}}\n' \
+        "$_lh_ns" "$(newest_sms)" "$_lh_k" "$_lh_b" "$_lh_d" "$_lh_e"
+}
+
+# ---- downloads --------------------------------------------------------------------------------------
+
+LH_KIND=
+LH_W=
+LH_DAMAGED=0
+
+# announce BYTES DAMAGED CODE: what the page reads with `info` after the download (R116)
+announce() {
+    if printf '%s %s %s %s\n' "$LH_KIND" "$1" "$2" "${3:--}" >"$LH_LAST.new.$$" 2>/dev/null; then
+        mv -f "$LH_LAST.new.$$" "$LH_LAST" 2>/dev/null || rm -f "$LH_LAST.new.$$"
+    else
+        rm -f "$LH_LAST.new.$$" 2>/dev/null
+    fi
+    return 0
+}
+
+cleanup() {
+    [ -z "$LH_W" ] || rm -rf "$LH_W"
+}
+
+# refuse CODE: nothing goes to stdout, the code goes to syslog and `last`, exit 1. `running` (another download
+# holds the lock) leaves `last` alone: it belongs to the download that runs.
+refuse() {
+    [ "$1" = running ] || announce 0 0 "$1"
+    lw_log "$LH_TAG" "$LH_KIND download refused: $1"
+    exit 1
+}
+
+# mem_avail: free memory in bytes, MemAvailable or else MemFree plus the page cache
+mem_avail() {
+    awk '/^MemAvailable:/ { a = $2; f = 1 } /^MemFree:/ { m = $2 } /^Cached:/ { c = $2 }
+        END { print ((f ? a : m + c) + 0) * 1024 }' "$LH_MEMINFO" 2>/dev/null
+}
+
+# need_ram BYTES: refuse with `ram` when the file would not fit beside the rest of the router
+need_ram() {
+    _lh_have=$(mem_avail)
+    case $_lh_have in '' | *[!0-9]*) _lh_have=0 ;; esac
+    [ "$_lh_have" -ge $(($1 + LH_RESERVE)) ] || refuse ram
+}
+
+# lh_sig: the identity of the log files: inode and name of every piece, the two rotated files and the live
+# log. A rotation (a new live file, a new .old) and an archiving (a new piece, .old.arch made or gone) change it;
+# the live log growing does not.
+lh_sig() {
+    # shellcheck disable=SC2086  # the glob is the point
+    ls -1i -- $LH_PIECES "$LH_LOG.old.arch" "$LH_LOG.old" "$LH_LOG" 2>/dev/null
+}
+
+# snap_logs: copies the log files into $LH_W/src (p000001... for the pieces, a-arch, b-old, c-live) and
+# counts the pieces it could not read in LH_DAMAGED. The guard's lock is held during the copy (R116a): sp_pack moves
+# the new piece into place and only then removes `.old.arch`, and a copy that fell between the two steps would hold
+# those lines twice. The guard (flock -n) then skips one run at most; when it holds the lock for longer than
+# LH_SPACE_WAIT the request ends `busy`. Where the guard does not move the files (logread rotating the live log),
+# the names are checked before and after the copy: a change makes it start again, LH_TRIES times, then `busy`.
+snap_logs() {
+    exec 7>"$LH_SPACE_LOCK" || refuse space
+    timeout "$LH_SPACE_WAIT" flock -x 7 || refuse busy
+    snap_copy
+    exec 7>&-
+}
+
+snap_copy() {
+    _lh_try=0
+    while :; do
+        rm -rf "$LH_W/src"
+        mkdir "$LH_W/src" || refuse space
+        LH_DAMAGED=0
+        _lh_s1=$(lh_sig)
+        _lh_i=0
+        for _lh_f in $(pieces); do
+            _lh_i=$((_lh_i + 1))
+            _lh_to=$LH_W/src/$(printf 'p%06d' "$_lh_i")
+            if ! cp -- "$_lh_f" "$_lh_to" 2>/dev/null; then
+                rm -f "$_lh_to"
+                [ ! -r "$_lh_f" ] || [ ! -e "$_lh_f" ] || refuse space
+                LH_DAMAGED=$((LH_DAMAGED + 1))
+            fi
+        done
+        if [ -n "$LH_LOG" ]; then
+            for _lh_x in "a-arch:$LH_LOG.old.arch" "b-old:$LH_LOG.old" "c-live:$LH_LOG"; do
+                [ -f "${_lh_x#*:}" ] || continue
+                cp -- "${_lh_x#*:}" "$LH_W/src/${_lh_x%%:*}" 2>/dev/null || { rm -f "$LH_W/src/${_lh_x%%:*}"; refuse space; }
+            done
+        fi
+        [ "$(lh_sig)" != "$_lh_s1" ] || return 0
+        _lh_try=$((_lh_try + 1))
+        [ "$_lh_try" -lt "$LH_TRIES" ] || refuse busy
+    done
+}
+
+# src_bytes: the bytes the log files hold now, for the memory check
+src_bytes() {
+    # shellcheck disable=SC2046  # piece names have no blanks (R104o)
+    _lh_a=$(sizes $(pieces) | cut -d' ' -f2)
+    _lh_b=0
+    [ -z "$LH_LOG" ] || _lh_b=$(sizes "$LH_LOG.old.arch" "$LH_LOG.old" "$LH_LOG" | cut -d' ' -f2)
+    LH_PBYTES=$_lh_a
+    LH_RBYTES=$_lh_b
+}
+
+# piece_ok FILE: a piece that has bytes and decodes to the end (R116a)
+piece_ok() {
+    [ -s "$1" ] && gzip -dc <"$1" >/dev/null 2>&1
+}
+
+# log_parts: the log history as text, on stdout, in order: pieces that decode, then the rotated and the live log.
+# LH_DAMAGED counts the pieces left out; it is set by check_pieces, which runs first
+check_pieces() {
+    for _lh_f in "$LH_W"/src/p*; do
+        [ -f "$_lh_f" ] || continue
+        piece_ok "$_lh_f" || { rm -f "$_lh_f"; LH_DAMAGED=$((LH_DAMAGED + 1)); }
+    done
+}
+
+# build_logs: $LH_W/out is the log history, one gzip stream: the pieces that decode, as they are (gzip
+# members follow each other in one stream), then each raw file packed (R116a)
+build_logs() {
+    check_pieces
+    : >"$LH_W/out" || refuse space
+    for _lh_f in "$LH_W"/src/p*; do
+        [ -f "$_lh_f" ] || continue
+        cat "$_lh_f" >>"$LH_W/out" || refuse space
+    done
+    for _lh_f in a-arch b-old c-live; do
+        [ -s "$LH_W/src/$_lh_f" ] || continue
+        gzip -c <"$LH_W/src/$_lh_f" >>"$LH_W/out" || refuse space
+    done
+    [ -s "$LH_W/out" ] || refuse empty
+}
+
+# ---- the support bundle (R116b, D403) ----------------------------------------------------------------
+
+# secret_values: the values of the secret profile keys that this router holds in its settings (the bot's
+# token, the heartbeat address, the Wi-Fi keys, the mobile password, the WireGuard keys), six characters or more, one per
+# line; a line of the bundle that holds one is dropped. The digits of the numbers are masked apart from this.
+secret_values() {
+    { uci -q show lonewrt; uci -q show wireless; uci -q show network; } 2>/dev/null |
+        sed -n "s/^[^=]*\.\(key\|password\|private_key\|preshared_key\|token\|url\)='\(.*\)'$/\2/p" |
+        sed "s/'\\\\''/'/g" | awk 'length($0) >= 6'
+}
+
+# scrub: stdin to stdout without a line that holds a secret value, a MAC address as <mac>, and every run of 7
+# or more digits, with or without the + before it, as <number> (R116b)
+scrub() {
+    { grep -vF -f "$LH_W/secrets" || :; } |
+        sed -e 's/\([0-9A-Fa-f][0-9A-Fa-f][:-]\)\{5\}[0-9A-Fa-f][0-9A-Fa-f]/<mac>/g' \
+            -e 's/+\{0,1\}[0-9]\{7,\}/<number>/g'
+}
+
+# reduce: stdin is the log text; only the lines of the image's own scripts remain: `wwan-recover` and the tags that
+# start `lw-`, not those of `lw-presence` (R116b). A line that has not the form of the log is dropped.
+reduce() {
+    awk '
+    {
+        rest = substr($0, 26)
+        n = index(rest, " ")
+        if (n == 0) next
+        rest = substr(rest, n + 1)
+        tag = rest
+        c = index(tag, ":"); b = index(tag, "[")
+        if (c == 0) next
+        if (b > 0 && b < c) c = b
+        tag = substr(tag, 1, c - 1)
+        if (!(tag == "wwan-recover" || (substr(tag, 1, 3) == "lw-" && substr(tag, 1, 11) != "lw-presence"))) next
+        if (match($0, /^[A-Z][a-z][a-z] [A-Z][a-z][a-z] [ 0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9] /)) print
+    }'
+}
+
+# log_text: the lines of the log history that `reduce` can keep, on stdout, in the order of R116a. Each source is
+# decoded on its own and passes a fixed-string filter at once (every line `reduce` keeps holds a blank and then
+# `wwan-recover` or `lw-`), so the decoded history never lands in RAM, and `reduce` has less to look at
+log_text() {
+    for _lh_f in "$LH_W"/src/p*; do
+        [ -f "$_lh_f" ] && { gzip -dc <"$_lh_f" | grep -F -e ' wwan-recover' -e ' lw-' || :; }
+    done
+    for _lh_f in a-arch b-old c-live; do
+        [ -s "$LH_W/src/$_lh_f" ] && { grep -F -e ' wwan-recover' -e ' lw-' "$LH_W/src/$_lh_f" || :; }
+    done
+    return 0
+}
+
+# part NAME LABEL SOURCE: SOURCE masked into the bundle as NAME; the contents list says whether it is there
+part() {
+    if [ -f "$3" ] && [ -r "$3" ] && scrub <"$3" >"$LH_S/$1" 2>/dev/null; then
+        echo "$1: $2" >>"$LH_S/CONTENTS.txt"
+    else
+        rm -f "$LH_S/$1"
+        echo "$1: left out, $2 is not there or cannot be read" >>"$LH_S/CONTENTS.txt"
+    fi
+}
+
+build_bundle() {
+    LH_S=$LH_W/stage/$LH_DIR
+    mkdir -p "$LH_S" || refuse space
+    secret_values >"$LH_W/secrets" 2>/dev/null || : >"$LH_W/secrets"
+    {
+        echo "Support bundle of lonewrt. Every run of 7 or more digits is shown as <number>."
+        echo "It holds only the files below."
+    } >"$LH_S/CONTENTS.txt"
+    part lw-build.txt "the firmware version" "$LH_BUILD"
+    part outage.txt "the last outage" "$LW_LINK_OUTAGE"
+    part start-cause.txt "the cause of this start" "$LW_LINK_BOOT"
+    part failure-state.txt "the failure state of the link repair" "$LH_STATE"
+    part snapshot.txt "the diagnostic snapshot" "$LH_SNAP"
+    part snapshot-old.txt "the previous diagnostic snapshot" "$LH_SNAP.old"
+    part signal.log "the signal log" "$LH_SIGLOG"
+    check_pieces
+    if [ -n "$(ls "$LH_W"/src 2>/dev/null)" ] && log_text | reduce | scrub >"$LH_S/logs.txt" 2>/dev/null; then
+        echo "logs.txt: the log history, only the lines of the router's own scripts without presence" >>"$LH_S/CONTENTS.txt"
+    else
+        rm -f "$LH_S/logs.txt"
+        echo "logs.txt: left out, the log history is not there or cannot be read" >>"$LH_S/CONTENTS.txt"
+    fi
+    [ "$LH_DAMAGED" = 0 ] || echo "logs.txt: $LH_DAMAGED damaged pieces of the history left out" >>"$LH_S/CONTENTS.txt"
+    tar -cf - -C "$LH_W/stage" "$LH_DIR" 2>/dev/null | gzip -c >"$LH_W/out" || refuse space
+}
+
+# ---- the SMS archive (R116c) --------------------------------------------------------------------------
+
+build_sms() {
+    mkdir -p "$LH_W/stage/sms-archive" || refuse space
+    _lh_n=0
+    for _lh_f in "$SP_ARCH"/*; do
+        [ -f "$_lh_f" ] || continue
+        cp -- "$_lh_f" "$LH_W/stage/sms-archive/" 2>/dev/null || refuse read
+        _lh_n=$((_lh_n + 1))
+    done
+    [ "$_lh_n" -gt 0 ] || refuse empty
+    tar -cf - -C "$LH_W/stage" sms-archive 2>/dev/null | gzip -c >"$LH_W/out" || refuse space
+}
+
+# ---- the request -------------------------------------------------------------------------------------
+
+# finish: the file is whole (it decodes, and a tar archive lists), then its size is announced and sent
+finish() {
+    [ -s "$LH_W/out" ] || refuse empty
+    case $LH_KIND in
+        logs) gzip -dc <"$LH_W/out" >/dev/null 2>&1 || refuse read ;;
+        *) gzip -dc <"$LH_W/out" 2>/dev/null | tar -tf - >/dev/null 2>&1 || refuse read ;;
+    esac
+    announce "$(wc -c <"$LH_W/out" | tr -d ' ')" "$LH_DAMAGED" -
+    # the open file outlives its name: nothing of the request is left on the router, whatever ends it
+    exec 8<"$LH_W/out"
+    rm -rf "$LH_W"
+    LH_W=
+    cat <&8
+}
+
+do_download() {
+    LH_KIND=$1
+    LH_LOG=$(sp_log_file)
+    exec 9>"$LH_LOCK" || refuse space
+    timeout "$LH_WAIT" flock -x 9 || refuse running
+    rm -f "$LH_LAST"
+    sweep
+    trap 'cleanup' EXIT
+    trap 'exit 1' HUP INT TERM PIPE
+    LH_W=$(mktemp -d "$LH_RUN/lw-lhwork.XXXXXX") || refuse space
+    echo $$ >"$LH_W/pid"
+    LH_DIR=$(host_name)-$([ "$1" = bundle ] && echo support || echo "$1")-$(date +%Y%m%d)
+    case $1 in
+        logs)
+            src_bytes
+            need_ram $((2 * (LH_PBYTES + LH_RBYTES)))
+            snap_logs
+            build_logs
+            ;;
+        bundle)
+            src_bytes
+            # the copies (pieces and raw files, once), `logs.txt` at the most as large as the decoded history (syslog
+            # packs about 9 to 12 times: 12 is taken) and the archive, which is far smaller than the text
+            need_ram $((LH_PBYTES * 13 + LH_RBYTES * 2))
+            snap_logs
+            build_bundle
+            ;;
+        sms)
+            need_ram $((2 * $(sizes "$SP_ARCH"/* | cut -d' ' -f2)))
+            build_sms
+            ;;
+    esac
+    finish
+}
+
+case ${1:-}:$# in
+    info:1) do_info ;;
+    logs:1 | bundle:1 | sms:1) do_download "$1" ;;
+    *) usage ;;
+esac

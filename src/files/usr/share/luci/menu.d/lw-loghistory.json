@@ -1,0 +1,13 @@
+{
+	"admin/status/logs/history": {
+		"title": "Log History",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "status/loghistory"
+		},
+		"depends": {
+			"acl": [ "lw-loghistory" ]
+		}
+	}
+}
