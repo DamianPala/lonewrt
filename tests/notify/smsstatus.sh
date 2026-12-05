@@ -106,7 +106,7 @@ esac
 case $long in *'2G backup: off.'*) ;; *) lw_fail "2G state lost in the long case: $long" ;; esac
 
 # --- OK: no readings at all, no clock, no network name
-rm -f /etc/wwan-recover.state /tmp/lw-signal.log /etc/lw-notify/lastbal
+rm -f /etc/wwan-recover.state /tmp/lw-signal.log /etc/lw-balance/lastbal
 lw_net up down
 # the router has been on since 11:01 (the uptime must not go back, the service schedules by it)
 echo $(($(date -u -d "2026-11-07 11:01:00" +%s) + $(lw_uptime))) >"$T/wall"

@@ -15,12 +15,13 @@ NOPRESET='💶 Balance: not available for this operator'
 imsi() { echo "${1}0000000123" >"$T/modem/imsi"; }
 reset_preset() {
     rm -f /tmp/lw-notify/mccmnc /tmp/lw-notify/mccmnc_try /tmp/lw-notify/preset_bad \
-        /tmp/lw-notify/balance_req
+        /tmp/lw-balance/request
 }
 cimi_calls() { grep -c 'AT+CIMI' "$T/at-calls" || :; }
 # ask_balance: /balance arrives and is answered
 answer() { shown "$(edit_msgid "$(edits)")"; }
 ask_balance() {
+    lw_uptime_add 120
     tg_push "$TG_CHAT" /balance
     pass
 }
@@ -58,7 +59,7 @@ sms_in 6 +38200000007 '11/07/26 11:06:00' 'Imate: 0.01 do 05.01.; Hvala'
 passes 2
 lw_expect_eq "$(last_text)" "✉️ <b>+38200000007</b> · today 11:06
 <blockquote>Imate: 0.01 do 05.01.; Hvala</blockquote>" "an answer from the wrong sender"
-lw_expect_eq "$(cat /etc/lw-notify/lastbal)" "0.31|2026-11-07 11:05" "the wrong sender changed the balance"
+lw_expect_eq "$(cut -d'|' -f1,2 /etc/lw-balance/lastbal)" "0.31|2026-11-07 11:05" "the wrong sender changed the balance"
 tg_push "$TG_CHAT" /status
 pass
 expect_last '💶 Balance: 0.31 EUR (checked today 11:05)'
@@ -66,6 +67,7 @@ expect_last '⚠️ Top up at least 7.50 EUR'
 tg_push "$TG_CHAT" /alerts
 pass
 expect_last '✅ Low balance'
+lw_uptime_add 120
 lw-notify balance
 lw_expect_eq "$(sms_out)" 2 "SMS of the weekly job"
 lw_expect_eq "$(sms_to 2) $(sms_body 2)" "1466 RACUN" "the weekly query"
@@ -75,7 +77,7 @@ lw_expect_grep "$T/syslog" 'lw-notify: weekly balance check: RACUN sent to 1466'
 # plain senders, no balance rule, a silent weekly job
 reset_preset
 imsi 26003
-rm -f /etc/lw-notify/lastbal /etc/lw-notify/balance
+rm -f /etc/lw-balance/lastbal /etc/lw-notify/balance
 n=$(sms_out)
 ask_balance
 lw_expect_eq "$(last_text)" "$NOPRESET (26003)" "/balance without a preset"
@@ -99,7 +101,8 @@ lw_expect_eq "$(sent_text $(($(sent) - 2)))" "✉️ <b>1466</b> · today 11:30
 <blockquote>Imate: 0.20 do 05.01.; Hvala</blockquote>" "1466 without a preset: plain, no translation, no warning"
 lw_expect_eq "$(sent_text $(($(sent) - 1)) | head -n 1)" "✉️ <b>1477</b> · today 11:31" "1477 without a preset"
 lw_expect_eq "$(sent_text "$(sent)" | head -n 1)" "✉️ <b>+38200000007</b> · today 11:32" "long number"
-[ ! -e /etc/lw-notify/lastbal ] || lw_fail "a balance was kept without a preset"
+[ ! -e /etc/lw-balance/lastbal ] || lw_fail "a balance was kept without a preset"
+lw_uptime_add 120
 lw-notify balance
 lw_expect_eq "$(sms_out)" "$n" "SMS of the weekly job without a preset"
 lw_expect_grep "$T/syslog" 'weekly balance check skipped: no operator preset'
@@ -123,7 +126,8 @@ lw_at_override AT+CIMI SILENT
 n=$(sms_out)
 passes 5
 lw_expect_eq "$(cimi_calls)" 1 "IMSI reads while the modem is silent"
-ask_balance
+tg_push "$TG_CHAT" /balance
+pass
 lw_expect_eq "$(last_text)" "$NOPRESET (unknown)" "/balance before the IMSI is known"
 lw_expect_eq "$(sms_out)" "$n" "SMS before the IMSI is known"
 rm -f "$T/at/AT_CIMI"
@@ -311,7 +315,7 @@ printf '%s\n' "OPERATOR_NAME='Acme Mobile'" "CURRENCY='USD'" "BALANCE_QUERY_NUMB
     "SHORT_CODES='4040 4041'" >"$OPS/99999"
 reset_preset
 imsi 99999
-rm -f /etc/lw-notify/lastbal /etc/lw-notify/balance
+rm -f /etc/lw-balance/lastbal /etc/lw-notify/balance
 n=$(sms_out)
 tg_push "$TG_CHAT" /help
 pass
@@ -340,6 +344,7 @@ pass
 expect_last '💶 Balance: 3.20 USD (checked today 12:02)'
 expect_last '⚠️ Top up at least 7.50 USD'
 case $(last_text) in *EUR*) lw_fail "EUR in /status of a USD preset: $(last_text)" ;; esac
+lw_uptime_add 120
 lw-notify balance
 lw_expect_eq "$(sms_to $((n + 2))) $(sms_body $((n + 2)))" "4040 BAL" "the weekly query of the other preset"
 lw_expect_grep "$T/syslog" 'weekly balance check: BAL sent to 4040'
@@ -349,7 +354,7 @@ n=$(sent)
 sms_in 24 ACME '11/07/26 12:10:00' 'Your balance is 12.00 USD, valid till 4/01'
 passes 2
 lw_expect_eq "$(sent)" "$n" "an unasked answer above the threshold"
-lw_expect_eq "$(cat /etc/lw-notify/lastbal)" "12.00|2026-11-07 12:10" "balance kept"
+lw_expect_eq "$(cut -d'|' -f1,2 /etc/lw-balance/lastbal)" "12.00|2026-11-07 12:10" "balance kept"
 ask_balance
 sms_in 25 ACME '11/07/26 12:11:00' 'Your balance is 11.50 USD, valid till 4/01'
 passes 2

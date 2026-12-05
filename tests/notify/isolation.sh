@@ -83,7 +83,7 @@ hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' /fw/src/files)
 lw_expect_eq "$(printf '%s\n' "$hits" | wc -l)" 1 "SMS or USSD sends in the image"
 # shellcheck disable=SC2016  # literal $LW_AT_PORT of the source line
 case $hits in
-    /fw/src/files/usr/lib/lw/notify.sh:*'sms_tool -d "$LW_AT_PORT" send "${1#+}" "$2"'*) ;;
+    /fw/src/files/usr/lib/lw/notify.sh:*'sms_tool -d "$LW_AT_PORT" send "$number" "$text"'*) ;;
     *) lw_fail "unexpected send: $hits" ;;
 esac
 # the callers of nt_sms_send: the balance query of the operator preset (R47), and the reply to the
@@ -92,5 +92,5 @@ callers=$(grep -rnE '^[^#]*\bnt_sms_send\b' /fw/src/files | grep -v 'nt_sms_send
     sed 's/^[^:]*:[0-9]*: *//' | sort)
 # shellcheck disable=SC2016
 lw_expect_eq "$callers" 'nt_sms_send "$1" "$(sc_clean "$2")" && return 0
-nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT"' "callers of nt_sms_send"
+nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT" locked "$limit" || :' "callers of nt_sms_send"
 echo ok

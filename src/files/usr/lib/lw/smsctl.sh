@@ -222,9 +222,9 @@ sc_status_text() {
     nt_recover_read || :
     _sig=$(tail -n 1 "$NT_SIGLOG" 2>/dev/null)
     _scq=$(nt_rating "$(nt_num "$(nt_sig rsrp)")" "$(nt_num "$(nt_sig sinr)")")
-    _scb=$(nt_bal_amount)
-    if [ -n "$_scb" ]; then
-        _scb="Balance $_scb $NT_P_CUR ($(sc_day "$(nt_bal_time)"))."
+    bal_reading
+    if [ -n "$BAL_AMOUNT" ]; then
+        _scb="Balance $BAL_AMOUNT $BAL_CUR ($(sc_day "$BAL_DATE"))."
     else
         _scb='Balance unknown.'
     fi

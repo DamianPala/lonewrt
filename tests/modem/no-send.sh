@@ -13,7 +13,7 @@ for f in $MINE; do [ -f "$f" ] || lw_fail "missing $f"; done
 # lists its callers)
 hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' "$F" || :)
 # shellcheck disable=SC2016  # literal $LW_AT_PORT of the source line
-send=$(grep -Hn 'sms_tool -d "$LW_AT_PORT" send "${1#+}" "$2"' "$F/usr/lib/lw/notify.sh" || :)
+send=$(grep -Hn 'sms_tool -d "$LW_AT_PORT" send "$number" "$text"' "$F/usr/lib/lw/notify.sh" || :)
 [ -z "$hits" ] || [ "$hits" = "$send" ] || lw_fail "R27: send or USSD: $hits"
 # shellcheck disable=SC2086
 ! grep -nE '^[^#]*\buqmi\b' $MINE || lw_fail "R12c: uqmi"

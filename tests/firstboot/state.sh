@@ -77,6 +77,7 @@ for path in /etc/lw-notify/started /etc/lw-notify/names /etc/lw-notify/no-2g \
     printf '%s\n' "$backup_list" | grep -qxF "$path" || lw_fail "$path is not on the backup list"
 done
 # D359: the stored balance has no SIM identity, so a replacement SIM must not inherit it.
-touch /etc/lw-notify/lastbal
-sysupgrade -l | grep -qxF /etc/lw-notify/lastbal && lw_fail "lastbal is on the backup list"
+mkdir -p /etc/lw-balance
+touch /etc/lw-balance/lastbal
+sysupgrade -l | grep -qxF /etc/lw-balance/lastbal && lw_fail "lastbal is on the backup list"
 echo ok

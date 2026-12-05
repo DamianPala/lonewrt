@@ -164,12 +164,10 @@ sms_in() {
         >"$T/modem/sms/$1.json"
 }
 
-# balance_asked: the router has just sent its balance query, so the next message that fits the
-# operator's reply pattern counts as the balance (R36, D72); one that nobody asked for is an
-# ordinary SMS. Same stamp as the weekly query and /balance leave.
+# R36: a pending weekly query fixture for tests focused on notification formatting.
 balance_asked() {
-    mkdir -p /tmp/lw-notify
-    cut -d. -f1 "$T/uptime" >/tmp/lw-notify/balance_asked
+    mkdir -p /tmp/lw-balance/accepted
+    printf '%s chat 29702\n' "$(cut -d. -f1 "$T/uptime")" >/tmp/lw-balance/pending
 }
 
 # sms_part INDEX SENDER TIMESTAMP REFERENCE PART TOTAL CONTENT: one part of a long SMS arrives in the

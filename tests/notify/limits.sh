@@ -56,9 +56,11 @@ expect_sent 4
 expect_last 'network hangs'
 
 # damaged state files: the next pass still polls and forwards
-for f in offset next_inbox passes count balance_req fail_since; do
+for f in offset next_inbox passes count fail_since; do
     echo 'garbage x' >"/tmp/lw-notify/$f"
 done
+printf 'garbage x\n' >/tmp/lw-balance/pending
+printf 'garbage x\n' >/tmp/lw-balance/request
 echo 'not a key' >>/etc/lw-notify/seen
 sms_in 3 +38200000001 '11/07/26 10:03:00' 'after the damage'
 passes 3
