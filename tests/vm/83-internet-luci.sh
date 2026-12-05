@@ -187,8 +187,8 @@ check "R110a: readable again: row 6 again" wait_for 'document.querySelector("[da
 
 ab open "$BASE/cgi-bin/luci/admin/status/internet" >/dev/null
 check "Status > Internet opens for the read-only session" wait_for 'document.querySelector("[data-lw=page]") !== null && document.querySelector("[data-lw=copy]") !== null' 60
-check "the sections: Connection, History, Firmware information (Balance and Speed test come later)" is '
-  [...document.querySelectorAll("[data-lw=page] .cbi-section h3")].map((e) => e.textContent).join("|") === "Connection|History|Firmware information"'
+check "the sections in the order of R111: Connection, History, Balance, Speed test, Firmware information" is '
+  [...document.querySelectorAll("[data-lw=page] .cbi-section h3")].map((e) => e.textContent).join("|") === "Connection|History|Balance|Speed test|Firmware information"'
 check "the verdict and the rows of Connection" is '
   (() => { const t = document.querySelector("[data-lw=connection]").innerText; return t.includes("Internet does not work") && t.includes("Network") && t.includes("4G+ · bands B3+B1") &&
     t.includes("good · RSRP -95 dBm · SINR 12 dB") && t.includes("41 ms") && t.includes("2 of 6 restarts used, the modem seems not to respond"); })()'
