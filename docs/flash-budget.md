@@ -29,6 +29,7 @@ The estimates below assume that this overhead stays the same number of blocks wh
 | 15 308 800 | 121 | 4 816 KiB | about 4.4 MiB (measured: 4 200 KiB free with 328 KiB used, 2026-12-03) | 0.9.0 flashed 2026-12-02, tailscale 1.104.1 |
 | 15 404 032 | 122 | about 4 690 KiB | about 4.3 MiB | the same profile with tailscale 1.104.6 (feed, 2026-12-03) |
 | 15 623 168 | 124 | about 4 440 KiB | about 4.0 MiB | + `wpad-mesh-mbedtls`, `usteer-ng`, `luci-app-usteer-ng` (measured build, 2026-12-03) |
+| 15 674 368 | 124 | about 4 440 KiB | about 4.0 MiB | + the LuCI pages of R109 to R117, tailscale 1.104.6 (measured build of the generic profile with Tailscale on, 2026-12-05, R109f) |
 | 16 300 000 | 129 | about 3 820 KiB | about 3.4 MiB | the limit of R63a |
 
 An image without Tailscale has a root about 8 MB smaller (D134) and an overlay of about 12 MiB; the budget below matters only for a tailscale image.
