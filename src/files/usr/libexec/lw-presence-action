@@ -23,8 +23,14 @@
 #   alert arrived|empty on|off   the alert switch (R85, R87e), `lw_state.settings.alert_*`, committed
 #                            only on a change (R84d, R87i); refused while presence is off
 #   class MAC auto|home|guest    the class setting of a device (R79b), MAC as aa:bb:cc:dd:ee:ff
-# The actions that write take one lock; one that cannot get it in LW_PRESENCE_ACTION_WAIT seconds
-# says so. A write answers
+#   name MAC [TEXT]          the owner's name of a device (R117), the one the bot's /devices shows (R50a): TEXT
+#                            cleaned as the bot cleans a reply (R50: no controls, spaces collapsed, the first 24
+#                            UTF-8 characters, one for a character outside the BMP), none or empty TEXT removes
+#                            the name. The reply carries the stored name: {"ok":true,"name":"..."}. Refused
+#                            with presence-off, unknown-device (not in the 30-day list of the page), busy (the
+#                            names lock of the bot is not free in LW_NAMES_WAIT seconds), save (flash), read
+# The actions that write take one lock (`name` takes the names lock of the bot instead, R117); one that
+# cannot get it in LW_PRESENCE_ACTION_WAIT seconds says so. A write answers
 # {"ok":true,...} or, when it could not be done, {"ok":false,"error":"..."} with exit 0; a call the page
 # never makes (an unknown word, a bad MAC, `off` without `confirm`) prints a usage line on stderr and
 # exits 2 and changes nothing.
@@ -37,7 +43,7 @@ WAIT=${LW_PRESENCE_ACTION_WAIT:-20}
 READ_LIMIT=45    # seconds: uhttpd stops a CGI program at 60
 
 usage() {
-    echo "usage: lw-presence-action summary | csv stays|hours | presence on|off confirm | alert arrived|empty on|off | class MAC auto|home|guest" >&2
+    echo "usage: lw-presence-action summary | csv stays|hours | presence on|off confirm | alert arrived|empty on|off | class MAC auto|home|guest | name MAC [TEXT]" >&2
     exit 2
 }
 
@@ -46,6 +52,11 @@ usage() {
 . /usr/lib/lw/common.sh
 # shellcheck source=src/files/usr/lib/lw/lang.sh
 . /usr/lib/lw/lang.sh
+# the store of the owner's names is the bot's (R50a, R117): same file, same cleaning, same lock
+NT_DIR=${LW_NOTIFY_DIR:-/etc/lw-notify}
+NT_RUN=${LW_NOTIFY_RUN:-/tmp/lw-notify}
+# shellcheck source=src/files/usr/lib/lw/names.sh
+. /usr/lib/lw/names.sh
 LW_STATE_TAG=lw-presence-action
 switch_on() { nt_presence_on; }
 reply_error() { printf '{"ok":false,"error":"%s"}\n' "$1"; }
@@ -157,6 +168,38 @@ do_class() {
     printf '{"ok":true,"class":"%s"}\n' "$2"
 }
 
+# device_known MAC: the device is in the list of the last 30 days that the page shows (R87f), so a name
+# cannot be made for any address; fails with 2 when the recorder cannot answer
+device_known() {
+    _dk=$(timeout "$READ_LIMIT" "$LWP" query classes 30 2>/dev/null) || return 2
+    printf '%s\n' "$_dk" | awk -F'\t' -v m="$1" '$1 == "V" && tolower($2) == m { f = 1; exit } END { exit !f }'
+}
+
+# json_str TEXT: TEXT as the inside of a JSON string; a name has no control characters (nt_nm_clean)
+json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+# do_name MAC [TEXT]: R117. Every refusal leaves the store as it was; a name that is already stored
+# is no write (R87i).
+do_name() {
+    switch_on || { reply_error "presence-off"; return 0; }
+    _dkrc=0
+    device_known "$1" || _dkrc=$?
+    case $_dkrc in
+        0) ;;
+        1) reply_error "unknown-device"; return 0 ;;
+        *) reply_error "read"; return 0 ;;
+    esac
+    _nm=
+    [ $# -lt 2 ] || _nm=$(nt_nm_prep "$2")
+    _rc=0
+    nt_nm_set "$1" "$_nm" || _rc=$?
+    case $_rc in
+        0 | 1) printf '{"ok":true,"name":"%s"}\n' "$(json_str "$_nm")" ;;
+        3) reply_error "busy" ;;
+        *) reply_error "save" ;;
+    esac
+}
+
 # mac_ok MAC: six pairs of hex digits with colons
 mac_ok() {
     case $1 in
@@ -191,6 +234,11 @@ case ${1:-}:$# in
         _id=$("$LWP" _class-admit) || { reply_error "presence-off"; exit 0; }
         _mac=$(printf '%s' "$2" | tr 'A-F' 'a-f')
         locked do_class "$_mac" "$3" "$_id"
+        ;;
+    name:2 | name:3)
+        mac_ok "$2" || usage
+        _mac=$(printf '%s' "$2" | tr 'A-F' 'a-f')
+        if [ $# = 2 ]; then do_name "$_mac"; else do_name "$_mac" "$3"; fi
         ;;
     *) usage ;;
 esac

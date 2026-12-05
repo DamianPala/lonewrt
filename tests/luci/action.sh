@@ -428,12 +428,12 @@ while ! lw-presence ready; do
     sleep 1
 done
 act summary
-pr_expect_has "$OUT" '"mac":"00:CC:00:00:00:01","name":"[^"]*","link":"wifi","setting":"home","class":"home"' "setup: the laptop is Home"
+pr_expect_has "$OUT" '"mac":"00:CC:00:00:00:01","name":"[^"]*","base":"[^"]*","owner":"[^"]*","link":"wifi","setting":"home","class":"home"' "setup: the laptop is Home"
 echo 3 >"$T/pr/nice-delay"
 act class 00:cc:00:00:00:01 auto
 act summary
 pr_expect_has "$OUT" '"stale":true' "setup: the previous cache answers"
-pr_expect_has "$OUT" '"mac":"00:CC:00:00:00:01","name":"[^"]*","link":"wifi","setting":"auto","class":"guest"' "the laptop is Auto (guest) at once"
+pr_expect_has "$OUT" '"mac":"00:CC:00:00:00:01","name":"[^"]*","base":"[^"]*","owner":"[^"]*","link":"wifi","setting":"auto","class":"guest"' "the laptop is Auto (guest) at once"
 n=0
 while ! lw-presence ready; do
     n=$((n + 1))
