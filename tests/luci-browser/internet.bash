@@ -1,0 +1,175 @@
+# Shared by the browser tests of the Overview widget Internet and Status > Internet (50-internet-widget.sh,
+# 51-internet-page.sh, 52-internet-layout.sh); sourced, not run. Builds one page that holds the real files
+# (LW_LUCI_INT_DIR, to see a test fail on an old copy: lw/internet.js, view/status/internet.js and
+# view/status/include/05_internet.js), the real luci.js and cbi.js of the rootfs (dom.create, E, L.url), a stand-in
+# `fs` whose answers the test sets and a stand-in `poll` that the test ticks. Prints SKIP without agent-browser or
+# the rootfs files (./fetch-deps.sh). All names, numbers and times are made up.
+# shellcheck source=tests/build/lib.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../build/lib.bash"
+
+AB_BIN=$(command -v agent-browser || true)
+[ -n "$AB_BIN" ] || AB_BIN=$HOME/.local/bin/agent-browser
+if [ ! -x "$AB_BIN" ] || ! command -v jq >/dev/null; then
+    echo "SKIP: agent-browser or jq not found"
+    exit 0
+fi
+LUCIJS=${LW_LUCIJS:-$LW_WORK/dl/x86/rootfs/www/luci-static/resources/luci.js}
+if [ ! -f "$LUCIJS" ]; then
+    echo "SKIP: no luci.js in the rootfs (./fetch-deps.sh)"
+    exit 0
+fi
+RES=${LW_LUCI_INT_DIR:-$FW/src/files/www/luci-static/resources}
+
+scratch "${LWT_NAME:-luci-int}"
+SESSION=lwint-${LWT_NAME:-x}-$$
+export AGENT_BROWSER_DEFAULT_TIMEOUT=20000
+trap '"$AB_BIN" --session "$SESSION" close >/dev/null 2>&1 || true; rm -rf -- "$SCRATCH"' EXIT
+ab() { "$AB_BIN" --session "$SESSION" --allow-file-access "$@"; }
+js() {
+    local out
+    out=$(ab --json eval "$1") || fail "eval failed: $1"
+    jq -ej '.data.result | if type == "string" then . else tojson end' <<<"$out" || fail "eval gave no result: $1"
+}
+expect() { [ "$2" = "$3" ] || fail "$1: expected '$3', got '$2'"; }
+wait_for() { # JS-EXPRESSION: true within 10 s
+    for _ in $(seq 40); do
+        [ "$(js "$1")" = true ] && return 0
+        sleep 0.25
+    done
+    return 1
+}
+# q SELECTOR: the text of the first match; has SELECTOR: whether there is one
+q() { js "(function(){ var e = document.querySelector('$1'); return e ? e.textContent : null; })()"; }
+has() { js "document.querySelector('$1') !== null"; }
+
+cp "$LUCIJS" "$SCRATCH/luci.js"
+cp "$(dirname "$LUCIJS")/cbi.js" "$SCRATCH/cbi.js"
+{
+    cat <<'EOF'
+<!doctype html><meta charset="utf-8"><title>internet</title>
+<style>
+/* what the bootstrap theme defines for its two modes (made-up values) */
+:root { --background-color-medium: rgb(255, 255, 255); --border-color-medium: rgb(200, 200, 200);
+  --text-color-highest: rgb(0, 0, 0); --text-color-high: rgb(60, 60, 60) }
+:root[data-darkmode="true"] { --background-color-medium: rgb(43, 43, 43); --border-color-medium: rgb(70, 70, 70);
+  --text-color-highest: rgb(250, 250, 250); --text-color-high: rgb(200, 200, 200) }
+body { background: var(--background-color-medium); color: var(--text-color-highest); margin: 8px }
+.table { display: table } .tr { display: table-row } .td { display: table-cell }
+</style>
+<body><div id="mount"></div>
+<script src="cbi.js"></script>
+<script src="luci.js"></script>
+<script>L = new LuCI({ base_url: '.', resource: '.', scriptname: '/cgi-bin/luci', pollinterval: 5 });</script>
+<script type="text/plain" id="lib-src">
+EOF
+    cat "$RES/lw/internet.js"
+    echo '</script><script type="text/plain" id="view-src">'
+    cat "$RES/view/status/internet.js"
+    echo '</script><script type="text/plain" id="widget-src">'
+    cat "$RES/view/status/include/05_internet.js"
+    cat <<'EOF'
+</script>
+<script>
+var dom = L.dom;
+/* ---- what the test sets ----
+   lwiReply: an object (the answer of `state`), a function (returns a promise) or 'reject';
+   lwiHold: true makes the next answer wait for lwiRelease() */
+window.lwiReply = null; window.lwiCalls = []; window.lwiPolls = []; window.lwiRemoved = 0; window.lwiHold = false;
+var fs = { exec_direct: function(prog, args, type) {
+  window.lwiCalls.push(prog + ' ' + args.join(' ') + ' ' + type);
+  var r = window.lwiReply;
+  function answer() {
+    if (r === 'reject') return Promise.reject(new Error('refused'));
+    if (typeof r === 'function') return r();
+    return Promise.resolve(JSON.parse(JSON.stringify(r === undefined ? null : r)));
+  }
+  if (window.lwiHold) {
+    window.lwiHold = false;
+    return new Promise(function(res, rej) { window.lwiRelease = function() { answer().then(res, rej); }; });
+  }
+  return answer();
+} };
+var poll = {
+  add: function(fn, s) { window.lwiPolls.push({ fn: fn, s: s }); },
+  remove: function(fn) { window.lwiRemoved++; window.lwiPolls = window.lwiPolls.filter(function(p) { return p.fn !== fn; }); }
+};
+window.lwiTick = function() { var ps = window.lwiPolls.slice(); window.lwiTicked = false; Promise.all(ps.map(function(p) { return p.fn(); })).then(function() { window.lwiTicked = true; }); return ps.length; };
+window.addEventListener('unhandledrejection', function(e) {
+  var why = String(e.reason && e.reason.stack || e.reason);
+  if (why.indexOf('luci.js') < 0) window.lwiUnhandled = why;
+});
+var baseclass = { extend: function(o) { return o; } };
+var view = baseclass;
+var lwi = new Function('baseclass', 'fs', 'E', document.getElementById('lib-src').textContent)(baseclass, fs, E);
+var viewMake = new Function('view', 'dom', 'poll', 'lwi', 'E', document.getElementById('view-src').textContent);
+var widgetMake = new Function('baseclass', 'lwi', 'E', document.getElementById('widget-src').textContent);
+
+/* the page: a new view with the reply as it is now */
+window.lwiMountPage = function() {
+  document.getElementById('mount').textContent = '';
+  window.lwiPolls = []; window.lwiCalls = []; window.lwiDone = false;
+  var page = viewMake(view, dom, poll, lwi, E);
+  page.load().then(function(d) { window.lwiPage = page; document.getElementById('mount').appendChild(page.render(d)); window.lwiDone = true; });
+  return true;
+};
+/* the widget: a new one; lwiWidgetTick() is one 5-second cycle of Overview (load, then render in place) */
+window.lwiMountWidget = function() {
+  document.getElementById('mount').textContent = '';
+  window.lwiCalls = []; window.lwiDone = false; window.lwiWidgetLoad = 'pending';
+  window.lwiWidget = widgetMake(baseclass, lwi, E);
+  window.lwiWidgetTick();
+  return true;
+};
+window.lwiWidgetTick = function() {
+  window.lwiDone = false;
+  var w = window.lwiWidget, p;
+  try { p = w.load(); } catch (e) { window.lwiWidgetLoad = 'threw'; return; }
+  p.then(function(d) {
+    window.lwiWidgetLoad = 'resolved';
+    var node = w.render(d);
+    var mount = document.getElementById('mount');
+    mount.textContent = '';
+    if (node) mount.appendChild(node);
+    window.lwiDone = true;
+  }, function() { window.lwiWidgetLoad = 'rejected'; });
+};
+/* a state reply as the program gives it (row 1 to 7 of R110); `o` overrides top-level keys */
+window.lwiBase = function(row, o) {
+  return Object.assign({ ok: true, code: 'state', row: row, now: 1800000000, now_local: '2027-01-15 08:00', clock: true,
+    network: 'LTE', since: { at: 0, local: '', approx: false }, sim_pin: false,
+    check: { at: 1799999800, local: '2027-01-15 07:56', approx: false },
+    net: '4G+', bands: 'B3+B1', signal: 'good', rsrp: '-95', sinr: '12', ping: '41',
+    repair: { active: false }, slow_cell: { active: false, band: 0, until: { at: 0, local: '', approx: false } },
+    outage: { state: 'none', start: { at: 0, local: '', approx: false }, dur: 0, dur_approx: false, restarts: null },
+    restart: { start: { at: 1799990000, local: '2027-01-15 05:13', approx: false }, uptime: 9999, cause: 'power', who: '' },
+    firmware: { version: '0.10.0', profile: 'mine', built: '2026-12-04', openwrt: '25.12.6', tailscale_image: false, tailscale: '' }
+  }, o || {});
+};
+window.lwiSince = function(local, approx) { return { at: 1799999000, local: local, approx: !!approx }; };
+</script>
+EOF
+} >"$SCRATCH/page.html"
+
+open_page() {
+    ab open "file://$SCRATCH/page.html" >/dev/null
+    wait_for 'typeof window.lwiMountPage === "function"' || fail "the harness did not load"
+}
+# mount_page REPLY-JS [EXTRA-JS]: the page with this answer to `state`
+mount_page() {
+    js "window.lwiReply = $1; ${2:-}; window.lwiMountPage()" >/dev/null
+    wait_for 'window.lwiDone === true' || fail "the page did not render with $1"
+}
+mount_widget() {
+    js "window.lwiReply = $1; ${2:-}; window.lwiMountWidget()" >/dev/null
+    wait_for 'window.lwiDone === true' || fail "the widget did not render with $1"
+}
+# widget_tick REPLY-JS: one cycle of Overview with this answer
+widget_tick() {
+    js "window.lwiReply = $1; window.lwiWidgetTick()" >/dev/null
+    wait_for 'window.lwiDone === true || window.lwiWidgetLoad === "rejected"' || fail "the widget did not finish a cycle with $1"
+}
+# tick_page: one poll of the page, finished
+tick_page() {
+    js 'window.lwiTick()' >/dev/null
+    wait_for 'window.lwiTicked === true' || fail "the poll did not finish"
+}
