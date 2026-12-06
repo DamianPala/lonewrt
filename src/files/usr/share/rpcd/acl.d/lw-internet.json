@@ -1,0 +1,11 @@
+{
+	"lw-internet": {
+		"description": "Grant access to the Internet widget and page (Overview, Status > Internet)",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/lw-internet-action state": [ "exec" ]
+			}
+		}
+	}
+}

@@ -1,0 +1,19 @@
+{
+	"lw-loghistory": {
+		"description": "Grant access to the Log History tab (Status > System Log): the state in read, the three downloads in write",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/lw-loghistory-action info": [ "exec" ]
+			}
+		},
+		"write": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/libexec/lw-loghistory-action logs": [ "exec" ],
+				"/usr/libexec/lw-loghistory-action bundle": [ "exec" ],
+				"/usr/libexec/lw-loghistory-action sms": [ "exec" ]
+			}
+		}
+	}
+}

@@ -41,6 +41,7 @@ done
 # R39b: the balance reply (the SPEC example, below the threshold, so with the warning); answers to
 # /balance with a comma amount, a date at the end of a month and a date that makes no sense
 ask_balance() {
+    lw_uptime_add 120
     tg_push "$TG_CHAT" /balance
     pass
 }

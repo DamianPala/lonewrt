@@ -96,13 +96,14 @@ nt_rb_record() {
         "$(nt_boot_id)" "$(lw_uptime)" "${2:-tg}" | lw_write_atomic "$NT_RB"
 }
 
-# nt_rb_go: the restart itself, the only one in the notification code (R37a). The data counters and
+# nt_rb_go CHANNEL NAME: the restart itself, the only one in the notification code (R37a). The data counters and
 # the DHCP names go to flash first (R44a, R44b).
 nt_rb_go() {
     nt_data_commit
     nt_names_save force
+    lw_link_restart "$@" || :
     sync
-    reboot
+    if ! reboot; then rm -f "$LW_LINK_RESTART"; fi
 }
 
 # nt_reboot_tap (R45): a tap on a button of the question. A button of a question that is gone, was
@@ -122,7 +123,7 @@ nt_reboot_tap() {
             nt_answer "$NT_CB"
             nt_rb_record "$_rw"
             nt_edit "$NT_CBMSG" "$(nt_t rb.now "$(nt_h "$_rw")")" "$NT_NOKB" || :
-            nt_rb_go
+            nt_rb_go tg "$_rw"
             ;;
         no)
             nt_answer "$NT_CB"

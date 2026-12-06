@@ -20,12 +20,13 @@ lw_expect_eq "$plain" "H=[]" "HISTFILE of a non-interactive shell"
 
 lw_expect_grep /lib/upgrade/keep.d/lw-history '^/root/\.ash_history$'
 
-# R37f, R44c: keep the bot state, counter database, log and SMS archive.
+# R37f, R44c, R112: keep the bot state, counter database, log and SMS archive.
 lw_expect_eq "$(cat /lib/upgrade/keep.d/lw-notify)" '/etc/lw-notify/devnames
 /etc/lw-notify/names
 /etc/lw-notify/data-since
 /etc/lw-notify/no-2g
 /etc/lw-notify/started
+/etc/lw-notify/outage-sent
 /etc/nlbwmon/
 /root/openwrt.log
 /root/log/

@@ -29,6 +29,7 @@ The estimates below assume that this overhead stays the same number of blocks wh
 | 15 308 800 | 121 | 4 816 KiB | about 4.4 MiB (measured: 4 200 KiB free with 328 KiB used, 2026-12-03) | 0.9.0 flashed 2026-12-02, tailscale 1.104.1 |
 | 15 404 032 | 122 | about 4 690 KiB | about 4.3 MiB | the same profile with tailscale 1.104.6 (feed, 2026-12-03) |
 | 15 623 168 | 124 | about 4 440 KiB | about 4.0 MiB | + `wpad-mesh-mbedtls`, `usteer-ng`, `luci-app-usteer-ng` (measured build, 2026-12-03) |
+| 15 674 368 | 124 | about 4 440 KiB | about 4.0 MiB | + the LuCI pages of R109 to R117, tailscale 1.104.6 (measured build of the generic profile with Tailscale on, 2026-12-05, R109f) |
 | 16 300 000 | 129 | about 3 820 KiB | about 3.4 MiB | the limit of R63a |
 
 An image without Tailscale has a root about 8 MB smaller (D134) and an overlay of about 12 MiB; the budget below matters only for a tailscale image.
@@ -119,7 +120,7 @@ Below that it removes things in a fixed order and measures again after each step
 | 1 | 768 KiB | 1 024 KiB | stale temp files (`*.tmp.<pid>` of writers that are gone, or older than 10 min); the oldest log pieces, one at a time; a rotated log `.old` that could not be archived; the SMS archive down to its 5 newest dumps; the oldest presence months, one at a time, never the current one |
 | 2 | 384 KiB after level 1 | 768 KiB | the active log emptied in place (no restart, no change of settings); old months of the `nlbwmon` counters; `/root/wwan-recover-snapshot.txt.old` |
 
-It never touches `/etc/config`, the SSH host keys, `/etc/tailscale`, the bot's names, seen and outage files, or the current month of the presence history and of the counters.
+It never touches `/etc/config`, the SSH host keys, `/etc/tailscale`, the bot's names, seen and outage-sent files, the link repair's outage record, or the current month of the presence history and of the counters.
 It writes one syslog line (tag `lw-space`) when it removed something, and one line per boot when the space stays low after cleaning; `/status` shows the free flash in its `Tech:` line, and a short line when less than 384 KiB are left after cleaning.
 When the space stays under 768 KiB after every step, the guard rests for 6 hours of uptime; what holds the space then is yours to remove (packages installed by hand with `apk` are the usual cause: `apk del <name>`).
 `logread -e lw-space` shows what it did since the restart.

@@ -48,9 +48,14 @@ lw_expect_eq "$(sed -n 's/^wall=//p' /etc/lw-notify/reboot)" "$reboot_wall" "not
 lw_expect_eq "$(wc -l <"$T/nlbw/commits" | tr -d ' ')" 1 "data counters committed before the restart"
 
 # the router starts again: nothing while the clock is not set, then one message with the number
+sh /etc/rc.common /etc/init.d/lw-firstboot shutdown
 reboot_sim 30
 ntp_off
 wall_set '2026-11-07 11:20'
+boot_wall=$(sed -n 's/^time=//p' /etc/lw-link.restart-ready)
+echo $((boot_wall + 30)) >"$T/wall"
+boot_cause
+
 n=$(sent)
 passes 3
 lw_expect_eq "$(sent)" "$n" "messages while the clock is not set"

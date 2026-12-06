@@ -3,7 +3,7 @@
 # shellcheck disable=SC2034,SC2153  # settings read by /usr/sbin/lw-notify; NT_CB* are set there
 #
 # Files: $NT_DIR on flash holds what must survive a reboot (keys of the SMS already handled, the
-# send queue, the low-balance memory, the last known balance, the outage record) and is written
+# send queue, the low-balance memory, the outage record) and is written
 # only for a new SMS, a sent message, a changed balance, the start and end of an outage, its 2G
 # message, a change of the 2G switch, the note of a restart asked in the chat, the one-time flag and
 # the reset note of the keyboard message, the DHCP names (at most once a day, devices.sh) and the
@@ -34,8 +34,7 @@ NT_RECOVER_STATE=/etc/wwan-recover.state
 # learns that DNSSEC dates are valid), and /var is RAM, so a reboot removes it again.
 NT_WALL=${LW_NOTIFY_WALL:-}
 NT_NTP=${LW_NOTIFY_NTP:-/var/state/dnsmasqsec}
-NT_OUT=$NT_DIR/outage
-NT_LASTBAL=$NT_DIR/lastbal
+NT_OUT_SENT=$NT_DIR/outage-sent
 # Present = the 2G backup message is off (R37c); it follows the saved bot state (D359).
 NT_NO2G=$NT_DIR/no-2g
 # Who asked for the last restart from the chat, and when (R45a); present from the tap to the message
@@ -43,8 +42,6 @@ NT_NO2G=$NT_DIR/no-2g
 NT_RB=$NT_DIR/reboot
 # Changes at every boot: tells a restart that happened from one that did not (R45a)
 NT_BOOT_ID=${LW_NOTIFY_BOOT_ID:-/proc/sys/kernel/random/boot_id}
-# Period of the recovery cron job: a failure cycle (R15)
-NT_CYCLE=300
 # Seconds; tests shorten them through the environment
 NT_POLL=${LW_NOTIFY_POLL:-15}
 NT_FULL_EVERY=${LW_NOTIFY_FULL_EVERY:-20}
@@ -56,7 +53,6 @@ NT_SEND_LIMIT=${LW_NOTIFY_SEND_LIMIT:-30}
 # Reads of the SMS list in a row that must fail before the owner is told (R34h)
 NT_BAD_LIST=3
 NT_BALANCE_WAIT=${LW_NOTIFY_BALANCE_WAIT:-120}
-NT_BALANCE_WINDOW=${LW_NOTIFY_BALANCE_WINDOW:-600}
 NT_DOWN_GRACE=${LW_NOTIFY_DOWN_GRACE:-120}
 # The restart question stands for this long (R45); the message after the boot waits for ntpd this
 # long (uptime) before it gives the break as an estimate (R45a)
@@ -975,23 +971,9 @@ nt_sender() {
     esac
 }
 
-# nt_asked: the router sent the balance query within the last NT_BALANCE_WINDOW s (R36, D72). The
-# stamp is left by the two callers of nt_balance_query, the weekly one and /balance, and only ages
-# out: no answer removes it, so a forged reply that comes first cannot take the slot of the real one
-# and hide its low-balance warning (D72).
-nt_asked() {
-    _asked=$(nt_get "$NT_RUN/balance_asked")
-    [ -n "$_asked" ] && [ $(($(nt_now) - _asked)) -le "$NT_BALANCE_WINDOW" ]
-}
-
-# nt_amount FROM TEXT [store] (R47, R36): the balance from the answer to the balance query, i.e. a
-# message from the preset's sender whose first line fits its reply pattern ("Imate: 0.32 do
-# 05.01.; ") while the router waits for an answer; empty for anything else, for a SIM without a
-# preset, and for such a message nobody asked for, which is an ordinary SMS: the sender of an SMS
-# can be forged (D72). With "store" (the first scan after a flash or reset, which forwards
-# nothing) the query is not required. A comma becomes a dot.
+# R36/R47: a possible reply needs the preset sender and a matching first line.
 nt_amount() {
-    nt_preset_ok && [ "$1" = "$NT_P_FROM" ] && { [ "${3:-}" = store ] || nt_asked; } || return 0
+    nt_preset_ok && [ "$1" = "$NT_P_FROM" ] || return 0
     printf '%s\n' "$2" | sed -n "1s#^[[:space:]]*$NT_P_RE.*#\\$NT_P_AREF#p" | tr , .
 }
 
@@ -1021,13 +1003,10 @@ nt_body() {
     printf '%s' "${_nbt:-$(nt_t sms.notext)}"
 }
 
-# nt_format: the message in NT_FROM, NT_TS, NT_TEXT as the chat shows it (R34, R39, R39a, R39b): the
-# sender in bold, the time, the text in a quote and, for a balance answer, the translation below it.
+# R34/R39a: ordinary SMS retain the sender, time and quote, even if they match the balance pattern.
 nt_format() {
-    _fa=$(nt_amount "$NT_FROM" "$NT_TEXT")
     printf '%s' "$(nt_t sms.fmt "$(nt_sender "$NT_FROM")" "$(nt_when "$(nt_wallstr "$NT_TS")")" \
         "$(nt_body "$NT_TEXT")")"
-    [ -z "$_fa" ] || printf '%s' "$(nt_translate "$NT_TEXT" "$_fa")"
 }
 
 # nt_below AMOUNT THRESHOLD: AMOUNT < THRESHOLD, compared in cents.
@@ -1038,14 +1017,18 @@ nt_below() {
 # nt_note_balance AMOUNT TS: the last known balance and the time it was read (the modem's time of
 # the reply), on flash only when one of them changed (R34c, R39c).
 nt_note_balance() {
-    _nb="$1|$(nt_wallstr "$2")"
-    [ "$(head -n 1 "$NT_LASTBAL" 2>/dev/null)" != "$_nb" ] || return 0
-    # an older reading that turns up late (a backlog in the store) does not replace a newer one
-    _nw=$(nt_wallstr "$2" | tr -cd 0-9)
-    _no=$(head -n 1 "$NT_LASTBAL" 2>/dev/null | cut -d'|' -f2 | tr -cd 0-9)
-    [ -z "$_nw" ] || [ -z "$_no" ] || [ "$_nw" -ge "$_no" ] || return 0
-    mkdir -p "$NT_DIR"
-    printf '%s\n' "$_nb" | lw_write_atomic "$NT_LASTBAL"
+    # shellcheck disable=SC3043  # BusyBox ash supports local.
+    local checked
+    checked=$(nt_wallstr "$2")
+    bal_reading
+    [ "$1|$checked|$NT_P_CUR" != "$BAL_AMOUNT|$BAL_DATE|$BAL_CUR" ] || return 0
+    # R39c: a duplicate amount with an older SMS date does not refresh the displayed date.
+    if [ "$1" = "$BAL_AMOUNT" ] && [ -n "$checked" ] && [ -n "$BAL_DATE" ] &&
+        [ "$(printf '%s\n' "$checked" | tr -cd 0-9)" \
+            -lt "$(printf '%s\n' "$BAL_DATE" | tr -cd 0-9)" ]; then
+        return 0
+    fi
+    bal_write "$1" "$checked"
 }
 
 # nt_pick_balance AMOUNT TS: remembers the newest reply seen while the first run only records the
@@ -1090,19 +1073,15 @@ nt_balance() {
         _below=0
         nt_below "$2" "$NT_LOW" && _below=1
     fi
-    nt_note_balance "$2" "$NT_TS"
     _warn=0
     [ "$_below" = 1 ] && [ -n "$NT_LOW" ] && _warn=1
-    _req=$(nt_get "$NT_RUN/balance_req")
-    if [ -n "$_req" ] && [ $(($(nt_now) - _req)) -le "$NT_BALANCE_WINDOW" ]; then
-        _bid=$(sed -n 2p "$NT_RUN/balance_req" 2>/dev/null)
-        case $_bid in '' | *[!0-9]*) _bid= ;; esac
-        [ ! -f "$NT_RUN/balance_late" ] || _bid=
-        rm -f "$NT_RUN/balance_req" "$NT_RUN/balance_late"
+    if bal_request_read && [ "$BAL_REQUEST" = "$BAL_REPLY" ]; then
+        _bid=$BAL_MSGID
+        [ "$(nt_get "$BAL_RUN/late")" != "$BAL_REQUEST" ] || _bid=
         _btx=$(nt_balance_text "$2" "$_warn")
         [ -z "$_bid" ] || _btx="@@E$_bid@@
 $_btx"
-        nt_enqueue "bal$1" "$_btx"
+        nt_enqueue "bal$1" "$_btx" && rm -f "$BAL_RUN/request"
     elif [ "$_warn" = 1 ] && [ "$_was" != 1 ]; then
         nt_enqueue "bal$1" "$(nt_balance_text "$2" 1)"
     fi
@@ -1132,12 +1111,15 @@ nt_absorb() {
     printf '%s\n' "$1" | jsonfilter -e '@.msg[*]' >"$NT_RUN/msgs"
     while IFS= read -r _m; do
         nt_fields "$_m"
-        _k=$(printf '%s|%s|%s|%s' "$NT_IDX" "$NT_FROM" "$NT_TS" "$NT_TEXT" | md5sum | cut -c1-16)
+        _k=$(bal_key)
         echo "$_k" >>"$_keys"
         if [ "$_first" = 1 ]; then
             echo "$_k" >>"$_seen"
-            _amt=$(nt_amount "$NT_FROM" "$NT_TEXT" store)
-            [ -z "$_amt" ] || nt_pick_balance "$_amt" "$NT_TS"
+            if [ "$BAL_READ" = 0 ] && [ ! -f "$BAL_LAST" ] && [ ! -f "$BAL_RUN/pending" ]; then
+                _amt=$(nt_amount "$NT_FROM" "$NT_TEXT")
+                [ -z "$_amt" ] || nt_pick_balance "$_amt" "$NT_TS"
+            fi
+            nt_absorb_balance "$_k" "$_m"
             continue
         fi
         if grep -qx "$_k" "$NT_DIR/seen"; then
@@ -1154,17 +1136,7 @@ nt_absorb() {
         # a command is only noted here and runs after the seen list is on flash (sc_run), so a
         # REBOOT can never run twice
         sc_collect
-        _amt=$(nt_amount "$NT_FROM" "$NT_TEXT")
-        if [ "$NT_TG" != 1 ]; then
-            # SMS control without Telegram: nothing is queued, the balance only feeds STATUS
-            [ -z "$_amt" ] || nt_note_balance "$_amt" "$NT_TS"
-            continue
-        fi
-        if [ -n "$_amt" ]; then
-            # R104r: a balance answer has its own key letters, so a flood of SMS does not push it out
-            ! nt_in_queue "bal$_k" || continue
-            nt_balance "$_k" "$_amt"
-        else
+        if ! nt_absorb_balance "$_k" "$_m" && [ "$NT_TG" = 1 ]; then
             ! nt_in_queue "$_k" || continue
             nt_enqueue "$_k" "$(nt_format)"
         fi
@@ -1180,6 +1152,24 @@ nt_absorb() {
     fi
     [ "$_scan" = 0 ] || : >"$NT_RUN/sc_scanned"
     rm -rf "$_keys" "$_seen" "$_keys.new" "$NT_RUN/msgs" "$NT_MP"
+}
+
+# R36/R113d: LuCI and the bot qualify the same reply independently of Telegram delivery.
+nt_absorb_balance() {
+    # shellcheck disable=SC3043  # BusyBox ash supports local.
+    local amount rc=0
+    amount=$(nt_amount "$NT_FROM" "$NT_TEXT")
+    [ -n "$amount" ] || return 1
+    bal_accept "$1" "$amount" "$2" || rc=$?
+    [ "$rc" != 1 ] || return 1
+    if [ "$rc" = 2 ]; then
+        # R104k: retry a reading whose write failed, without consuming the modem entry.
+        sed -i "/^$1\$/d" "$_seen"
+        BAL_FINAL=0
+    elif [ "$NT_TG" = 1 ] && ! nt_in_queue "bal$1"; then
+        nt_balance "$1" "$amount"
+    fi
+    return 0
 }
 
 # nt_list_bad (R34h): sms_tool answered with exit code 0, but the list is not readable even after
@@ -1201,6 +1191,10 @@ nt_list_bad() {
 # changed (or every NT_FULL_EVERY passes, for a deletion and an arrival in the same window).
 nt_inbox() {
     if [ ! -f "$NT_RUN/need_recv" ]; then
+        if bal_window && [ "$BAL_AGE" -gt "$BAL_WINDOW" ]; then
+            : >"$NT_RUN/need_recv"
+            return 0
+        fi
         # a long SMS waits for a missing part (R34g): once its time is up, the list is read although
         # the count did not change
         _due=$(nt_get "$NT_RUN/mp_due")
@@ -1218,6 +1212,17 @@ nt_inbox() {
         : >"$NT_RUN/need_recv"
         return 0
     fi
+    if nt_balance_inbox_read; then
+        sc_run
+    fi
+}
+
+# R113b: keep the query generation stable through the modem read and its classification.
+nt_balance_inbox_read() (
+    bal_prepare || return 1
+    exec 7>"$BAL_LOCK" || return 1
+    flock -n 7 || return 1
+    bal_read_started
     _rc=0
     _json=$(timeout "$NT_AT_LIMIT" flock -n "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" -s ME -j recv \
         </dev/null 2>/dev/null) || _rc=$?
@@ -1236,14 +1241,15 @@ nt_inbox() {
         [ "$_rc" != 124 ] || _try=2
         echo "$_try" >"$NT_RUN/need_recv"
         [ "$_try" -lt 2 ] || rm -f "$NT_RUN/need_recv"
-        return 0
+        return 1
     fi
     rm -f "$NT_RUN/need_recv" "$NT_RUN/passes" "$NT_RUN/list_bad" "$NT_RUN/list_warned"
+    bal_read_completed
     nt_absorb "$_json"
-    sc_run
-}
+    bal_read_done || :
+)
 
-# nt_sms_send NUMBER TEXT: the one place that sends an SMS (R27): the preset balance query and the
+# nt_sms_send NUMBER TEXT [locked LIMIT]: the only SMS send (R27), for preset queries and the
 # replies to the SMS admins (R46), under the shared lock. Returns 0 when sent, else sms_tool's exit code (1 for
 # a failure it reports in its output with a zero exit); NT_SEND_OUT holds what it printed. The
 # 2025.08.23 build prints "sms sent sucessfully: N" or "sms not sent, code: N" (strings of the
@@ -1252,8 +1258,12 @@ nt_inbox() {
 # 2026-11-08), and it marks every number of 6 or more digits as international by itself.
 nt_sms_send() {
     NT_SEND_RC=0
-    NT_SEND_OUT=$(timeout "$NT_SEND_LIMIT" flock "$LW_AT_LOCK" \
-        sms_tool -d "$LW_AT_PORT" send "${1#+}" "$2" </dev/null 2>&1) || NT_SEND_RC=$?
+    # shellcheck disable=SC3043  # BusyBox ash supports local.
+    local number="${1#+}" text="$2" lock="${3:-}" limit="${4:-$NT_SEND_LIMIT}"
+    set --
+    [ "$lock" = locked ] || set -- flock "$LW_AT_LOCK"
+    NT_SEND_OUT=$(timeout "$limit" "$@" sms_tool -d "$LW_AT_PORT" send "$number" "$text" \
+        </dev/null 2>&1) || NT_SEND_RC=$?
     if [ "$NT_SEND_RC" = 0 ]; then
         case $NT_SEND_OUT in
             *[Nn][Oo][Tt]\ [Ss][Ee][Nn][Tt]* | *[Ee][Rr][Rr][Oo][Rr]*) NT_SEND_RC=1 ;;
@@ -1262,44 +1272,36 @@ nt_sms_send() {
     return "$NT_SEND_RC"
 }
 
-# nt_balance_query: the balance query of the preset (R27, R47, D47). Fails without a preset; no SMS
-# goes out then (R47a).
-nt_balance_query() {
-    nt_preset_ok || return 1
-    nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT"
-}
-
-# nt_weekly: the Monday balance check from cron (R35); without a threshold there is none (R36), and
-# without a preset for the SIM nothing is sent (R47a).
+# R35: a weekly collision waits on the pending query without requesting a chat answer.
 nt_weekly() {
+    # shellcheck disable=SC3043  # BusyBox ash supports local.
+    local result exit_code
     [ -n "$NT_LOW" ] || return 0
     nt_preset_tick
-    if ! nt_preset_ok; then
-        lw_log "$NT_TAG" "weekly balance check skipped: no operator preset for this SIM"
-        return 0
-    fi
-    _rc=0
-    nt_balance_query || _rc=$?
-    if [ "$_rc" = 0 ]; then
-        nt_now >"$NT_RUN/balance_asked"
-        lw_log "$NT_TAG" "weekly balance check: $NT_P_QTEXT sent to $NT_P_QTO"
-    else
-        lw_log "$NT_TAG" "weekly balance check: sending $NT_P_QTEXT to $NT_P_QTO failed (exit $_rc)"
-    fi
+    result=$(bal_query chat)
+    case ${result%%|*} in
+        ok) lw_log "$NT_TAG" "weekly balance check: $NT_P_QTEXT sent to $NT_P_QTO" ;;
+        rate_limited) ;;
+        no_preset | sim_unknown)
+            lw_log "$NT_TAG" "weekly balance check skipped: no operator preset for this SIM" ;;
+        send_failed)
+            exit_code=${result#*|}
+            lw_log "$NT_TAG" \
+                "weekly balance check: sending $NT_P_QTEXT to $NT_P_QTO failed (exit $exit_code)" ;;
+        *) lw_log "$NT_TAG" "weekly balance check skipped: ${result%%|*}" ;;
+    esac
 }
 
-# nt_balance_tick: tell the chat once when a /balance got no reply in NT_BALANCE_WAIT s; a late
-# reply still counts until NT_BALANCE_WINDOW (R37).
+# R37: a late reply stays eligible, but after the notice it gets its own message.
 nt_balance_tick() {
-    _req=$(nt_get "$NT_RUN/balance_req")
-    [ -n "$_req" ] || return 0
-    _age=$(($(nt_now) - _req))
-    if [ "$_age" -gt "$NT_BALANCE_WINDOW" ]; then
-        rm -f "$NT_RUN/balance_req" "$NT_RUN/balance_late"
-        return 0
-    fi
-    [ "$_age" -ge "$NT_BALANCE_WAIT" ] && [ ! -f "$NT_RUN/balance_late" ] || return 0
-    nt_send "$(nt_t bal.noans "$(nt_h "$NT_P_NAME")" "$_age")" && : >"$NT_RUN/balance_late"
+    # shellcheck disable=SC3043  # BusyBox ash supports local.
+    local age
+    bal_request_read || return 0
+    age=$(($(nt_now) - BAL_REQUEST_TIME))
+    [ "$age" -ge "$NT_BALANCE_WAIT" ] && [ "$age" -le "$BAL_WINDOW" ] || return 0
+    [ "$(nt_get "$BAL_RUN/late")" != "$BAL_REQUEST" ] || return 0
+    nt_send "$(nt_t bal.noans "$(nt_h "$NT_P_NAME")" "$age")" &&
+        printf '%s\n' "$BAL_REQUEST" | lw_write_atomic "$BAL_RUN/late"
 }
 
 # nt_recover_read: cycles, reboots, passive and class of the recovery script (read-only) into
@@ -1321,35 +1323,9 @@ nt_recover_read() {
     done <"$NT_RECOVER_STATE"
 }
 
-# nt_boot_reason: once per boot, at the first pass. A restart somebody asked for in the chat leaves
-# its note on flash (R45a). Otherwise a restart with an unfinished failure that already used a
-# self-repair reboot, and passive mode not yet reached, was the self-repair (R16, R19: in passive
-# mode it no longer reboots); anything else is a power cut or a person (R39c). Kept in RAM, so it
-# costs no flash write. The file holds a code and not a sentence, so /status says it in the chat's
-# language at the moment it is asked (nt_since_line): "power", "selfrepair", "sms NUMBER" or
-# "tg NAME".
-nt_boot_reason() {
-    [ ! -f "$NT_RUN/boot_reason" ] || return 0
-    if nt_rb_pending; then
-        if [ "$(nt_rb_get via)" = sms ]; then
-            printf 'sms %s\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
-        else
-            printf 'tg %s\n' "$(nt_rb_get name)" >"$NT_RUN/boot_reason"
-        fi
-        return 0
-    fi
-    nt_recover_read || :
-    _why=power
-    if [ "$NT_RC_CYCLES" -gt 0 ] && [ "$NT_RC_REBOOTS" -gt 0 ] && [ "$NT_RC_PASSIVE" = 0 ]; then
-        _why=selfrepair
-    fi
-    printf '%s\n' "$_why" >"$NT_RUN/boot_reason"
-}
-
-# nt_boot_reason_text: the sentence for the code in $NT_RUN/boot_reason (see nt_boot_reason), as HTML
-# text; the name or number after the code came from outside (R37g).
+# R39c: words come from the current chat language, with external names escaped.
 nt_boot_reason_text() {
-    _bw=$(head -n 1 "$NT_RUN/boot_reason" 2>/dev/null)
+    _bw=$(head -n 1 "$LW_LINK_BOOT" 2>/dev/null)
     case $_bw in
         selfrepair) nt_t why.self ;;
         "sms "*) nt_t why.sms "$(nt_hd "${_bw#sms }")" ;;
@@ -1358,45 +1334,12 @@ nt_boot_reason_text() {
     esac
 }
 
-# Outage record on flash, $NT_OUT, written at the start (when the failure reaches a second cycle,
-# so one-cycle blips cost no write) and at the end (R40a). Keys: state=open|closed, start (epoch),
-# ntp (clock right at the start), and once closed: dur (s), restarts, start_approx, dur_approx.
-nt_rec_get() { sed -n "s/^$1=//p" "$NT_OUT" 2>/dev/null | head -n 1; }
-
-# nt_rec_open: the record on flash is open, and the outage it holds is not closed in RAM. When the
-# "back" message went but the closed record could not be written (a full overlay), the RAM marker
-# $NT_RUN/out_closed names that outage by its message key, so the message is not sent again every pass
-# and the next outage does not count as a continuation of this one (R104t).
-nt_rec_open() {
-    [ "$(nt_rec_get state)" = open ] &&
-        [ "$(head -n 1 "$NT_RUN/out_closed" 2>/dev/null)" != "out$(nt_rec_get start)" ]
+# R112: take one snapshot so a repair rename cannot mix an open start with a closed duration.
+nt_rec_load() {
+    # R104t: a completed outage is visible while repair retries its atomic flash write.
+    NT_REC=$(cat "$LW_LINK_CLOSING" 2>/dev/null || cat "$LW_LINK_OUTAGE" 2>/dev/null)
 }
-
-# nt_outage_open: the failure reached its second cycle; start and clock state come from the first
-# sighting kept in RAM.
-nt_outage_open() {
-    read -r _os _ons <"$NT_RUN/out_pending"
-    printf 'state=open\nstart=%s\nntp=%s\n' "$_os" "$_ons" | lw_write_atomic "$NT_OUT" || return 0
-    rm -f "$NT_RUN/out_pending" "$NT_RUN/out_closed"
-}
-
-# nt_outage_run: the recovery state shows a failure (cycles > 0). Remembers the largest cycle and
-# reboot counts of this boot in RAM, notes the start at the first sighting.
-nt_outage_run() {
-    [ "$NT_RC_CYCLES" -le "$(nt_get "$NT_RUN/out_cycles" 0)" ] ||
-        echo "$NT_RC_CYCLES" >"$NT_RUN/out_cycles"
-    [ "$NT_RC_REBOOTS" -le "$(nt_get "$NT_RUN/out_reboots" -1)" ] ||
-        echo "$NT_RC_REBOOTS" >"$NT_RUN/out_reboots"
-    ! nt_rec_open || return 0
-    if [ ! -f "$NT_RUN/out_pending" ]; then
-        # a failure first seen already past its first cycle began before we looked (service
-        # restart or reboot): its start is then estimated from the cycle count, as without NTP
-        _ons=0
-        if [ "$NT_RC_CYCLES" -le 1 ] && nt_clock_ok; then _ons=1; fi
-        echo "$(nt_wall) $_ons" >"$NT_RUN/out_pending"
-    fi
-    [ "$NT_RC_CYCLES" -lt 2 ] || nt_outage_open
-}
+nt_rec_get() { printf '%s\n' "$NT_REC" | sed -n "s/^$1=//p" | head -n 1; }
 
 # nt_restarts_text N (R40): how the outage was fixed.
 nt_restarts_text() {
@@ -1407,78 +1350,85 @@ nt_restarts_text() {
     esac
 }
 
-# nt_outage_close: the failure is over (the recovery state is gone) and the record is open: one
-# "Internet back" message into the queue, then the record is closed. Duration and start are exact
-# when the clock was right at both ends; otherwise the duration is the cycle count times the cron
-# period, the start is counted back from now when the clock is right now, and both get a "~"
-# (R40b). A reboot without a failure never gets here: there is no open record then.
-nt_outage_close() {
-    _cs=$(nt_rec_get start)
-    # keyed on the stored start: a cut before the record is closed must not queue a second message
-    _ck=out$_cs
-    _cn=$(nt_rec_get ntp)
-    _cc=$(nt_get "$NT_RUN/out_cycles" 0)
-    _cr=$(nt_get "$NT_RUN/out_reboots" '?')
-    _cw=$(nt_wall)
-    case $_cs in '' | *[!0-9]*) _cs=$_cw _cn=0 ;; esac
-    _sa=0 _da=0
-    if [ "$_cn" = 1 ] && nt_clock_ok; then
-        _cd=$((_cw - _cs))
-    else
-        _da=1
-        _cd=$((_cc * NT_CYCLE))
-        [ "$_cc" -gt 0 ] || _cd=$((_cw - _cs))
-        if [ "$_cn" != 1 ]; then
-            _sa=1
-            ! nt_clock_ok || _cs=$((_cw - _cd))
-        fi
-    fi
-    [ "$_cd" -ge 0 ] || _cd=0
-    _tl=
-    [ "$_sa" = 0 ] || _tl='~'
-    _tw=
-    [ "$_da" = 0 ] || _tw='~'
-    # the message is queued once, here or by an earlier pass; one that cannot be queued stays due
-    nt_in_queue "$_ck" || nt_enqueue "$_ck" "$(nt_t out.back "$_tw$(nt_span "$_cd")" \
-        "$_tl$(nt_when "$(nt_local "$_cs")")" "$(nt_restarts_text "$_cr")")" || return 0
-    # R104t: the outage counts as closed in RAM from here, whether or not the record can be written
-    echo "$_ck" >"$NT_RUN/out_closed"
-    if printf 'state=closed\nstart=%s\ndur=%s\nrestarts=%s\nstart_approx=%s\ndur_approx=%s\n' \
-        "$_cs" "$_cd" "$_cr" "$_sa" "$_da" | lw_write_atomic "$NT_OUT"; then
-        rm -f "$NT_RUN/out_closed"
-    fi
+# R104t: serialize enqueue and marking against the hotplug flusher.
+nt_outage_queue() (
+    flock -n 8 || return 0
+    [ "$(head -n 1 "$NT_RUN/$2" 2>/dev/null)" != "$3" ] || return 0
+    [ "$(lw_link_get "$1" "$NT_OUT_SENT")" != "$4" ] || return 0
+    nt_in_queue "$3" || nt_enqueue "$3" "$5" || return 0
+    printf '%s\n' "$3" >"$NT_RUN/$2"
+    {
+        printf '%s=%s\n' "$1" "$4"
+        for _other in edge back; do
+            [ "$_other" != "$1" ] || continue
+            _value=$(lw_link_get "$_other" "$NT_OUT_SENT")
+            [ -z "$_value" ] || printf '%s=%s\n' "$_other" "$_value"
+        done
+    } | lw_write_atomic "$NT_OUT_SENT" || :
+)
+
+# nt_outage_seen: this start of the bot has looked at the record once (RAM, so each boot looks again).
+nt_outage_seen() {
+    mkdir -p "$NT_RUN"
+    : >"$NT_RUN/out_init"
 }
 
-# nt_2g_on: the 2G backup message is switched on (the default).
+# nt_outage_marks_init: D402. The first look without a record or with an open one leaves an empty
+# sent-mark file, so a record the repair closes before the bot's first pass of a later boot is
+# announced; only a closed record found by a bot that never looked before is adopted.
+nt_outage_marks_init() {
+    [ ! -e "$NT_RUN/out_init" ] && [ ! -e "$NT_OUT_SENT" ] || return 0
+    mkdir -p "$NT_DIR"
+    : | lw_write_atomic "$NT_OUT_SENT" || :
+}
+
+# nt_outage_first_closed: D402. A bot that starts with no sent marks at all (an owner who came from an
+# image without the bot, or the first start after setup) finds a closed record it never watched end;
+# it counts it as announced, so no stale "Internet back" goes. An open record is announced when it
+# closes, as usual, because the first look finds it open. Returns 0 when it dealt with the record.
+nt_outage_first_closed() {
+    [ ! -e "$NT_RUN/out_init" ] || return 1
+    if [ -e "$NT_OUT_SENT" ]; then
+        nt_outage_seen
+        return 1
+    fi
+    (
+        flock -n 8 || exit 1
+        printf '%s\n' "out$_out_id" >"$NT_RUN/out_closed"
+        printf 'back=%s\n' "$_out_id" | lw_write_atomic "$NT_OUT_SENT" || :
+    ) 8>"$NT_RUN/queue.lock" || return 0
+    nt_outage_seen
+    return 0
+}
+
+nt_outage_back() {
+    # R104t: a closed record stays for good; once announced, a pass reads one mark, not the text.
+    [ "$(lw_link_get back "$NT_OUT_SENT")" != "$_out_id" ] || return 0
+    _start_prefix='' _dur_prefix=''
+    [ "$(nt_rec_get start_approx)" = 0 ] || _start_prefix='~'
+    [ "$(nt_rec_get dur_approx)" = 0 ] || _dur_prefix='~'
+    nt_outage_queue back out_closed "out$_out_id" "$_out_id" \
+        "$(nt_t out.back "$_dur_prefix$(nt_span "$(nt_rec_get dur)")" \
+        "$_start_prefix$(nt_when "$(nt_local "$_out_start")")" \
+        "$(nt_restarts_text "$(nt_rec_get restarts)")")" 8>"$NT_RUN/queue.lock"
+}
+
+# R40c: an open record survives EDGE entries in several different boots.
 nt_2g_on() { [ ! -e "$NT_NO2G" ]; }
 
-# nt_edge_tick (R40c): the router is on the EDGE backup in an outage that the record already
-# holds: one "slow" message per outage. The mark goes into the open record after the message is
-# queued, so the second EDGE entry after a ladder reboot (the marker is RAM) stays quiet, and a
-# cut between the two steps can only repeat the message, not lose it. Costs one flash write per
-# outage that gets the message, none when the switch is off.
 nt_edge_tick() {
-    [ -e "$NT_EDGE" ] || return 0
-    nt_rec_open || return 0
-    [ "$(nt_rec_get edge)" != 1 ] || return 0
-    nt_2g_on || return 0
-    _es=$(nt_rec_get start)
-    _en=$(nt_rec_get ntp)
-    case $_es in '' | *[!0-9]*) return 0 ;; esac
-    _et=
-    if [ "$_en" != 1 ]; then
-        _et='~'
-        ! nt_clock_ok || _es=$(($(nt_wall) - NT_RC_CYCLES * NT_CYCLE))
-    fi
-    _ek=edge$(nt_rec_get start)
-    # R104t: the message went once when the RAM marker names this outage, whatever the record says
-    if [ "$(head -n 1 "$NT_RUN/edge_sent" 2>/dev/null)" != "$_ek" ]; then
-        nt_in_queue "$_ek" || nt_enqueue "$_ek" "$(nt_t edge.msg "$(nt_t edge.what)" \
-            "$_et$(nt_when "$(nt_local "$_es")")")" || return 0
-        echo "$_ek" >"$NT_RUN/edge_sent"
-    fi
-    printf 'state=open\nstart=%s\nntp=%s\nedge=1\n' "$(nt_rec_get start)" "$_en" |
-        lw_write_atomic "$NT_OUT" || :
+    [ -e "$NT_EDGE" ] && nt_2g_on || return 0
+    [ "$(lw_link_get edge "$NT_OUT_SENT")" != "$_out_id" ] || return 0
+    nt_recover_read || :
+    nt_outage_queue edge edge_sent "edge$_out_id" "$_out_id" \
+        "$(nt_t edge.msg "$(nt_t edge.what)" "$(nt_outage_since "$_out_start")")" \
+        8>"$NT_RUN/queue.lock"
+}
+
+nt_outage_since() {
+    _since_ntp=$(nt_rec_get ntp)
+    [ "$_since_ntp" = 1 ] || printf '~'
+    nt_when "$(nt_local "$(lw_link_display_start "$1" "$_since_ntp" "$NT_RC_CYCLES")")"
 }
 
 # nt_alert_line ON KEY: one line of the list: a tick when the message is on, the mark OFF otherwise.
@@ -1556,23 +1506,25 @@ nt_alerts_tap() {
     nt_edit "$NT_CBMSG" "$(nt_alerts_text)" "$(nt_alerts_markup)" || :
 }
 
-# nt_outage_tick: one look at the recovery state per pass, read-only unless an outage starts or
-# ends (R34c, R40, R40a). The state file exists exactly while a failure lasts (R21c).
 nt_outage_tick() {
-    nt_boot_reason
-    if [ -f "$NT_RECOVER_STATE" ]; then
-        nt_recover_read
-        # a damaged file (no readable cycles) changes nothing
-        [ "$NT_RC_CYCLES" -gt 0 ] || return 0
-        nt_outage_run
-        nt_edge_tick
+    nt_rec_load || {
+        nt_outage_marks_init
+        nt_outage_seen
         return 0
-    fi
-    if nt_rec_open; then
-        mkdir -p "$NT_DIR"
-        nt_outage_close
-    fi
-    rm -f "$NT_RUN/out_pending" "$NT_RUN/out_cycles" "$NT_RUN/out_reboots"
+    }
+    _out_start=$(nt_rec_get start)
+    lw_link_number "$_out_start" || return 0
+    _out_id=$(nt_rec_get id)
+    _out_id=${_out_id:-$_out_start}
+    case $_out_id in *[!a-zA-Z0-9-]*) return 0 ;; esac
+    case $(nt_rec_get state) in
+        open)
+            nt_outage_marks_init
+            nt_outage_seen
+            nt_edge_tick
+            ;;
+        closed) nt_outage_first_closed || nt_outage_back ;;
+    esac
 }
 
 # Tailscale, the bot's side (SPEC R37, R65 to R69d, R72 to R72d, D140 to D160). The service of the

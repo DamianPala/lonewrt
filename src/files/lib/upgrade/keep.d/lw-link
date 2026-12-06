@@ -1,0 +1,2 @@
+# R112, D402: the outage record is kept; the repair ladder (/etc/wwan-recover.state) starts from zero on a new image.
+/etc/lw-link.outage

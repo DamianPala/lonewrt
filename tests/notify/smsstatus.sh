@@ -39,6 +39,8 @@ rec_state 1 0 hang
 pass
 wall_set '2026-11-07 14:25'
 rec_state 2 0 hang
+# R112: the repair writes the record at the second cycle; the bot only reads it
+rec_open "$(date -u -d '2026-11-07 14:20:00' +%s)"
 pass
 wall_set '2026-11-07 14:52'
 rec_state 7 2 hang
@@ -95,7 +97,7 @@ lw_expect_eq "$(status)" "Home router: internet DOWN, the router is checking. Se
     "offline, no failure counted"
 
 # --- the longest case: a month of failure, limit reached, class account, a long balance
-rm -f /etc/lw-notify/outage
+rm -f /etc/lw-link.outage
 rec_state 9000 2 account 1
 long=$(status)
 [ "${#long}" -gt 100 ] || lw_fail "the long case is not long: $long"
@@ -106,7 +108,7 @@ esac
 case $long in *'2G backup: off.'*) ;; *) lw_fail "2G state lost in the long case: $long" ;; esac
 
 # --- OK: no readings at all, no clock, no network name
-rm -f /etc/wwan-recover.state /tmp/lw-signal.log /etc/lw-notify/lastbal
+rm -f /etc/wwan-recover.state /tmp/lw-signal.log /etc/lw-balance/lastbal
 lw_net up down
 # the router has been on since 11:01 (the uptime must not go back, the service schedules by it)
 echo $(($(date -u -d "2026-11-07 11:01:00" +%s) + $(lw_uptime))) >"$T/wall"

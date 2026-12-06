@@ -50,6 +50,7 @@ runs() {
         "$WR" >>"$T/out" 2>&1 || lw_fail "wwan-recover exited $? in run $run"
         if tail -n +$((_ev + 1)) "$T/events" | grep -q '^reboot'; then
             echo "$run" >>"$T/reboot-runs"
+            sh /etc/rc.common /etc/init.d/lw-firstboot shutdown
             boot_sim
         fi
         lw_uptime_add 300

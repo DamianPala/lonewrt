@@ -91,8 +91,8 @@ lw_expect_eq "$(edit_markup 1)" "$NOKB" "buttons after the tap"
 lw_expect_eq "$(markup_of "$Q")" "$NOKB" "buttons left on the message"
 lw_expect_eq "$(sent)" "$Q" "messages sent by the tap"
 files >"$T/files.after"
-lw_expect_eq "$(grep -vxFf "$T/files.before" "$T/files.after")" "/etc/lw-notify/reboot" \
-    "files written by the restart"
+lw_expect_eq "$(grep -vxFf "$T/files.before" "$T/files.after")" "/etc/lw-link.restart
+/etc/lw-notify/reboot" "files written by the restart"
 lw_expect_eq "$(note name)" Alice "note: name"
 lw_expect_eq "$(note wall)" "$tap_wall" "note: time"
 lw_expect_eq "$(note ntp)" 1 "note: clock synced"
@@ -109,9 +109,14 @@ lw_expect_eq "$(edits)" 1 "edits after a double tap"
 
 # --- the restart itself: nothing at once, the clock is not set yet, then ntpd sets it
 # the fake kernel changes its boot id; the service starts again with the clock unsynced
+sh /etc/rc.common /etc/init.d/lw-firstboot shutdown
 reboot_sim 30
 ntp_off
+boot_wall=$(sed -n 's/^time=//p' /etc/lw-link.restart-ready)
+echo $((boot_wall + 30)) >"$T/wall"
+boot_cause
 wall_set '2026-11-07 11:20'
+
 passes 2
 lw_expect_eq "$(sent)" "$Q" "messages while the clock is not set"
 ntp_on
@@ -130,6 +135,7 @@ passes 3
 lw_expect_eq "$(sent)" $((Q + 2)) "messages after the first one (no repeat)"
 # an ordinary restart (power cut) afterwards: no message, and the reason is the usual one
 reboot_sim 30
+boot_cause
 passes 3
 lw_expect_eq "$(sent)" $((Q + 2)) "messages after a restart nobody asked for"
 tg_push "$TG_CHAT" /status

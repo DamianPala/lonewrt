@@ -1,0 +1,257 @@
+#!/bin/sh
+# The program behind the LuCI page Status > Tailscale (SPEC R115 to R115f, R109a, R109c, R109d, D392,
+# D399, D401, D405). The page runs it with fs.exec_direct, which the ACL file lw-tailscale.json allows
+# call by call, so it is the only way the page reads Tailscale's state, asks for a sign-in link or signs
+# the router out. It runs only Tailscale's own commands, `lw-tailscale link` and `ip route get`, and
+# takes no argument into a shell string. busybox ash.
+#
+#   state     Tailscale's state, one JSON object (R115, R115a to R115c), read-only:
+#               {"ok":true,"code":"not_added"}
+#               {"ok":true,"code":"unavailable"}         starting, stopped, no daemon, no answer
+#               {"ok":true,"code":"added","name":..,"ip":..,"account":..,"expiry":..,"expiry_off":bool,
+#                "now":EPOCH or 0,"path":"lan|wg|tailscale|unknown","lan_ip":..}
+#                                    a value Tailscale does not give is an empty string; `now` is 0
+#                                    until ntpd has set the clock (R115a); `path` is the way this
+#                                    request came, which enables the sign-out button (R115d)
+#   link      a new sign-in link, only for a router that is not added (R115b, D140, D405):
+#               {"ok":true,"code":"link","url":"https://..."}
+#               {"ok":false,"code":"added|unavailable|no_link|refused_link|timeout|busy"}
+#             The link is an https address on a host under tailscale.com, nothing else; it goes to
+#             stdout only, never to syslog or a file (R65f).
+#   signout   `tailscale logout`, only for a request that came over the LAN or wg0, decided here from
+#             the client address of this request and never from what the browser sends (R115d, D392):
+#               {"ok":true,"code":"signed_out|already"}
+#               {"ok":false,"code":"path_tailscale|path_unknown|still_added|unconfirmed|busy"}
+#             Success is only Tailscale's own state `NeedsLogin` after the logout (R115e).
+# Every reply is one line of JSON with exit 0; a call the page never makes prints a usage line on
+# stderr and exits 2. link and signout take one lock; a call that cannot get it in
+# LW_TS_ACTION_WAIT seconds answers `busy`. uhttpd stops a CGI program at 60 s, so the calls add up to
+# less: 5 + 15 + 33 s for a sign-out, 5 + 28 s for a link.
+umask 077
+# the CGI environment's PATH is short; the tests put their stand-ins in front, so only add
+PATH=${PATH:-/bin}:/usr/sbin:/usr/bin:/sbin:/bin
+
+TSBIN=${LW_TS_BIN:-/usr/sbin/lw-tailscale}
+LOCK=${LW_TS_ACTION_LOCK:-/tmp/lw-tailscale-action.lock}
+WAIT=${LW_TS_ACTION_WAIT:-5}
+CALL_LIMIT=${LW_TS_ACTION_CALL:-5}
+SETTLE_CALL=${LW_TS_ACTION_SETTLE_CALL:-3}
+LINK_LIMIT=${LW_TS_ACTION_LINK:-28}
+LOGOUT_LIMIT=${LW_TS_ACTION_LOGOUT:-15}
+SETTLE=${LW_TS_ACTION_SETTLE:-30}
+# the same markers the service reads (lw-tailscale): ntpd's first sync, and the tests' clock
+NTP=${LW_TS_NTP:-/var/state/dnsmasqsec}
+WALL=${LW_TS_WALL:-}
+LOG_TAG=lw-tailscale-action
+
+usage() {
+    echo "usage: lw-tailscale-action state | link | signout" >&2
+    exit 2
+}
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+
+reply() { printf '{"ok":%s,"code":"%s"}\n' "$1" "$2"; }
+
+# ts_status LIMIT: Tailscale's state into BS (BackendState, empty when the daemon gives no answer) and
+# the document into TS_JSON
+ts_status() {
+    TS_JSON=$(timeout -k 1 "$1" tailscale status --json </dev/null 2>/dev/null) || TS_JSON=
+    BS=$(printf '%s\n' "$TS_JSON" | jsonfilter -e '@.BackendState' 2>/dev/null) || BS=
+}
+
+ts_get() { printf '%s\n' "$TS_JSON" | jsonfilter -e "$1" 2>/dev/null || :; }
+
+wall_now() {
+    if [ -n "$WALL" ]; then head -n 1 "$WALL"; else date +%s; fi
+}
+
+# unmap ADDR: an IPv4 address that a dual-stack listener shows as ::ffff:a.b.c.d is the IPv4 address
+unmap() {
+    case $1 in
+        ::[fF][fF][fF][fF]:*.*.*.*) printf '%s\n' "${1#::[fF][fF][fF][fF]:}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+# addr_ok ADDR: only the characters of an IPv4 or IPv6 address, so nothing that `ip` could take for an
+# option or a second argument, and the shape of one family
+addr_ok() {
+    case $1 in '' | *[!0-9A-Fa-f:.]*) return 1 ;; esac
+    case $1 in
+        *:*:*) return 0 ;;
+        *.*.*.*) case $1 in *:* | .* | *.) return 1 ;; esac ;;
+        *) return 1 ;;
+    esac
+}
+
+# path_of: R115d, D392. How this request came, from the client address the CGI environment holds and
+# the route the router would use to answer it, as luci-peeraddr does: the outgoing device of
+# `ip route get REMOTE_ADDR from SERVER_ADDR`. PATH_KIND is `lan` (the LAN bridge), `wg` (wg0),
+# `tailscale` (tailscale0) or `unknown`: no address, an address that is not one, a lookup that fails,
+# any other device. Nothing the browser sends is read.
+path_of() {
+    PATH_KIND=unknown
+    _pa=$(unmap "${REMOTE_ADDR:-}")
+    addr_ok "$_pa" || return 0
+    _fam=-4
+    case $_pa in *:*) _fam=-6 ;; esac
+    _ps=$(unmap "${SERVER_ADDR:-}")
+    if [ -n "$_ps" ]; then
+        addr_ok "$_ps" || return 0
+        _psf=-4
+        case $_ps in *:*) _psf=-6 ;; esac
+        [ "$_psf" = "$_fam" ] || return 0
+        _out=$(ip "$_fam" route get "$_pa" from "$_ps" 2>/dev/null) || return 0
+    else
+        _out=$(ip "$_fam" route get "$_pa" 2>/dev/null) || return 0
+    fi
+    _dev=$(printf '%s\n' "$_out" | head -n 1 |
+        awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+    _lan=$(lan_device)
+    case $_dev in
+        '') ;;
+        "$_lan") PATH_KIND=lan ;;
+        wg0) PATH_KIND=wg ;;
+        tailscale0) PATH_KIND=tailscale ;;
+    esac
+}
+
+# lan_device: the device of the LAN, the bridge of the image (R7)
+lan_device() {
+    _ld=$(uci -q get network.lan.device | tr -cd 'A-Za-z0-9._-')
+    printf '%s\n' "${_ld:-br-lan}"
+}
+
+# link_ok URL: R115b, D405. An https address whose host is tailscale.com or under it, with no user
+# name, no port and nothing outside the characters of the bot's own check (nt_ts_link); anything else
+# is refused, whoever made it
+link_ok() {
+    case $1 in https://*) ;; *) return 1 ;; esac
+    case $1 in *[!A-Za-z0-9._~:/?#@%=\&+,-]*) return 1 ;; esac
+    _lk=${1#https://}
+    _auth=${_lk%%[/?#]*}
+    case $_auth in '' | *[@:]*) return 1 ;; esac
+    # the router's busybox tr has no character classes, and a host name is ASCII
+    # shellcheck disable=SC2018,SC2019
+    _host=$(printf '%s' "$_auth" | tr 'A-Z' 'a-z')
+    case $_host in .* | *..* | *.) return 1 ;; esac
+    case $_host in tailscale.com | *.tailscale.com) return 0 ;; esac
+    return 1
+}
+
+# locked: the lock of link and signout, fd 9; the background `tailscale up` of `lw-tailscale link` is
+# killed before it returns, so nothing keeps the lock
+locked() {
+    exec 9>"$LOCK" || return 1
+    timeout "$WAIT" flock -x 9
+}
+
+do_state() {
+    ts_status "$CALL_LIMIT"
+    case $BS in
+        NeedsLogin) reply true not_added ;;
+        Running) state_added ;;
+        *) reply true unavailable ;;
+    esac
+}
+
+state_added() {
+    _dns=$(ts_get '@.Self.DNSName')
+    _name=$(printf '%s' "${_dns%%.*}" | tr -cd 'A-Za-z0-9-')
+    _ip=$(ts_get '@.Self.TailscaleIPs[*]' | grep -m 1 '^100\.' | tr -cd '0-9.')
+    _acct=$(ts_get '@.CurrentTailnet.Name' | tr -cd 'A-Za-z0-9@._-')
+    # R115a: no date means key expiry is off (as the service reads it); a date that is none is unknown
+    _exp=$(ts_get '@.Self.KeyExpiry')
+    _off=false
+    case $_exp in
+        '' | 0001-*) _off=true _exp= ;;
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*)
+            _exp=$(printf '%s' "$_exp" | tr -cd '0-9TZ:.+-')
+            ;;
+        *) _exp= ;;
+    esac
+    _now=0
+    [ -f "$NTP" ] && _now=$(wall_now)
+    path_of
+    _lanip=$(uci -q get network.lan.ipaddr | head -n 1 | tr -cd '0-9.')
+    printf '{"ok":true,"code":"added","name":"%s","ip":"%s","account":"%s","expiry":"%s","expiry_off":%s,"now":%s,"path":"%s","lan_ip":"%s"}\n' \
+        "$_name" "$_ip" "$_acct" "$_exp" "$_off" "$_now" "$PATH_KIND" "$_lanip"
+}
+
+do_link() {
+    locked || { reply false busy; return 0; }
+    ts_status "$CALL_LIMIT"
+    case $BS in
+        Running) reply false added; return 0 ;;
+        NeedsLogin) ;;
+        *) reply false unavailable; return 0 ;;
+    esac
+    _rc=0
+    _out=$(timeout -k 1 "$LINK_LIMIT" "$TSBIN" link 2>/dev/null </dev/null) || _rc=$?
+    case $_rc in
+        0) ;;
+        124 | 137 | 143) reply false timeout; return 0 ;;
+        2) reply false added; return 0 ;;
+        *) reply false no_link; return 0 ;;
+    esac
+    _url=$(printf '%s\n' "$_out" | head -n 1)
+    if link_ok "$_url"; then
+        printf '{"ok":true,"code":"link","url":"%s"}\n' "$_url"
+    else
+        reply false refused_link
+    fi
+}
+
+do_signout() {
+    path_of
+    case $PATH_KIND in
+        lan | wg) ;;
+        tailscale)
+            lw_log "$LOG_TAG" "sign-out refused: the request came over Tailscale"
+            reply false path_tailscale
+            return 0
+            ;;
+        *)
+            lw_log "$LOG_TAG" "sign-out refused: the way of the request is not known"
+            reply false path_unknown
+            return 0
+            ;;
+    esac
+    locked || { reply false busy; return 0; }
+    ts_status "$CALL_LIMIT"
+    case $BS in
+        NeedsLogin) reply true already; return 0 ;;
+        Running) ;;
+        *) reply false unconfirmed; return 0 ;;
+    esac
+    timeout -k 1 "$LOGOUT_LIMIT" tailscale logout </dev/null >/dev/null 2>&1 || :
+    # R115e: only Tailscale's own state counts. NeedsLogin is a sign-out; Running is none; Stopped,
+    # Starting or no answer may be a moment on the way, so the state is read again until SETTLE ends
+    _end=$(($(lw_uptime) + SETTLE))
+    while :; do
+        ts_status "$SETTLE_CALL"
+        case $BS in
+            NeedsLogin)
+                lw_log "$LOG_TAG" "signed out from the LuCI page ($PATH_KIND)"
+                reply true signed_out
+                return 0
+                ;;
+            Running)
+                reply false still_added
+                return 0
+                ;;
+        esac
+        [ "$(lw_uptime)" -lt "$_end" ] || break
+        sleep 1
+    done
+    reply false unconfirmed
+}
+
+case ${1:-}:$# in
+    state:1) do_state ;;
+    link:1) do_link ;;
+    signout:1) do_signout ;;
+    *) usage ;;
+esac

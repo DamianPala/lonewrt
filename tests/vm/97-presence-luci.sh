@@ -2,7 +2,7 @@
 # The LuCI page Status > Presence (R87 to R87i, R84c, R79b, D255) in a real browser against the real LuCI
 # of the image: the switch (off shows only the switch), a made-up history fed into the guest, the page
 # at 360 px and at desktop width with its texts, cards, stays, 12 calendars, hour grid, alert switch,
-# device list and CSV, a class change that makes the figures again, the confirmation before presence
+# device list with its name fields (R117) and CSV, a class change that makes the figures again, the confirmation before presence
 # goes off (cancel keeps everything, yes deletes it), and that the page runs only its one program.
 # Screenshots go to $LWVM_SHOTS (default $VMWORK/shots/presence-luci). Needs agent-browser (SKIP without it)
 # and the host's curl and jq. All names, MACs and numbers are made up.
@@ -50,7 +50,8 @@ vm_init
 vm_start --https
 must "guest boots" vm_wait_ready
 PORT=$(cat "$RUN/https_port")
-URL=https://127.0.0.1:$PORT/cgi-bin/luci/admin/status/presence
+BASE=https://127.0.0.1:$PORT
+URL=$BASE/cgi-bin/luci/admin/status/presence
 ROOTPW=$(card_value root)
 [ -n "$ROOTPW" ] || { echo "no root= in the password card" >&2; finish; }
 
@@ -70,19 +71,7 @@ gcheck "presence is off in the generic image (D259)" '[ "$(uci get lw_state.sett
 viewport 1280 1600
 ab open "$URL" >/dev/null
 wait_for 'document.querySelector("input[name=luci_password]") !== null' 30 || finish
-# the login form renders in steps and a click can land before it is ready: fill and submit until in
-login() {
-    local ref
-    for _ in 1 2 3 4 5; do
-        ab fill 'input[name=luci_username]' root >/dev/null
-        ab fill 'input[name=luci_password]' "$ROOTPW" >/dev/null
-        ref=$(ab snapshot -i | sed -n 's/.*button "Log in" \[ref=\(e[0-9]*\)\].*/\1/p' | head -n 1)
-        if [ -n "$ref" ]; then ab click "@$ref" >/dev/null; else ab press Enter >/dev/null; fi
-        wait_for 'document.querySelector("input[name=luci_password]") === null' 12 && return 0
-    done
-    return 1
-}
-must "login to LuCI" login
+must "login to LuCI" luci_browser_login root "$ROOTPW"
 check "Status > Presence opens after the login" wait_for 'document.querySelector("[data-lw=switch]") !== null' 60
 check "the menu has Presence under Status" is 'document.body.innerText.includes("Presence")'
 check "off: the switch says so and is not checked" is 'document.querySelector("[data-lw=switch]").checked === false'
@@ -137,7 +126,7 @@ for t in 'Presence is on' \
     'A stay is the time someone lived in the flat, from arrival until everyone left.' 'The CSV has all stays and every hour.' \
     'someone there' 'short visit' 'no data' 'hour by hour' 'someone here: quiet' 'busy (stronger colour = longer activity, the TV counts too)' \
     'Telegram messages' 'Someone arrived' 'Flat empty again' \
-    'Devices, last 30 days' 'TV living room' 'iPhone 15' 'Data use per device: Services › Bandwidth Monitor.' 'Download CSV'; do
+    'Devices, last 30 days' 'Names save automatically, up to 24 characters. Clear the field to use the device'"'"'s original name.' 'Data use per device: Services › Bandwidth Monitor.' 'Download CSV'; do
     check "text: $t" has_text "$t"
 done
 check "the now card: someone there since, two devices (R87a)" is '/^Now\nSomeone there\nsince .+ · 2 devices/.test(document.querySelector("[data-lw=card-now]").innerText)'
@@ -167,17 +156,19 @@ check "the no-data line in the words of R82a" is '/^No data: .+\.$/.test(documen
 gnote 'uci show lw_state'
 check "the alert switches are off by default (R85, R87e)" is '[...document.querySelectorAll("[data-lw^=alert-]")].length === 2 && [...document.querySelectorAll("[data-lw^=alert-]")].every((c) => c.checked === false)'
 check "the generic image has no Telegram keys: the line says so (R87e)" has_text 'Telegram is not set up in this image.'
-check "the device list: name, MAC, link, seen, one select (R87f)" is '
-  (() => { const r = [...document.querySelectorAll("[data-lw=devices] .lwp-dev[data-mac]")]; const tv = r.find((x) => x.innerText.includes("TV living room"));
+check "the device list: name field, MAC, link, seen, one select (R87f, R117)" is '
+  (() => { const r = [...document.querySelectorAll("[data-lw=devices] .lwp-dev[data-mac]")]; const tv = r.find((x) => x.getAttribute("data-mac") === "00:11:22:00:00:01");
     return r.length === 6 && tv && /00:11:22:00:00:01 · /.test(tv.innerText) && /always/.test(tv.innerText) &&
+      r.every((x) => x.querySelectorAll("input[data-lw=name]").length === 1) && tv.querySelector("input[data-lw=name]").value.endsWith("TV living room") &&
+      r.find((x) => x.getAttribute("data-mac") === "A2:AA:AA:00:00:01").querySelector("input[data-lw=name]").value === "iPhone 15" &&
       r.every((x) => x.querySelectorAll("select").length === 1) && r.every((x) => /(Auto \((home|guest)\)|Home|Guest)/.test(x.querySelector("select").selectedOptions[0].innerText)); })()'
 check "the TV is Auto (home), a phone Auto (guest)" is '
-  (() => { const o = (n) => [...document.querySelectorAll(".lwp-dev[data-mac]")].find((x) => x.innerText.includes(n)).querySelector("select").selectedOptions[0].innerText;
-    return o("TV living room") === "Auto (home)" && o("iPhone 15") === "Auto (guest)"; })()'
-check "R89: a device name with HTML is text, in the device list and in the Now card, and nothing ran" is '
+  (() => { const o = (m) => document.querySelector(".lwp-dev[data-mac=\"" + m + "\"] select").selectedOptions[0].innerText;
+    return o("00:11:22:00:00:01") === "Auto (home)" && o("A2:AA:AA:00:00:01") === "Auto (guest)"; })()'
+check "R89, R117: a device name with HTML is text, in the name field and in the Now card, and nothing ran" is '
   (() => { const evil = "<img src=x onerror=window.lwpXss=1>TV living room";
-    const name = document.querySelector(".lwp-dev[data-mac=\"00:11:22:00:00:01\"] .lwp-name");
-    return window.lwpXss === undefined && document.querySelectorAll(".lwp img").length === 0 && !!name && name.textContent === evil &&
+    const name = document.querySelector(".lwp-dev[data-mac=\"00:11:22:00:00:01\"] input[data-lw=name]");
+    return window.lwpXss === undefined && document.querySelectorAll(".lwp img").length === 0 && !!name && name.value === evil &&
       document.querySelector("[data-lw=card-now] .lwp-s").textContent.includes(evil); })()'
 check "no traffic column in the page (D236)" is '!/\b(GB|MB|KB)\b|bytes/i.test(document.querySelector(".lwp").innerText)'
 check "no horizontal scroll of the page at desktop width" is 'document.documentElement.scrollWidth <= window.innerWidth'
@@ -206,9 +197,10 @@ check "the cards stack in one column" is '
   (() => { const c = [...document.querySelectorAll(".lwp-cards .lwp-card")].map((e) => Math.round(e.getBoundingClientRect().left)); return c.length === 3 && new Set(c).size === 1; })()'
 check "the stays table stacks: no header row, each cell labelled" is '
   getComputedStyle(document.querySelector(".lwp-stays thead")).display === "none" && getComputedStyle(document.querySelector(".lwp-stays td")).display === "flex"'
-check "the device fields stack and names can wrap" is '
+check "the device fields stack and the name field is as wide as its row (R87h, R117)" is '
   (() => { const r = document.querySelector(".lwp-dev[data-mac]"); const k = [...r.children].map((e) => Math.round(e.getBoundingClientRect().top));
-    return new Set(k).size === k.length && getComputedStyle(r.querySelector(".lwp-name")).overflowWrap === "anywhere"; })()'
+    const f = r.querySelector("input[data-lw=name]").getBoundingClientRect(); const w = r.getBoundingClientRect();
+    return new Set(k).size === k.length && f.right <= window.innerWidth && f.width >= w.width - 40; })()'
 check "the hour grid scrolls sideways inside its box" is '
   (() => { const b = document.querySelector("[data-lw=hours]"); return b.scrollWidth > b.clientWidth + 100 && getComputedStyle(b).overflowX === "auto"; })()'
 check "the hour labels stay in view when the grid is scrolled to its end" is '
@@ -231,7 +223,7 @@ check "stored in the classes file of the router (R79b)" vm_wait_for 'grep -q "^0
 # and never an empty page; the line "Updating the figures…" is there while the old ones stand
 class_state='(() => { const q = (s) => document.querySelector(s); if (q("[data-lw=preparing]")) return "preparing";
   if (!q("[data-lw=card-now]") || !q("[data-lw=stays]")) return "no figures";
-  const dev = [...document.querySelectorAll(".lwp-dev[data-mac]")].find((x) => x.innerText.includes("TV living room"));
+  const dev = q(".lwp-dev[data-mac=\"00:11:22:00:00:01\"]");
   if (!dev || dev.querySelector("select").value !== "guest") return "select not Guest";
   return q("[data-lw=updating]") ? "updating" : "done"; })()'
 watch_class_change() {
@@ -252,7 +244,7 @@ check "R83j: the select shows Guest at once and the old figures stay until the n
 check "the new figures: the TV is a guest device now" wait_for '/· 3 devices/.test(document.querySelector("[data-lw=card-now]").innerText)' 20
 check "the stay that goes on counts the TV as a third device, the select shows Guest" is '
   document.querySelector("[data-lw=stays] tbody tr").children[3].innerText.trim() === "3" &&
-  [...document.querySelectorAll(".lwp-dev[data-mac]")].find((x) => x.innerText.includes("TV living room")).querySelector("select").value === "guest"'
+  document.querySelector(".lwp-dev[data-mac=\"00:11:22:00:00:01\"] select").value === "guest"'
 shot 4-class-guest
 ab select '.lwp-dev[data-mac="00:11:22:00:00:01"] select' auto >/dev/null
 check "back to Auto: the classes file has no line for it" vm_wait_for '! grep -q "^001122000001" /etc/lw-presence/classes 2>/dev/null' 30
@@ -272,6 +264,23 @@ vm_sh 'uci set lonewrt.notify.token=111111:made-up-token; uci set lonewrt.notify
 ab reload >/dev/null
 check "with Telegram keys: Off by default. Saved as soon as you tick a box (R87e)" wait_for 'document.querySelector("[data-lw=alerts]") !== null && document.querySelector("[data-lw=alerts]").innerText.includes("Off by default. Saved as soon as you tick a box; the bot has the same switches in ⚙️ Settings.")' 60
 vm_sh 'uci delete lonewrt.notify.token; uci delete lonewrt.notify.chat; uci commit lonewrt' >/dev/null
+
+# --- a device name (R117, D397, D404): through the real ACL and rpcd into the bot's store -----------------------------
+# the history gave every device an owner's name (the file above); the fifth is the one this part changes
+NAMEMAC=a6:ee:ee:00:00:05
+NAMEF='.lwp-dev[data-mac="A6:EE:EE:00:00:05"] input[data-lw=name]'
+check "the name field holds the owner's name" is "document.querySelector('$NAMEF').value === 'Xiaomi 13'"
+ab fill "$NAMEF" 'Kitchen TV' >/dev/null
+ab press Enter >/dev/null
+check "Enter saves the name in the file of the bot's names (R50a)" vm_wait_for "awk -F'\\t' '\$1 == \"$NAMEMAC\" && \$2 == \"Kitchen TV\" { f = 1 } END { exit !f }' /etc/lw-notify/devnames" 30
+check "and the field shows ✓ Saved" wait_for 'document.querySelector(".lwp-dev[data-mac=\"A6:EE:EE:00:00:05\"] .lwp-saved") !== null' 20
+ab reload >/dev/null
+check "the reloaded page shows the name" wait_for "document.querySelector('$NAMEF') !== null && document.querySelector('$NAMEF').value === 'Kitchen TV'" 60
+ab fill "$NAMEF" '' >/dev/null
+ab press Enter >/dev/null
+check "an emptied field removes the name from the file" vm_wait_for "! grep -q '^$NAMEMAC' /etc/lw-notify/devnames" 30
+check "and the placeholder is the name without the owner's" wait_for "document.querySelector('$NAMEF').value === '' && document.querySelector('$NAMEF').placeholder === 'Unknown device (…00:05)'" 20
+gcheck "the other devices keep their names" 'grep -q "^a2:aa:aa:00:00:01" /etc/lw-notify/devnames && [ "$(wc -l </etc/lw-notify/devnames)" = 5 ]'
 
 # --- turning presence off asks first (R84c, D260, D279) ---------------------------------------------------------------
 ab click '[data-lw=switch]' >/dev/null
@@ -295,6 +304,7 @@ ab click '[data-lw=off-confirm]' >/dev/null
 check "yes: presence is off and the data are gone from flash and RAM (R84c)" vm_wait_for \
     '[ "$(uci get lw_state.settings.presence)" = 0 ] && [ ! -e /etc/lw-presence ] && ! grep -q "lw-presence sample" /etc/crontabs/root &&
      [ -z "$(ls /tmp/lw-presence 2>/dev/null | grep -v "\.lock$")" ]' 60
+gcheck "presence off keeps the device names (D404)" '[ "$(wc -l </etc/lw-notify/devnames)" = 5 ]'
 check "the page shows the switch only" wait_for 'document.querySelector("[data-lw=switch]").checked === false && document.querySelector("[data-lw=stays]") === null' 30
 shot 6-off-again
 

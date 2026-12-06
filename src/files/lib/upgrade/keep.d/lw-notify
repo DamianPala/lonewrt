@@ -3,6 +3,7 @@
 /etc/lw-notify/data-since
 /etc/lw-notify/no-2g
 /etc/lw-notify/started
+/etc/lw-notify/outage-sent
 /etc/nlbwmon/
 /root/openwrt.log
 /root/log/

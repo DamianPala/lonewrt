@@ -71,7 +71,7 @@ passes 2
 balance_asked
 sms_in 3 1466 '11/05/26 09:12:00' 'Imate: 12.40 do 05.01.; '
 passes 2
-lw_expect_eq "$(cat /etc/lw-notify/lastbal)" "12.40|2026-11-07 11:30" "newest reading kept"
+lw_expect_eq "$(cut -d'|' -f1,2 /etc/lw-balance/lastbal)" "12.40|2026-11-07 11:30" "newest reading kept"
 
 # no signal reading: the lines stay and say unknown (R39c); no Wi-Fi answer either
 rm -f /tmp/lw-signal.log
@@ -156,10 +156,13 @@ rm -f /tmp/lw-edge
 echo 6,0,0 >"$T/modem/zsnt"
 lw_net up down
 
-# the restart reason (R39c): decided at the first pass after the boot and kept; a failure that
-# already used a self-repair reboot means the self-repair did it, passive mode means a person
-lw_reboot_sim 120
+# R112a: a repair reboot is attributed by the boot record, not by ladder state.
+wall_set '2026-11-07 11:20'
+sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/link-records.sh; lw_link_restart selfrepair'
+sh /etc/rc.common /etc/init.d/lw-firstboot shutdown
+reboot_sim 120
 wall_set '2026-11-07 11:22'
+boot_cause
 printf 'cycles=8\nreboots=1\nclass=hang\npassive=0\nuptime=900\n' >/etc/wwan-recover.state
 sig_line -86dBm 4.6dB
 ntp_on
@@ -169,10 +172,11 @@ s=$(status)
 lw_expect_eq "$(line_of "$s" '⏱')" "⏱ Up 2 min, since today 11:20 (restarted by self-repair)" "self-repair"
 rm -f /etc/wwan-recover.state
 # the file holds the reason as a code, which /status words in the chat's language (R91)
-lw_expect_grep /tmp/lw-notify/boot_reason "selfrepair"
+lw_expect_grep /tmp/lw-link.boot "selfrepair"
 lw_expect_eq "$(line_of "$(status)" '⏱')" "⏱ Up 2 min, since today 11:20 (restarted by self-repair)" "kept"
 lw_reboot_sim 120
 wall_set '2026-11-07 11:22'
+boot_cause
 printf 'cycles=50\nreboots=6\nclass=hang\npassive=1\nuptime=900\n' >/etc/wwan-recover.state
 ntp_on
 pass
@@ -220,20 +224,20 @@ lw_expect_eq "$(line_of "$(status)" '⏱')" "⏱ Up 3 d 15 h, since 11 Nov 16:58
 bal_line() { line_of "$(status)" '💶'; }
 wall_set '2026-11-15 07:58'
 lw_uptime_set 1500
-printf '0.31|2026-11-14 07:59\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-14 07:59|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked yesterday 07:59)" "23 h 59 min old"
-printf '0.31|2026-11-14 07:57\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-14 07:57|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked yesterday 07:57, 1 day ago)" "just over a day old"
-printf '0.31|2026-11-13 20:00\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-13 20:00|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 13 Nov 20:00, 2 days ago)" "over a day, the day before yesterday"
-printf '0.31|2026-11-09 10:00\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-11-09 10:00|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 9 Nov 10:00, 6 days ago)" "six dates back"
-printf '0.31|2026-10-25 10:00\n' >/etc/lw-notify/lastbal
+printf '0.31|2026-10-25 10:00|EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 25 Oct 10:00, 21 days ago)" "across a month"
 ntp_off
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked 25 Oct 10:00)" "old reading, unsynced clock"
 ntp_on
-printf '0.31|\n' >/etc/lw-notify/lastbal
+printf '0.31||EUR|29702\n' >/etc/lw-balance/lastbal
 lw_expect_eq "$(bal_line)" "💶 Balance: 0.31 EUR (checked unknown)" "reading without a time"
 expect_all_html
 echo ok

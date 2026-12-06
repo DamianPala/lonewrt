@@ -18,7 +18,8 @@
 				"/usr/libexec/lw-presence-action alert arrived off": [ "exec" ],
 				"/usr/libexec/lw-presence-action alert empty on": [ "exec" ],
 				"/usr/libexec/lw-presence-action alert empty off": [ "exec" ],
-				"/usr/libexec/lw-presence-action class *": [ "exec" ]
+				"/usr/libexec/lw-presence-action class *": [ "exec" ],
+				"/usr/libexec/lw-presence-action name *": [ "exec" ]
 			}
 		}
 	}

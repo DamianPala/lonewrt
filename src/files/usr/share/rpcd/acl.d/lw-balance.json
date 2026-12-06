@@ -1,0 +1,18 @@
+{
+    "lw-balance": {
+        "description": "Read the mobile balance and request an update",
+        "read": {
+            "cgi-io": ["exec"],
+            "file": {
+                "/usr/libexec/lw-balance-action state": ["exec"]
+            }
+        },
+        "write": {
+            "cgi-io": ["exec"],
+            "file": {
+                "/usr/libexec/lw-balance-action query": ["exec"],
+                "/usr/libexec/lw-balance-action poll": ["exec"]
+            }
+        }
+    }
+}

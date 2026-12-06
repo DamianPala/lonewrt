@@ -4,13 +4,16 @@
 'require fs';
 'require ui';
 
-/* Status > Presence (SPEC R87 to R87i, R84c, D228, D255, D324 to D326). English only (R91d). Everything it reads or
+/* Status > Presence (SPEC R87 to R87i, R84c, R117, D228, D255, D324 to D326, D397, D404). English only (R91d). Everything it reads or
    changes goes through /usr/libexec/lw-presence-action, called with fs.exec_direct. */
 
 var ACTION = '/usr/libexec/lw-presence-action';
 var RETRY_MS = 10000;
 var RETRY_MAX = 6;
 var SAVED_MS = 2500;
+/* a cap on what the field takes, far above the 24 characters the router keeps (a character outside the BMP is two
+   units here and one there, R117), so a pasted page does not travel as an argument */
+var NAME_MAX_INPUT = 200;
 var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /* colours live in CSS (lwp-c-*), never inline, so LuCI's dark mode can swap them (R87, D324) */
@@ -27,8 +30,8 @@ var CSS = [
 	'.lwp [data-lw=body] > .lwp-note { color: inherit; opacity: .8 }',
 	'.lwp .lwp-lede { color: inherit; opacity: .8; max-width: 760px; margin: 0 0 14px }',
 	'.lwp .lwp-error { color: #8a1c1c; background: #fdecea; border-radius: 6px; padding: 6px 10px; font-weight: 600; margin: 0 0 10px }',
-	'.lwp .lwp-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; font-weight: 600; margin-bottom: 8px }',
-	'.lwp input[type=checkbox] { width: 20px; height: 20px; margin: 0 }',
+	'.lwp .lwp-switch { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin-bottom: 8px }',
+	'.lwp input[type=checkbox] { margin: 0 }',
 	'.lwp .lwp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 0 0 18px }',
 	'.lwp .lwp-card, .lwp .lwp-sec { color: #1c2630; background: #fff; border: 1px solid #dde3e9; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 8px }',
 	'.lwp .lwp-sec { margin: 0 0 18px; padding: 18px; gap: 12px }',
@@ -64,10 +67,11 @@ var CSS = [
 	'.lwp .lwp-opt { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px }',
 	'.lwp .lwp-dev { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 8px 10px; border-bottom: 1px solid #eef1f4 }',
 	'.lwp .lwp-dev.lwp-dh { color: #4a5866; font-size: 12px; font-weight: 600; border-bottom-color: #dde3e9 }',
-	'.lwp .lwp-name { font-weight: 500; overflow-wrap: anywhere }',
+	'.lwp .lwp-namew { display: flex; align-items: center; gap: 8px }',
+	'.lwp .lwp-namew input[type=text] { flex: 1 1 auto; width: 100%; min-width: 0; max-width: 280px; height: 36px }',
+	'.lwp .lwp-namew .lwp-saved { margin: 0; white-space: nowrap }',
 	'.lwp .lwp-mac { font: 11px monospace; color: #4a5866 }',
 	'.lwp select { width: 100%; min-height: 36px }',
-	'.lwp button.lwp-btn { min-height: 44px; padding: 0 16px; border: 1px solid #2171b5; border-radius: 6px; background: #fff; color: #1a5a92; font-weight: 600; cursor: pointer }',
 	'.lwp .lwp-btns { display: flex; flex-wrap: wrap; gap: 10px }',
 	'.lwp .lwp-c-stay { background: #1f5f99 }',
 	'.lwp .lwp-c-visit { background: #9ec5e8 }',
@@ -91,7 +95,6 @@ var CSS = [
 	'[data-darkmode="true"] .lwp .lwp-error { color: #ffb4ab; background: #5c1f1a }',
 	'[data-darkmode="true"] .lwp .lwp-sw, [data-darkmode="true"] .lwp .lwp-day { border-color: #4a4a4a }',
 	'[data-darkmode="true"] .lwp .lwp-day.lwp-today { border-color: #ffffff }',
-	'[data-darkmode="true"] .lwp button.lwp-btn { background: transparent; border-color: #4a90d0; color: #8cc4f0 }',
 	'[data-darkmode="true"] .lwp .lwp-c-stay { background: #4a90d0 }',
 	'[data-darkmode="true"] .lwp .lwp-c-visit { background: #2c5578 }',
 	'[data-darkmode="true"] .lwp .lwp-c-empty, [data-darkmode="true"] .lwp .lwp-c-l-, [data-darkmode="true"] .lwp .lwp-c-le { background: #3a3a3a; border-color: #3a3a3a }',
@@ -111,7 +114,11 @@ var CSS = [
 	'.lwp .lwp-stays td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 3px 10px }',
 	'.lwp .lwp-stays td::before { content: attr(data-label); color: #4a5866 }',
 	'.lwp .lwp-dev { grid-template-columns: minmax(0, 1fr) }',
+	'.lwp .lwp-namew input[type=text] { max-width: none }',
 	'.lwp .lwp-dev.lwp-dh { display: none }',
+	/* the 44 px touch targets belong to the phone layout of R87h; on a wide screen the buttons and the switch have LuCI's own size */
+	'.lwp .lwp-switch { min-height: 44px }',
+	'.lwp .lwp-btn { flex: 1 1 100%; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center }',
 	'}'
 ].join('\n');
 
@@ -173,7 +180,7 @@ function legendItem(bg, text, extra) {
 }
 
 function notify(text) {
-	ui.addNotification(null, E('p', text), 'danger');
+	ui.addNotification(null, E('p', {}, [text]), 'danger');
 }
 
 /* the cards (R87a) */
@@ -340,6 +347,40 @@ function alertsSection(ctx, d) {
 }
 
 /* the devices (R87f) */
+function ownerOf(dev) {
+	return dev.owner || '';
+}
+
+/* R117: the field holds the owner's name; its placeholder is the name without it (the DHCP name or the end of the
+   MAC address, `base`), so a cleared field shows what the device is called without the owner, never an older owner's
+   name. A save that is on its way shows the text that was asked for, a text being typed survives a repaint (drafts). */
+function nameField(ctx, dev) {
+	var pend = ctx.pending['name:' + dev.mac];
+	var shown = pend ? pend.want : (ctx.drafts.hasOwnProperty(dev.mac) ? ctx.drafts[dev.mac] : ownerOf(dev));
+	return E('input', {
+		'type': 'text',
+		'class': 'cbi-input-text',
+		'data-lw': 'name',
+		'value': shown,
+		'placeholder': dev.base || dev.name,
+		'maxlength': NAME_MAX_INPUT,
+		'autocomplete': 'off',
+		'aria-label': 'Device name for ' + dev.mac,
+		'disabled': pend ? '' : null,
+		'input': function(ev) { ctx.drafts[dev.mac] = ev.target.value; },
+		'keydown': function(ev) {
+			if (ev.key === 'Enter') {
+				ev.preventDefault();
+				onName(ctx, dev, ev.target);
+			}
+		},
+		'blur': function(ev) {
+			if (!ctx.painting)
+				onName(ctx, dev, ev.target);
+		}
+	});
+}
+
 function deviceRow(ctx, dev) {
 	var pend = ctx.pending['dev:' + dev.mac], shown = pend ? pend.want : dev.setting, opts = [
 		['auto', 'Auto (' + dev.class + ')'],
@@ -350,7 +391,7 @@ function deviceRow(ctx, dev) {
 	});
 	return E('div', { 'class': 'lwp-dev', 'data-mac': dev.mac }, [
 		E('div', {}, [
-			E('div', { 'class': 'lwp-name' }, [dev.name]),
+			E('div', { 'class': 'lwp-namew' }, [nameField(ctx, dev)]),
 			E('div', { 'class': 'lwp-mac' }, [dev.mac + ' · ' + (dev.link === 'cable' ? 'cable' : 'Wi-Fi')])
 		]),
 		E('div', {}, [seenText(dev)]),
@@ -364,7 +405,8 @@ function devicesSection(ctx, d) {
 		rows = [E('p', {}, 'No devices seen in the last 30 days.')];
 	return E('section', { 'class': 'lwp-sec', 'data-lw': 'devices' }, [
 		E('h3', {}, 'Devices, last 30 days'),
-		E('div', {}, [E('div', { 'class': 'lwp-dev lwp-dh' }, [E('span', {}, 'Device'), E('span', {}, 'Seen'), E('span', {}, 'Class')])].concat(rows)),
+		E('div', {}, [E('div', { 'class': 'lwp-dev lwp-dh' }, [E('span', {}, 'Device name'), E('span', {}, 'Seen'), E('span', {}, 'Class')])].concat(rows)),
+		E('p', { 'class': 'lwp-note', 'data-lw': 'names-note' }, ['Names save automatically, up to 24 characters. Clear the field to use the device\'s original name.' + (d.alerts && d.alerts.telegram ? ' Telegram uses the same names.' : '')]),
 		E('p', { 'class': 'lwp-note' }, 'Data use per device: Services › Bandwidth Monitor.')
 	]);
 }
@@ -372,7 +414,7 @@ function devicesSection(ctx, d) {
 /* Download CSV (R87g): the two files of the bot, one button each so a browser asks once per file */
 function csvSection() {
 	function button(kind, text) {
-		return E('button', { 'type': 'button', 'class': 'lwp-btn', 'data-lw': 'csv-' + kind, 'click': function() { download(kind); } }, text);
+		return E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral lwp-btn', 'data-lw': 'csv-' + kind, 'click': function() { download(kind); } }, text);
 	}
 	return E('section', { 'class': 'lwp-sec', 'data-lw': 'csv' }, [
 		E('div', { 'class': 'lwp-btns' }, [button('stays', 'Download CSV: stays'), button('hours', 'Download CSV: every hour')])
@@ -479,16 +521,32 @@ function alertBox(ctx, key) {
 	return ctx.body.querySelector('[data-lw="alert-' + key + '"]');
 }
 
-function deviceSelect(ctx, mac) {
+function deviceRowOf(ctx, mac) {
 	var rows = ctx.body.querySelectorAll('.lwp-dev[data-mac]');
 	for (var i = 0; i < rows.length; i++)
 		if (rows[i].getAttribute('data-mac') === mac)
-			return rows[i].querySelector('[data-lw=class]');
+			return rows[i];
 	return null;
 }
 
+function deviceSelect(ctx, mac) {
+	var row = deviceRowOf(ctx, mac);
+	return row ? row.querySelector('[data-lw=class]') : null;
+}
+
+function deviceName(ctx, mac) {
+	var row = deviceRowOf(ctx, mac);
+	return row ? row.querySelector('[data-lw=name]') : null;
+}
+
 function savedHost(ctx, key) {
-	var el = key.indexOf('alert:') === 0 ? alertBox(ctx, key.slice(6)) : deviceSelect(ctx, key.slice(4));
+	var el;
+	if (key.indexOf('alert:') === 0)
+		el = alertBox(ctx, key.slice(6));
+	else if (key.indexOf('name:') === 0)
+		el = deviceName(ctx, key.slice(5));
+	else
+		el = deviceSelect(ctx, key.slice(4));
 	return el ? el.parentNode : null;
 }
 
@@ -608,6 +666,66 @@ function onClass(ctx, dev, sel) {
 	});
 }
 
+/* R117: a name is saved when the field is left or Enter is pressed, once: the first of the two starts the
+   save and the field is off until the router has answered, the second finds it pending (or the saved text
+   equal to the field) and does nothing. An emptied field removes the name. The router cleans the text as the
+   bot does and answers with what it stored, which the field then shows. A refusal puts the stored name back. */
+function setOwner(ctx, mac, value) {
+	((ctx.data && ctx.data.devices) || []).forEach(function(dev) {
+		if (dev.mac === mac) {
+			dev.owner = value;
+			dev.name = value || dev.base || dev.name;
+		}
+	});
+}
+
+function storedOwner(ctx, dev) {
+	var found = ownerOf(dev);
+	((ctx.data && ctx.data.devices) || []).forEach(function(d) {
+		if (d.mac === dev.mac)
+			found = ownerOf(d);
+	});
+	return found;
+}
+
+function onName(ctx, dev, inp) {
+	var id = 'name:' + dev.mac, want = inp.value, before = storedOwner(ctx, dev), hadFocus = document.activeElement === inp;
+	if (ctx.pending[id] || want === before) {
+		if (!ctx.pending[id])
+			delete ctx.drafts[dev.mac];
+		return;
+	}
+	function settle(value) {
+		endSave(ctx, id);
+		[inp, deviceName(ctx, dev.mac)].forEach(function(f) {
+			if (f) {
+				f.value = value;
+				f.disabled = false;
+			}
+		});
+	}
+	delete ctx.drafts[dev.mac];
+	/* pending before the field goes off: a blur that disabling may bring finds the save already out */
+	beginSave(ctx, id, want, before);
+	inp.disabled = true;
+	(want === '' ? call(['name', dev.mac]) : call(['name', dev.mac, want])).then(function(r) {
+		if (!r || !r.ok || typeof r.name !== 'string')
+			throw new Error('name');
+		setOwner(ctx, dev.mac, r.name);
+		settle(r.name);
+		var sel = deviceSelect(ctx, dev.mac);
+		if (sel)
+			sel.setAttribute('aria-label', 'Class of ' + (r.name || dev.base || dev.name));
+		markSaved(ctx, id);
+		/* only focus the disabling lost: taking it from another name field would blur, and so save, that one */
+		if (hadFocus && deviceName(ctx, dev.mac) && [null, document.body, inp].indexOf(document.activeElement) >= 0)
+			deviceName(ctx, dev.mac).focus();
+	}).catch(function() {
+		notify('The name could not be saved.');
+		settle(before);
+	});
+}
+
 function refresh(ctx) {
 	window.clearTimeout(ctx.timer);
 	return loadSummary().then(function(d) {
@@ -652,7 +770,7 @@ function paint(ctx) {
 			d.presence === 'on' ? 'Presence is on' : 'Presence is off'
 		]));
 	else
-		parts.push(E('button', { 'type': 'button', 'class': 'lwp-btn', 'click': function() { refresh(ctx); } }, 'Try again'));
+		parts.push(E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action important lwp-btn', 'click': function() { refresh(ctx); } }, 'Try again'));
 	if (d.presence === 'on' && !d.error) {
 		if (!d.months) {
 			parts.push(E('p', { 'class': 'lwp-note', 'data-lw': 'preparing' }, ctx.tries > RETRY_MAX
@@ -668,7 +786,21 @@ function paint(ctx) {
 			parts.push(staysSection(d), monthsSection(d), hoursSection(d), alertsSection(ctx, d), devicesSection(ctx, d), csvSection());
 		}
 	}
+	/* a name field that is being typed in keeps its text and its cursor across the repaint, and the blur that
+	   its removal may bring is not a save (R117) */
+	var active = document.activeElement, keep = null;
+	if (active && active.getAttribute && active.getAttribute('data-lw') === 'name' && ctx.body.contains(active))
+		keep = { mac: active.closest('.lwp-dev').getAttribute('data-mac'), start: active.selectionStart, end: active.selectionEnd };
+	ctx.painting = true;
 	dom.content(ctx.body, parts);
+	ctx.painting = false;
+	if (keep) {
+		var again = deviceName(ctx, keep.mac);
+		if (again && !again.disabled) {
+			again.focus();
+			try { again.setSelectionRange(keep.start, keep.end); } catch (e) { /* not a text field any more */ }
+		}
+	}
 	showSaved(ctx);
 }
 
@@ -678,7 +810,7 @@ return view.extend({
 	},
 
 	render: function(data) {
-		var ctx = { data: data, tries: 0, timer: null, preparing: false, updating: false, saved: {}, savedTimer: null, pending: {} };
+		var ctx = { data: data, tries: 0, timer: null, preparing: false, updating: false, saved: {}, savedTimer: null, pending: {}, drafts: {}, painting: false };
 		ctx.body = E('div', { 'data-lw': 'body' });
 		ctx.root = E('div', { 'class': 'lwp' }, [E('style', {}, CSS), E('h2', {}, 'Presence'), ctx.body]);
 		if (data.presence === 'on' && data.ready === false) {

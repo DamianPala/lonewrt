@@ -5,6 +5,8 @@
 
 # shellcheck disable=SC2034  # read by /etc/rc.common
 START=99
+# shellcheck disable=SC2034  # read by /etc/rc.common
+STOP=01
 
 PENDING=/etc/lw-firstboot.pending
 BUILD=/etc/lw-build
@@ -23,8 +25,6 @@ log_build() {
         sleep 2
         i=$((i + 2))
     done
-    # shellcheck source=src/files/usr/lib/lw/common.sh
-    . /usr/lib/lw/common.sh
     lw_log lw-firstboot "$(tr '\n' ' ' <"$BUILD" | sed 's/ *$//')"
     # R106: uci-defaults runs before logd and queues its warning in the first-boot marker.
     if grep -qx usteer "$PENDING"; then
@@ -33,7 +33,16 @@ log_build() {
     rm -f "$PENDING"
 }
 
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. "${IPKG_INSTROOT:-}/usr/lib/lw/common.sh"
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. "${IPKG_INSTROOT:-}/usr/lib/lw/link-records.sh"
+
+# R112a: only procd's shutdown reaches this hook, so a failed request cannot seed attribution.
+shutdown() { lw_link_handoff; }
+
 start() {
+    lw_link_boot || :
     [ -f "$PENDING" ] || return 0
     (log_build) </dev/null >/dev/null 2>&1 &
 }

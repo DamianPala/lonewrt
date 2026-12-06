@@ -22,10 +22,11 @@ passes 2
 rec_state 1 0
 pass
 rec_state 2 0
+rec_open "$(cat "$T/wall")" 0
 pass
 rec_state 3 0
 pass
-lw_expect_grep /etc/lw-notify/outage '^ntp=0'
+lw_expect_grep /etc/lw-link.outage '^ntp=0'
 # /status while it goes on, ntpd back: the start counted back from the cycles, with "~"
 wall_set '2026-11-07 09:15'
 ntp_on
@@ -36,6 +37,7 @@ lw_expect_eq "$(last_text | grep '^🔧')" \
 # LTE is back and ntpd steps the clock to the real time in the same minute
 wall_set '2026-11-07 09:15'
 ntp_on
+rec_close "$(($(cat "$T/wall") - 900))" 0 900 1 1
 rm -f /etc/wwan-recover.state
 pass
 lw_expect_eq "$(last_text)" "🟢 Internet back after ~15 min
@@ -48,16 +50,19 @@ lw_expect_eq "$(last_text | grep '^🔧')" "🔧 Last outage: ~today 09:00, ~15 
 # the clock is right at the start but gone at the end (a restart cleared it, ntpd is not back
 # yet): the start is exact, the length is counted from the cycles
 wall_set '2026-11-07 14:20'
+start=$(cat "$T/wall")
 ntp_on
 rec_state 1 0
 pass
 rec_state 2 0
+rec_open "$start"
 pass
 rec_state 3 1
 lw_reboot_sim 90
 ntp_off
 wall_set '2026-11-05 03:00'
 passes 3
+rec_close "$start" 1 900 0 1
 rm -f /etc/wwan-recover.state
 pass
 lw_expect_eq "$(last_text)" "🟢 Internet back after ~15 min
@@ -67,7 +72,9 @@ Down since 7 Nov 14:20, fixed by 1 restart." "no NTP at the end"
 rec_state 1 0
 pass
 rec_state 2 0
+rec_open "$(cat "$T/wall")" 0
 pass
+rec_close "$(cat "$T/wall")" 0 600 1 1
 rm -f /etc/wwan-recover.state
 pass
 lw_expect_eq "$(last_text)" "🟢 Internet back after ~10 min
@@ -77,11 +84,13 @@ Down since ~5 Nov 03:00, fixed without a restart." "no NTP at all"
 ntp_on
 wall_set '2026-11-07 18:00'
 rec_state 4 1
+rec_open "$(cat "$T/wall")" 0
 lw_reboot_sim 90
 ntp_on
 passes 2
-lw_expect_grep /etc/lw-notify/outage '^ntp=0'
+lw_expect_grep /etc/lw-link.outage '^ntp=0'
 wall_set '2026-11-07 18:30'
+rec_close "$(($(cat "$T/wall") - 1200))" 1 1200 1 1
 rm -f /etc/wwan-recover.state
 pass
 lw_expect_eq "$(last_text)" "🟢 Internet back after ~20 min

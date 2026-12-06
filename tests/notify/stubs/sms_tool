@@ -3,7 +3,8 @@
 #   send NUMBER TEXT   recorded in $LW_TEST/sms-sent as "NUMBER TEXT" and answered like the real
 #                      tool ("sms sent sucessfully: 1"); $LW_TEST/at/SEND with HANG never answers,
 #                      with FAIL exits 1, with NOTSENT prints "sms not sent, code: 330" and exits 0
-#                      (the exit code of the real tool on a failure was not measured)
+#                      (the exit code of the real tool on a failure was not measured); SLOW and
+#                      SLOWFAIL hold the call for 2 s once (the file is removed), then send or exit 1
 #   recv               $LW_TEST/at/RECV with HANG or SILENT, like the modem tests' wrapper
 # $LW_TEST/at/ALL (HANG or SILENT) covers send and recv too. Everything else goes to the shared
 # stub.
@@ -36,6 +37,8 @@ for f in "$T/at/ALL" "$T/at/$key"; do
         HANG) sleep 3600 && exit 0 ;;
         SILENT) exit 0 ;;
         FAIL) exit 1 ;;
+        SLOW) rm -f "$f"; sleep 2 ;;
+        SLOWFAIL) rm -f "$f"; sleep 2; exit 1 ;;
         NOTSENT)
             echo "sms not sent, code: 330"
             exit 0

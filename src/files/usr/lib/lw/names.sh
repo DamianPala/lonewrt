@@ -17,6 +17,10 @@ NT_NM_ASKS=$NT_RUN/name_asks
 # R50, R50a, D89: characters of a name, entries on flash, devices in the list, open prompts in RAM
 NT_NM_LEN=24
 NT_NM_MAX=64
+# R117: the lock of the store, shared with the page's program (/usr/libexec/lw-presence-action), and how long a
+# writer waits for it
+NT_NM_LOCK=${LW_NAMES_LOCK:-/tmp/lw-devnames.lock}
+NT_NM_WAIT=${LW_NAMES_WAIT:-10}
 NT_NM_SHOWN=12
 NT_NM_ASKS_MAX=16
 # Seconds a list of devices and a prompt stay valid (uptime clock, like the restart question)
@@ -103,10 +107,28 @@ nt_nm_clean() {
 }
 
 
-# nt_nm_set MAC NAME: the name into the file (NAME empty: out of it). The newest entry is the last
-# line and a name that is already there is not written again; beyond NT_NM_MAX entries the oldest go.
-# Returns 0 when the file changed, 1 when it did not need to, 2 when it could not be written.
-nt_nm_set() {
+# nt_nm_prep TEXT: TEXT as the name the store keeps (R50): cleaned, no time marker (R39f), cut to
+# NT_NM_LEN characters. The bot's reply and the LuCI page (R117) both come through here, so a name is
+# the same whichever side typed it. The two cuts are the bot's: first 400, so a marker that the first cut
+# opens up is gone before the last cut.
+nt_nm_prep() {
+    _npt=$(nt_nm_clean "$1" 400 | sed 's/@@T/@ @T/g')
+    nt_nm_clean "$_npt" "$NT_NM_LEN"
+}
+
+# nt_nm_set MAC NAME: the name into the file (NAME empty: out of it) under the lock that the bot and the
+# LuCI page share (R117: whoever comes last wins, and no write is lost between a read and its rename).
+# Returns 0 when the file changed, 1 when it did not need to, 2 when it could not be written, 3 when the
+# lock was not free within NT_NM_WAIT seconds (nothing is touched then).
+nt_nm_set() (
+    exec 7>"$NT_NM_LOCK" || exit 3
+    timeout "$NT_NM_WAIT" flock -x 7 || exit 3
+    nt_nm_store "$@"
+)
+
+# nt_nm_store MAC NAME: nt_nm_set's work, with the lock held. The newest entry is the last line and a
+# name that is already there is not written again; beyond NT_NM_MAX entries the oldest go (R50a).
+nt_nm_store() {
     _nso=$(nt_nm_get "$1") || _nso=
     [ "$_nso" != "$2" ] || return 1
     _nsl=$(awk -F'\t' -v m="$1" 'NF >= 2 && $1 != m' "$NT_NM_FILE" 2>/dev/null)
@@ -285,8 +307,7 @@ nt_nm_tap() {
 # Returns 0 when the prompt is used up (a name, a removal, a name that was already there, nothing to
 # remove) and 1 when it stays open for another try (an empty name, a flash that cannot be written).
 nt_nm_apply() {
-    nt_defuse "$(nt_nm_clean "$2" 400)"
-    _nmn=$(nt_nm_clean "$NT_DEF" "$NT_NM_LEN")
+    _nmn=$(nt_nm_prep "$2")
     if [ -z "$_nmn" ]; then
         nt_send "$(nt_t nm.empty "$NT_NM_LEN")" || :
         return 1
@@ -302,7 +323,7 @@ nt_nm_apply() {
     fi
     _nmr=0
     nt_nm_set "$1" "$_nmn" || _nmr=$?
-    if [ "$_nmr" = 2 ]; then
+    if [ "$_nmr" -ge 2 ]; then
         nt_send "$(nt_t nm.fail)" || :
         return 1
     fi

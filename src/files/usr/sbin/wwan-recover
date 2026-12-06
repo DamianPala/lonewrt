@@ -24,6 +24,10 @@ fi
 . /usr/lib/lw/probe.sh
 # shellcheck source=src/files/usr/lib/lw/traffic.sh
 . /usr/lib/lw/traffic.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
+# shellcheck source=src/files/usr/lib/lw/repair-records.sh
+. /usr/lib/lw/repair-records.sh
 
 TAG=wwan-recover
 STATE=/etc/wwan-recover.state
@@ -313,6 +317,7 @@ classify() {
     _cpin=$(lw_at 10 'AT+CPIN?') || _rc=$?
     if [ "$_rc" = 0 ] && sim_not_ready "$_cpin"; then
         class=sim
+        rr_cpin=$_cpin
         _cpin=$(printf '%s' "$_cpin" | tr '\n' ' ' | tr -cd ' -~')
         say "SIM not ready (AT+CPIN?: $_cpin): enter the PIN in LuCI or unlock the card;" \
             "reboots stop at $CAP_NO_EDGE, no EDGE"
@@ -397,6 +402,10 @@ switch_mode() {
 
 end_failure() {
     say "online on LTE, failure over after $cycles cycles and $reboots reboots$1"
+    if ! dry; then
+        rr_close || :
+        rm -f "$RR_FIRST"
+    fi
     cycles=0 reboots=0 class=none passive=0
     probe='' edge_cycles=0
 }
@@ -413,8 +422,11 @@ do_reboot() {
     fi
     save_run
     dry && return 0
+    rr_status || :
+    rr_published=1
+    lw_link_restart selfrepair || :
     sync
-    reboot
+    reboot || rm -f "$LW_LINK_RESTART"
 }
 
 go_passive() {
@@ -526,6 +538,7 @@ cycle() {
     fi
     if [ "$up" -lt "$GRACE" ]; then
         grace_cycle
+        if ! dry && [ "$cycles" -gt 0 ]; then rr_open || :; fi
         return 0
     fi
     [ "$online" = 1 ] && [ "$cycles" -eq 0 ] && return 0
@@ -540,6 +553,7 @@ cycle() {
         say "offline ($detail)"
     fi
     [ "$_new" -eq 0 ] && snapshot new "failure start"
+    dry || rr_open || :
     act
 }
 
@@ -565,7 +579,12 @@ online_now && online=1
 tx_d=$(($(counter tx_packets) - tx0))
 rx_d=$(($(counter rx_packets) - rx0))
 traffic_online
+rr_published=0
+dry || rr_sample
 cycle
+if ! dry && [ "$rr_published" = 0 ]; then
+    rr_status || :
+fi
 save_state
 save_run
 # R76c: a session with IPv6 and never an IPv4 call gets its translation looked at, after everything

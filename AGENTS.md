@@ -26,7 +26,7 @@ tests/ci/run.sh                          # ci/github-run.sh (the build on GitHub
 tests/configurator/run.sh                # configurator/index.html: static checks, then a headless browser (agent-browser), seconds
 tests/luci-browser/run.sh                # the LuCI presence view with the real luci.js against hostile device names (agent-browser), seconds
 tests/run-all.sh smoke                   # the image's scripts in the OpenWrt rootfs under bwrap
-tests/run-all.sh notify                  # one area: ladder | modem | notify | firstboot | smoke | linkwatch | quality | qmi | watchcat | lan6 | clat | presence | luci | space
+tests/run-all.sh notify                  # one area: ladder | modem | notify | firstboot | smoke | linkwatch | quality | qmi | watchcat | lan6 | clat | presence | luci | balance | space
 tests/rootfs/run.sh tests/notify/x.sh    # one test script
 shellcheck -s sh src/files/usr/sbin/lw-notify   # a changed image script; the tests are bash
 ```
@@ -52,6 +52,7 @@ During work run the area you changed; run everything (`tests/run-all.sh`, `tests
 2. Add or change the test first in the matching area of `tests/`; the rootfs stubs in `tests/stubs/` fake the modem and the network.
 3. Change the script, run the area and `tests/build/run.sh --quick`.
 4. Update `docs/` or `README.md` only where a user-visible key, command or message changed.
+5. A change to a LuCI page, widget or button is done only after a model that reads images has reviewed how it really renders: screenshots of real LuCI (the `tests/vm/` image or a router) in the light and the dark theme, at desktop width and at 360 px, set beside stock pages (Status › Overview, System › Flash). It checks alignment, spacing and button size against LuCI's own; fix its findings or record why one stays before you report the change as done. Tests that pass did not catch a widget flush against the next section or buttons taller than LuCI's.
 
 A change to the Telegram texts or the SMS replies is user-facing: keep the messages readable for a person without technical knowledge (spec R39), short, and in the style of the existing ones.
 Every Telegram text lives in the dictionaries `src/files/usr/share/lw/lang/<code>.txt` (`en.txt` is the reference, `pl.txt` ships too) and is read through `nt_t KEY [VALUES]` or `nt_plural` from `usr/lib/lw/lang.sh`; a text typed into a script is a bug, and `tests/notify/lang-files.sh` checks the files against `en.txt` and the keys the scripts use against both. A new language is a new file and a build with its code in `BOT_LANG`. SMS replies and syslog stay English and keep their text in the scripts. The stored settings (presence switch, language, presence alerts) are `lw_state.settings.*`, read and written by `nt_ls_get`/`nt_ls_set`.

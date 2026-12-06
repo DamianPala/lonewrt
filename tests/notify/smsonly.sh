@@ -76,7 +76,7 @@ lw_expect_eq "$(sms_body 2)" "$HELP" "HELP text"
 [ ! -e /etc/lw-notify/reboot ] || lw_fail "restart note without a chat"
 [ ! -e /etc/lw-notify/outage ] || lw_fail "outage record without a chat"
 [ ! -e /tmp/lw-notify/offset ] || lw_fail "Bot API offset without a chat"
-lw_expect_grep /etc/lw-notify/lastbal '^0.31|'
+lw_expect_grep /etc/lw-balance/lastbal '^0.31|'
 # the Telegram sides of the commands do nothing
 : >"$T/at-calls"
 lw-notify flush
@@ -93,7 +93,11 @@ sms_cmd "$ADMIN" REBOOT
 lw_expect_eq "$(sms_body 3)" "Home router: restarting now, back in about 2 min." "REBOOT reply"
 lw_expect_eq "$(grep '^reboot' "$T/events")" "reboot note=no" "restart without a note"
 [ ! -e /etc/lw-notify/reboot ] || lw_fail "restart note without a chat"
+sh /etc/rc.common /etc/init.d/lw-firstboot shutdown
 reboot_sim 90
+wall_add 90
+boot_cause
+lw_expect_grep /tmp/lw-link.boot "^sms $ADMIN$"
 passes 5
 lw_expect_eq "$(reboots_n)" 1 "restarts after the start"
 lw_expect_eq "$(sms_out)" 3 "replies after the start"
@@ -141,4 +145,11 @@ for entry in +001234 123456 +1234567; do
 done
 sleep 1
 no_orphans
+# R112a: a pending intent from a request that never rebooted is stale on a later power cut.
+sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/link-records.sh; lw_link_restart sms "$1"' sh "$ADMIN"
+# sysfixtime can seed the wall clock from the unconsumed intent itself.
+reboot_sim 5
+boot_cause
+lw_expect_grep /tmp/lw-link.boot '^power$'
+[ ! -e /etc/lw-link.restart ] || lw_fail 'stale boot intent was not consumed'
 echo ok

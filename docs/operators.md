@@ -3,7 +3,7 @@
 A preset tells the router how to ask one mobile operator for the prepaid balance and how to read the answer.
 It is a data file in the image, `/usr/share/lw/operators/<MCC-MNC>`. Every image has one, `29702` (Telekom Montenegro), and your profile can add one for your operator with its `OP_*` keys.
 
-With a preset for the SIM, `/balance` and `/status` in the Telegram chat show the balance, `LOW_BALANCE` in the profile turns on the weekly check and the low-balance alert (see [profile.md](profile.md)), and SMS from the operator's short codes show its name.
+With a preset for the SIM, LuCI and the Telegram commands `/balance` and `/status` use the same balance reading, `LOW_BALANCE` in the profile turns on the weekly check and the low-balance alert (see [profile.md](profile.md)), and SMS from the operator's short codes show its name.
 Without one (no file for the SIM, an IMSI that cannot be read, a file that fails the checks below) everything else works, and:
 
 - the router sends no SMS of its own except replies to an admin's command;
@@ -13,7 +13,7 @@ Without one (no file for the SIM, an IMSI that cannot be read, a file that fails
 
 The router picks the file by the first 5 digits of the SIM's IMSI (the 3-digit country code and the first 2 digits of the network code) when the service `lw-notify` starts.
 After a SIM swap restart it (`/etc/init.d/lw-notify restart`) or reboot.
-The service runs only in an image with the Telegram bot or SMS control, so a preset does nothing without them.
+The service runs only in an image with the Telegram bot or SMS control. On other images, a balance query in LuCI identifies the SIM and selects the preset.
 
 ## A preset for another operator
 
@@ -91,7 +91,7 @@ Any other brace rejects the preset.
 Between `{any}` and `{amount}`, `{day}` or `{month}` there must therefore be at least one character that is not a space, digit, dot or comma, otherwise the preset is rejected.
 `{any}: {amount}`, `{any}EUR {amount}`, `{any}={amount}` and `Stanje {any} iznosi {amount}` are fine; `{any} {amount}`, `{any},{amount}` and `{any}{day}` are not.
 
-The router reads an SMS as the balance when it comes from `BALANCE_REPLY_FROM`, its first line fits the pattern, and the router sent the query less than 10 minutes before (`/balance` or the weekly check).
+The router reads an SMS as the balance when it comes from `BALANCE_REPLY_FROM`, its first line fits the pattern, and a read during the 10-minute window or its final read finds an SMS absent from the snapshot taken before the query. LuCI, `/balance` and the weekly check share a 2-minute interval between sends.
 After `/balance` the chat shows `Balance: <amount> <CURRENCY>`, with `valid until <day> <month>` when the pattern has a date.
 The answer to the weekly check reaches the chat only when the amount has dropped below `LOW_BALANCE`; otherwise it is only kept for `/status`.
 Any other SMS, also one that fits the pattern but that the router did not ask for, is forwarded as an ordinary SMS.

@@ -145,3 +145,87 @@ card_value() {
     [ -f "$IMAGE/passwords.txt" ] || return 0
     sed -n "s/^$1=//p" "$IMAGE/passwords.txt" 2>/dev/null | head -n1
 }
+
+# --- real LuCI sessions (scenarios 81, 83, 84, 85, 97): $BASE is the scenario's https://127.0.0.1:PORT -----------------
+# one cookie jar per user: $JAR.USER
+JAR=$VMWORK/run/$SCENARIO-jar
+
+# luci_login USER PASSWORD: a curl login to LuCI at $BASE. Prints the session id (empty when the login failed),
+# keeps the cookie jar in $JAR.USER. It tries three times, because the first login right after an rpcd
+# restart can fail. Call it as SID=$(luci_login ...): only the jar file outlives the subshell.
+luci_login() {
+    local user=$1 pw=$2 sid='' try
+    for try in 1 2 3; do
+        rm -f "$JAR.$user"
+        curl -sk -c "$JAR.$user" -o /dev/null --max-time 20 --data-urlencode "luci_username=$user" \
+            --data-urlencode "luci_password=$pw" "$BASE/cgi-bin/luci" || true
+        sid=$(awk '$6 ~ /^sysauth/ { print $7 }' "$JAR.$user" 2>/dev/null | tail -n 1)
+        [ -z "$sid" ] || break
+        [ "$try" = 3 ] || sleep 2
+    done
+    printf '%s' "$sid"
+}
+
+# luci_browser_login USER PASSWORD: the browser is on a LuCI login form and must be logged in as USER afterwards.
+# Needs the scenario's `ab` (agent-browser with its session), `js` and `wait_for`. The form renders in steps, so it is
+# filled and submitted up to 5 times; agent-browser's form also stays up at random, and then the cookie of the curl
+# login (the same session) is set in the browser and the page reloaded.
+luci_browser_login() {
+    local user=$1 pw=$2 ref name='' val='' url
+    for _ in 1 2 3 4 5; do
+        ab fill 'input[name=luci_username]' "$user" >/dev/null
+        ab fill 'input[name=luci_password]' "$pw" >/dev/null
+        ref=$(ab snapshot -i | sed -n 's/.*button "Log in" \[ref=\(e[0-9]*\)\].*/\1/p' | head -n 1)
+        if [ -n "$ref" ]; then ab click "@$ref" >/dev/null; else ab press Enter >/dev/null; fi
+        wait_for 'document.querySelector("input[name=luci_password]") === null' 12 && return 0
+    done
+    [ -s "$JAR.$user" ] || luci_login "$user" "$pw" >/dev/null
+    read -r name val < <(awk '$6 ~ /^sysauth/ { print $6, $7 }' "$JAR.$user" 2>/dev/null | tail -n 1) || true
+    if [ -z "$val" ]; then
+        echo "the login form of $user stayed up and there is no curl session to fall back on" >&2
+        return 1
+    fi
+    note "$user: the login form stayed up, the browser uses the session of the curl login"
+    # a GET of the same page, not a reload: after a submitted form a reload would post it again
+    url=$(js 'location.href') || return 1
+    ab cookies set "$name" "$val" --url "$BASE/" >/dev/null || return 1
+    ab open "$url" >/dev/null
+    wait_for 'document.querySelector("input[name=luci_password]") === null' 20
+}
+
+# luci_links_verify MENU_JSON LINKS_JSON MIN: LINKS_JSON is [[href, text], ...] from a page. Every href under
+# /cgi-bin/luci/admin must be a node of the menu (`/admin/menu`) that is not satisfied=false, and a text of the form
+# `A › B` must be the title of the node's parent, ` › `, the node's title: the menu's titles, not the path
+# (the mockup's `admin/modem/sms` and "Status › Cellular Network" were wrong and only a live router showed it).
+# Fewer than MIN links is a failure too, so a wrong selector cannot pass. Prints what is wrong; fails then.
+luci_links_verify() {
+    local out
+    out=$(jq -n -r --argjson menu "$1" --argjson links "$2" --argjson min "$3" '
+        ($menu | .children.admin // .) as $root
+        | def at($segs): reduce $segs[] as $s ($root; if . == null then null else .children[$s] end);
+        [ $links[] | . as [$href, $text]
+          | ($href | sub("^/cgi-bin/luci/admin"; "") | sub("[?#].*$"; "") | split("/") | map(select(. != ""))) as $segs
+          | at($segs) as $n
+          | if $n == null then "\($href): not a node of the menu"
+            elif $n.satisfied == false then "\($href): the node is not satisfied for this session"
+            elif ($text | test("^.+ › .+$")) then
+              (if ($segs | length) == 0 then null else at($segs[:-1]) end) as $p
+              | if $p != null and ($p.title + " › " + $n.title) == $text then empty
+                else "\($href): the text is \"\($text)\", the menu says \"\($p.title // "?") › \($n.title // "?")\"" end
+            else empty end ] as $bad
+        | (if ($links | length) < $min then ["\($links | length) links found, at least \($min) expected"] else [] end) + $bad
+        | .[]') || return 1
+    [ -z "$out" ] || { printf '%s\n' "$out"; return 1; }
+}
+
+# luci_links_ok USER SCOPE [MIN]: the links of a section of the page the browser shows (SCOPE is a CSS selector without
+# single quotes, e.g. [data-lw=page]) checked by luci_links_verify against the menu of USER's session. Needs the
+# scenario's `js`.
+luci_links_ok() {
+    local links menu
+    links=$(js "JSON.stringify([...document.querySelectorAll('$2 a[href^=\"/cgi-bin/luci/admin\"]')].map((a) => [a.getAttribute('href'), a.textContent.trim()]))") ||
+        { echo "the browser gave no links for $2" >&2; return 1; }
+    menu=$(curl -sk --max-time 20 -b "$JAR.$1" "$BASE/cgi-bin/luci/admin/menu") && [ -n "$menu" ] ||
+        { echo "no menu for the session of $1" >&2; return 1; }
+    luci_links_verify "$menu" "$links" "${3:-1}"
+}

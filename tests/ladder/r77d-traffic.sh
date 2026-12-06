@@ -22,7 +22,7 @@ before_run() {
 # fresh KIND: a new boot well past the grace, a session of that kind whose probes get no answer
 fresh() {
     boot_sim 1000
-    rm -f "$STATE" "$T/at"/*
+    rm -f "$STATE" /etc/lw-link.outage "$T/at"/*
     : >/root/openwrt.log
     : >"$T/net-calls"
     : >"$T/events"

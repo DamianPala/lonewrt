@@ -11,7 +11,7 @@ LEASE=$T/ifstatus/wwan_4.json
 # fresh: a new boot well past the grace, no failure, nothing sent, LTE dead, operator DNS answering.
 fresh() {
     boot_sim 1000
-    rm -f "$STATE" "$T/at"/*
+    rm -f "$STATE" /etc/lw-link.outage "$T/at"/*
     : >/root/openwrt.log
     rm -f /root/openwrt.log.old
     printf '{"up":true,"dns-server":["192.0.2.53"]}\n' >"$LEASE"
