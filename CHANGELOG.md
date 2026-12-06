@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.0] - 2026-12-06
+
+### Added
+
+- LuCI for owners who do not use the Telegram bot. The Overview page has an **Internet** box at the top that says in plain words whether the internet works, why not and whether there is anything to do, with a link to the details
+- New page **Status › Internet**: the connection (network, bands, signal, ping, the self-repair and the slow-cell check), the history (the last outage with its length and the restarts it took, and why the router last started), a **Check balance** button for SIMs whose operator has a preset, a **Run speed test** button, and the firmware version to quote when you ask for help. It updates by itself
+- New page **Status › Tailscale** in images with Tailscale: whether the router is in your account, a sign-in link made on the page when it is not, an **Open router** button, and **Sign out of Tailscale…**, which works only from the LAN or the WireGuard tunnel so you cannot cut the connection you are using
+- New tab **Status › System Log › Log History**: download the whole saved log history, a support bundle for whoever helps you (firmware, connection history and logs, without phone numbers, SMS texts or device names), and the SMS archive
+- Device names can be changed on the **Status › Presence** page, the same names the bot shows
+- The router remembers the last outage and the reason for its last start across a restart and a firmware update, so the bot's messages, `/status` and the new pages agree after a flash
+
+### Changed
+
+- The bot and LuCI share one balance query and one speed test, so only one runs at a time and both see the same result; a speed test started in LuCI posts nothing in the chat
+- A LuCI account with read access only sees the new pages without their buttons, and the router itself refuses an action or a download from such an account
+- The buttons on the Presence page look like LuCI's own buttons, and on a phone all buttons of the lonewrt pages are larger and full width
+
 ## [0.10.0] - 2026-12-04
 
 ### Added
@@ -199,6 +216,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.11.0]: https://github.com/DamianPala/lonewrt/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/DamianPala/lonewrt/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/DamianPala/lonewrt/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/DamianPala/lonewrt/compare/v0.7.0...v0.8.0
