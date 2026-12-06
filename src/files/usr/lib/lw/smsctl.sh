@@ -87,7 +87,7 @@ sc_kind() {
 # the HELP reply is "<name> commands: status, reboot" (with ", tailscale" in a tailscale image, which
 # the same prefix covers). One list for the loop guard (R46, R48); "tailscale" is the start of every
 # reply to the command of that name (R69a).
-SC_OPENINGS='internet ok|internet down|4g down|4g-only down|reboot not done|restarting now|tailscale'
+SC_OPENINGS='internet ok|internet down|4g down|reboot not done|restarting now|tailscale'
 
 # sc_other_reply TEXT (lower case): TEXT has the shape of a reply of a router with another name, so
 # two routers with different names do not answer each other either.
@@ -242,7 +242,7 @@ sc_status_text() {
     if [ -e "$NT_EDGE" ]; then
         _scradio=$(nt_edge_radio)
         case $_scradio in
-            lte) _scg='4G in backup mode.' ;;
+            lte) _scg='' ;;
             3g) _scg='3G backup: on.' ;;
             *) _scg='2G backup: on.' ;;
         esac
@@ -260,13 +260,14 @@ sc_status_text() {
 # sc_down_text SIGNAL BACKUP BALANCE ONLINE RADIO: report the ongoing failure even on backup.
 sc_down_text() {
     case $4:$5 in
-        1:lte) _scw='4G-only DOWN' ;;
+        1:lte) _scw='Normal 4G down' ;;
         1:*) _scw='4G DOWN' ;;
         *) _scw='internet DOWN' ;;
     esac
     if [ "$NT_RC_CYCLES" -le 0 ]; then
         # no failure counted yet: the first cycle or the first minutes after the start
         _schead="$NT_NAME: $_scw, the router is checking."
+        [ "$4:$5" != 1:lte ] || _schead="$NT_NAME: internet OK (4G backup mode). $_scw, the router is checking."
         _scfull='Self-repair starts if it lasts.'
         _scshort=$_scfull
     else
@@ -278,7 +279,7 @@ sc_down_text() {
         fi
         _schead="$NT_NAME: $_scw."
         case $4:$5 in
-            1:lte) _schead="$NT_NAME: $_scw, internet OK." ;;
+            1:lte) _schead="$NT_NAME: internet OK (4G backup mode). $_scw." ;;
             1:3g) _schead="$NT_NAME: $_scw, internet slower." ;;
             1:*) _schead="$NT_NAME: $_scw, internet slow." ;;
         esac
@@ -296,8 +297,8 @@ sc_down_text() {
         fi
     fi
     # the cause is the first thing to go when the text does not fit one SMS
-    _scz="$_schead $_scfull $2"
-    [ "${#_scz}" -le "$SC_LEN" ] || _scz="$_schead $_scshort $2"
+    _scz="$_schead $_scfull${2:+ $2}"
+    [ "${#_scz}" -le "$SC_LEN" ] || _scz="$_schead $_scshort${2:+ $2}"
     # what is not known is not worth the characters here
     _scsg="Signal $1."
     [ "$1" != unknown ] || _scsg=
