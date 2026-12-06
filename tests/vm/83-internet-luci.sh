@@ -75,13 +75,7 @@ uci add_list rpcd.@login[-2].read='*'
 uci add_list rpcd.@login[-1].read=luci-base
 uci commit rpcd && /etc/init.d/rpcd restart"
 sleep 2
-JAR=$VMWORK/run/$SCENARIO-jar
-login() {
-    rm -f "$JAR.$1"
-    curl -sk -c "$JAR.$1" -o /dev/null --max-time 20 --data-urlencode "luci_username=$1" --data-urlencode "luci_password=$PW" "$BASE/cgi-bin/luci"
-    awk '$6 ~ /^sysauth/ { print $7 }' "$JAR.$1" | tail -n 1
-}
-SID_RW=$(login lwrw) SID_RO=$(login lwro) SID_NO=$(login lwno)
+SID_RW=$(luci_login lwrw "$PW") SID_RO=$(luci_login lwro "$PW") SID_NO=$(luci_login lwno "$PW")
 check "three sessions of real LuCI logins" bash -c "[ -n '$SID_RW' ] && [ -n '$SID_RO' ] && [ -n '$SID_NO' ]"
 ACT=/usr/libexec/lw-internet-action
 exec_call() {
@@ -159,18 +153,7 @@ must "the planted records are fresh again (the browser steps take a while)" plan
 viewport 1280 1600
 ab open "$BASE/cgi-bin/luci/admin/status/overview" >/dev/null
 wait_for 'document.querySelector("input[name=luci_password]") !== null' 30 || finish
-browser_login() {
-    local ref
-    for _ in 1 2 3 4 5; do
-        ab fill 'input[name=luci_username]' lwro >/dev/null
-        ab fill 'input[name=luci_password]' "$PW" >/dev/null
-        ref=$(ab snapshot -i | sed -n 's/.*button "Log in" \[ref=\(e[0-9]*\)\].*/\1/p' | head -n 1)
-        if [ -n "$ref" ]; then ab click "@$ref" >/dev/null; else ab press Enter >/dev/null; fi
-        wait_for 'document.querySelector("input[name=luci_password]") === null' 12 && return 0
-    done
-    return 1
-}
-must "login to LuCI as the read-only user" browser_login
+must "login to LuCI as the read-only user" luci_browser_login lwro "$PW"
 check "Overview shows the widget" wait_for 'document.querySelector("[data-lw=widget]") !== null' 60
 check "the widget says what row 6 says, with the time of the first offline cycle (R110)" wait_for \
     "document.querySelector('[data-lw=widget]').innerText.includes('Internet does not work') && document.querySelector('[data-lw=widget]').innerText.includes('Since ${SINCE_LOCAL:11:5}. The router is trying to reconnect. Nothing to do yet.')" 30
@@ -178,6 +161,7 @@ check "the widget stands above System (R110)" is '
   (() => { const w = document.querySelector("[data-lw=widget]"); const h = [...document.querySelectorAll("h3")].find((e) => e.firstChild && e.firstChild.textContent.trim() === "System");
     return !!h && !!(w.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING); })()'
 check "its link goes to Status > Internet" is 'document.querySelector("[data-lw=details]").getAttribute("href").endsWith("/admin/status/internet")'
+check "every link of the widget is a node of the router's menu" luci_links_ok lwro '[data-lw=widget]'
 # R110a in the real Overview, which polls every 5 s: the state file unreadable, then readable again
 vm_sh 'mv /etc/wwan-recover.state /etc/wwan-recover.state.keep; mkdir /etc/wwan-recover.state' >/dev/null
 check "R110a: the state file unreadable: the widget shows row 1 within a poll or two" wait_for 'document.querySelector("[data-lw=verdict]").textContent === "Internet status unavailable"' 30
@@ -195,6 +179,7 @@ check "the verdict and the rows of Connection" is '
 check "Last check carries the time of the planted line" is "document.querySelector('[data-lw=lastcheck]').textContent.startsWith('Last check at ${CHECK_LOCAL:11:5}. ')"
 check "History: the outage going on" is "document.querySelector('[data-lw=history]').innerText.replace(/\\s+/g, ' ').includes('Last outage Now, since ${SINCE_LOCAL:11:5}')"
 check "Firmware information: the version and the release" is "document.querySelector('[data-lw=copy]').textContent.startsWith('lonewrt $FW_VERSION (profile generic, built ') && /OpenWrt [0-9]/.test(document.querySelector('[data-lw=copy]').textContent)"
+check "every link of the page is a node of the router's menu, and its A › B text is the menu's titles" luci_links_ok lwro '[data-lw=page]'
 check "no refresh button and no footer on the page" is 'document.querySelectorAll("[data-lw=page] button, .cbi-page-actions").length === 0'
 vm_sh 'mv /etc/wwan-recover.state /etc/wwan-recover.state.keep; mkdir /etc/wwan-recover.state' >/dev/null
 check "R111e: the state unreadable: row 1 with Try again within a poll" wait_for 'document.querySelector("[data-lw=retry]") !== null' 60

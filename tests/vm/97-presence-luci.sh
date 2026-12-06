@@ -50,7 +50,8 @@ vm_init
 vm_start --https
 must "guest boots" vm_wait_ready
 PORT=$(cat "$RUN/https_port")
-URL=https://127.0.0.1:$PORT/cgi-bin/luci/admin/status/presence
+BASE=https://127.0.0.1:$PORT
+URL=$BASE/cgi-bin/luci/admin/status/presence
 ROOTPW=$(card_value root)
 [ -n "$ROOTPW" ] || { echo "no root= in the password card" >&2; finish; }
 
@@ -70,19 +71,7 @@ gcheck "presence is off in the generic image (D259)" '[ "$(uci get lw_state.sett
 viewport 1280 1600
 ab open "$URL" >/dev/null
 wait_for 'document.querySelector("input[name=luci_password]") !== null' 30 || finish
-# the login form renders in steps and a click can land before it is ready: fill and submit until in
-login() {
-    local ref
-    for _ in 1 2 3 4 5; do
-        ab fill 'input[name=luci_username]' root >/dev/null
-        ab fill 'input[name=luci_password]' "$ROOTPW" >/dev/null
-        ref=$(ab snapshot -i | sed -n 's/.*button "Log in" \[ref=\(e[0-9]*\)\].*/\1/p' | head -n 1)
-        if [ -n "$ref" ]; then ab click "@$ref" >/dev/null; else ab press Enter >/dev/null; fi
-        wait_for 'document.querySelector("input[name=luci_password]") === null' 12 && return 0
-    done
-    return 1
-}
-must "login to LuCI" login
+must "login to LuCI" luci_browser_login root "$ROOTPW"
 check "Status > Presence opens after the login" wait_for 'document.querySelector("[data-lw=switch]") !== null' 60
 check "the menu has Presence under Status" is 'document.body.innerText.includes("Presence")'
 check "off: the switch says so and is not checked" is 'document.querySelector("[data-lw=switch]").checked === false'

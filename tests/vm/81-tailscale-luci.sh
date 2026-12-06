@@ -106,14 +106,7 @@ uci add_list rpcd.@login[-1].read=luci-base
 uci commit rpcd && /etc/init.d/rpcd restart"
 sleep 2
 
-JAR=$VMWORK/run/$SCENARIO-jar
-# login USER: the session id of a real LuCI login (the cookie), in $SID; the cookie jar holds it too
-login() {
-    rm -f "$JAR.$1"
-    curl -sk -c "$JAR.$1" -o /dev/null --max-time 20 --data-urlencode "luci_username=$1" --data-urlencode "luci_password=$PW" "$BASE/cgi-bin/luci"
-    awk '$6 ~ /^sysauth/ { print $7 }' "$JAR.$1" | tail -n 1
-}
-SID_RW=$(login lwrw) SID_RO=$(login lwro) SID_NO=$(login lwno)
+SID_RW=$(luci_login lwrw "$PW") SID_RO=$(luci_login lwro "$PW") SID_NO=$(luci_login lwno "$PW")
 check "three sessions of real LuCI logins" bash -c "[ -n '$SID_RW' ] && [ -n '$SID_RO' ] && [ -n '$SID_NO' ]"
 # exec_call SID COMMANDLINE: HTTP code in $CODE, body in $BODY (what fs.exec_direct posts to cgi-io)
 exec_call() {

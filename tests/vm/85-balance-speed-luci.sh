@@ -114,13 +114,7 @@ uci add_list rpcd.@login[-2].read='*'
 uci add_list rpcd.@login[-1].read=luci-base
 uci commit rpcd && /etc/init.d/rpcd restart"
 sleep 2
-JAR=$VMWORK/run/$SCENARIO-jar
-login() {
-    rm -f "$JAR.$1"
-    curl -sk -c "$JAR.$1" -o /dev/null --max-time 20 --data-urlencode "luci_username=$1" --data-urlencode "luci_password=$PW" "$BASE/cgi-bin/luci"
-    awk '$6 ~ /^sysauth/ { print $7 }' "$JAR.$1" | tail -n 1
-}
-SID_RW=$(login lwrw) SID_RO=$(login lwro) SID_NO=$(login lwno)
+SID_RW=$(luci_login lwrw "$PW") SID_RO=$(luci_login lwro "$PW") SID_NO=$(luci_login lwno "$PW")
 check "three sessions of real LuCI logins" bash -c "[ -n '$SID_RW' ] && [ -n '$SID_RO' ] && [ -n '$SID_NO' ]"
 # D401: what the page asks to tell a writer from a reader is `session access` for the write part of each group, through
 # the router's own ubus; a session that cannot ask (no `unauthenticated` group in its read list) gets an error
@@ -231,30 +225,11 @@ wait_for() {
     return 1
 }
 is() { [ "$(js "$1")" = "${2:-true}" ]; }
-browser_login() { # USER
-    local ref
-    for _ in 1 2 3 4 5; do
-        ab fill 'input[name=luci_username]' "$1" >/dev/null
-        ab fill 'input[name=luci_password]' "$PW" >/dev/null
-        ref=$(ab snapshot -i | sed -n 's/.*button "Log in" \[ref=\(e[0-9]*\)\].*/\1/p' | head -n 1)
-        if [ -n "$ref" ]; then ab click "@$ref" >/dev/null; else ab press Enter >/dev/null; fi
-        wait_for 'document.querySelector("input[name=luci_password]") === null' 12 && return 0
-    done
-    return 1
-}
 open_internet() { # USER
     ab set viewport 1280 1600 >/dev/null
     ab open "$BASE/cgi-bin/luci/admin/status/internet" >/dev/null
     wait_for 'document.querySelector("input[name=luci_password]") !== null' 30 || return 1
-    if ! browser_login "$1"; then
-        # the login form of a second browser sometimes stays up; the session cookie of the curl login is the same session
-        local name val
-        read -r name val < <(awk '$6 ~ /^sysauth/ { print $6, $7 }' "$JAR.$1" | tail -n 1)
-        [ -n "$val" ] || return 1
-        echo "  ..    $1: the login form stayed up, the browser uses the session of the curl login"
-        ab cookies set "$name" "$val" --url "$BASE/" >/dev/null || return 1
-        ab open "$BASE/cgi-bin/luci/admin/status/internet" >/dev/null
-    fi
+    luci_browser_login "$1" "$PW" || return 1
     wait_for 'document.querySelector("[data-lw=speedtest]") !== null && document.querySelector("[data-lw=balance]") !== null' 60
 }
 
@@ -269,6 +244,7 @@ check "Balance: Not checked yet, the button and its notes" is '
     b.includes("Only while this page is open: this image does not check the balance on its own."); })()'
 check "Speed test: the cost above the button" is '
   (() => { const s = document.querySelector("[data-lw=speedtest]").innerText; return s.includes("The test uses about 330 MB of mobile data and takes about 1 minute.") && s.includes("Run speed test"); })()'
+check "the Balance link is a node of the router's menu, and its A › B text is the menu's titles" luci_links_ok lwrw '[data-lw=balance]'
 js 'document.querySelector("[data-lw=run]").click(); true' >/dev/null
 check "the click shows the wait" wait_for 'document.querySelector("[data-lw=testing]") !== null && document.querySelector("[data-lw=testing]").textContent === "Testing… This takes about 1 minute."' 15
 check "the result shows on the open page within 120 s" wait_for 'document.querySelector("[data-lw=result]") !== null' 120
