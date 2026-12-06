@@ -25,6 +25,7 @@ var TXT = {
 	running: 'A speed test is already running.',
 	testing: 'Testing… This takes about 1 minute.',
 	edge: 'Speed test unavailable on 2G.',
+	edge_3g: 'Speed test unavailable on 3G.',
 	failure: 'Reconnect to the internet to run a speed test.',
 	noSignal: 'Available once the first check is done.',
 	cost: 'The test uses about 330 MB of mobile data and takes about 1 minute.',
@@ -41,6 +42,7 @@ var REFUSAL = {
 	unreadable: TXT.unreadable,
 	running: TXT.running,
 	edge: TXT.edge,
+	edge_3g: TXT.edge_3g,
 	failure: TXT.failure,
 	no_signal: TXT.noSignal
 };

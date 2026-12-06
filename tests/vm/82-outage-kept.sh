@@ -61,11 +61,17 @@ must "repair opens a record after two offline cycles" vm_sh '
     LW_UPTIME_FILE=/tmp/recover-clock wwan-recover
     grep -qx "state=open" /etc/lw-link.outage
 '
-must "the bot sent 2G once before the flash" vm_sh '
+must "the link comes back on EDGE" vm_py link --run "$RUN" on
+# R40c, R110b: the backup alert waits for an online EDGE sample, then names the radio
+must "the bot sent the backup alert once before the flash" vm_sh '
     touch /tmp/lw-edge
+    LW_UPTIME_FILE=/tmp/recover-clock wwan-recover
+    grep -qx "result=online" /tmp/lw-link.status
+    grep -qx "network=EDGE" /tmp/lw-link.status
     /tmp/outage-bot-tick
     /tmp/outage-bot-tick
-    test "$(grep -c "Internet%20slow" /tmp/outage-bot.posts)" = 1
+    test "$(grep -c "backup%20mode" /tmp/outage-bot.posts)" = 1
+    grep -qx "state=open" /etc/lw-link.outage
 '
 kept=$(vm_sh '
     set -e
@@ -94,7 +100,7 @@ must "restore the two outage files selected by stock sysupgrade" vm_sh "
     sysupgrade -r /tmp/l1-keep.tar.gz
     grep -qx 'state=open' /etc/lw-link.outage
 "
-gcheck "EDGE does not send a second 2G notice" '
+gcheck "EDGE does not send a second backup alert" '
     touch /tmp/lw-edge
     /tmp/outage-bot-tick
     test ! -s /tmp/outage-bot.posts

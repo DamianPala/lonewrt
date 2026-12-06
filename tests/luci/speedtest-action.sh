@@ -92,6 +92,16 @@ printf 'cycles=2\nreboots=0\nclass=hang\npassive=0\n' >"$FAIL_STATE"
 state
 lw_expect_eq "$(jv '@.reason')" edge "EDGE comes before a failure"
 refused edge
+printf 'network=EDGE\nresult=online\nradio=3g\n' >/tmp/lw-link.status
+state
+lw_expect_eq "$(jv '@.reason')" edge_3g "3G before failure"
+refused edge_3g
+printf 'network=EDGE\nresult=online\nradio=lte\n' >/tmp/lw-link.status
+state
+lw_expect_eq "$(jv '@.available')" true "online LTE backup can run a test"
+printf 'network=EDGE\nresult=offline\nradio=lte\n' >/tmp/lw-link.status
+refused failure
+rm -f /tmp/lw-link.status
 rm -f "$FAIL_STATE"
 refused edge
 rm -f "$EDGE" "$SIGLOG"

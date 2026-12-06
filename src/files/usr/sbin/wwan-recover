@@ -102,9 +102,9 @@ save_state() {
 # Per-boot state in /tmp (lost at reboot on purpose, R24): watchdog baseline, EDGE entry this
 # boot, cycles on EDGE since entry, LTE probe cycles (empty = no probe), and the sample of the IPv6
 # counters of the last cycle in a session with an IPv6 call (R77d, traffic.sh; empty = none, and then
-# not in the file).
+# not in the file). R22c needs the probe origin in RAM to preserve the limit class across cycles.
 load_run() {
-    wd_ino='' wd_base=0 wd_seen=0 edge_boot=0 edge_cycles=0 probe='' tr=''
+    wd_ino='' wd_base=0 wd_seen=0 edge_boot=0 edge_cycles=0 probe='' probe_auto_lte=0 tr=''
     [ -f "$RUN" ] || return 0
     while IFS='=' read -r k v; do
         case $k in
@@ -114,6 +114,7 @@ load_run() {
             edge_boot) [ "$v" = 1 ] && edge_boot=1 ;;
             edge_cycles) is_num "$v" && edge_cycles=$v ;;
             probe) is_num "$v" && probe=$v ;;
+            probe_auto_lte) [ "$v" = 1 ] && probe_auto_lte=1 ;;
             tr) tr=$v ;;
         esac
     done <"$RUN"
@@ -124,6 +125,7 @@ save_run() {
     {
         printf 'wd_ino=%s\nwd_base=%s\nwd_seen=%s\nedge_boot=%s\nedge_cycles=%s\nprobe=%s\n' \
             "$wd_ino" "$wd_base" "$wd_seen" "$edge_boot" "$edge_cycles" "$probe"
+        [ "$probe_auto_lte" = 0 ] || printf 'probe_auto_lte=1\n'
         [ -z "$tr" ] || printf 'tr=%s\n' "$tr"
     } | lw_write_atomic "$RUN"
 }
@@ -269,6 +271,26 @@ traffic_online() {
     lw_debug "$TAG" "no IPv6 answer from the probes, but $LW_P_DEV6 carried traffic since the last cycle"
 }
 
+# R22b: AcT is the fourth field, after the quoted operator (which can contain a comma). The read
+# waits for the lock, which lw-notify takes for a moment every 15 s: a busy read means a restart of
+# a working link.
+sample_edge_radio() {
+    radio=unknown
+    radio_reply='' radio_rc=0
+    [ "$mode" = edge ] || return 0
+    radio_reply=$(lw_at 10 'AT+COPS?') || radio_rc=$?
+    [ "$radio_rc" = 0 ] || return 0
+    _act=$(printf '%s\n' "$radio_reply" | sed -nE \
+        's/^\+COPS: *[0-9]+ *, *[0-9]+ *, *"[^"]*" *, *([0-9]+) *$/\1/p')
+    case $_act in
+        7) radio=lte ;;
+        0 | 1 | 3) radio=2g ;;
+        2 | 4 | 5 | 6) radio=3g ;;
+    esac
+}
+
+online_auto_lte() { [ "$mode" = edge ] && [ "$online" = 1 ] && [ "$radio" = lte ]; }
+
 zsnt_lte() {
     _z=$(lw_at 10 'AT+ZSNT?') || return 1
     case $_z in *"ZSNT: 6,"*) return 0 ;; esac
@@ -348,7 +370,11 @@ snapshot_at() {
             return 0
         fi
         _rc=0
-        _out=$(lw_at_nowait 10 "$_cmd") || _rc=$?
+        if [ "$mode" = edge ] && [ "$_cmd" = 'AT+COPS?' ]; then
+            _out=$radio_reply _rc=$radio_rc
+        else
+            _out=$(lw_at_nowait 10 "$_cmd") || _rc=$?
+        fi
         case $_rc in
             0) echo "$_cmd -> $(printf '%s' "$_out" | tr '\n' ' ')" ;;
             75)
@@ -407,7 +433,7 @@ end_failure() {
         rm -f "$RR_FIRST"
     fi
     cycles=0 reboots=0 class=none passive=0
-    probe='' edge_cycles=0
+    probe='' probe_auto_lte=0 edge_cycles=0
 }
 
 do_reboot() {
@@ -457,7 +483,7 @@ enter_edge() {
     edge_cycles=0
 }
 
-# After the limit: every PROBE_EVERY cycles on EDGE, online or not, try LTE-only mode (R23).
+# R23 counts all EDGE cycles after the limit. R22b counts online automatic LTE before it.
 edge_tick() {
     edge_cycles=$((edge_cycles + 1))
     [ "$edge_cycles" -ge "$PROBE_EVERY" ] || return 0
@@ -466,14 +492,15 @@ edge_tick() {
     switch_mode lte
     edge_cycles=0
     probe=0
+    probe_auto_lte=$1
 }
 
 # A probe that is neither online nor confirmed in PROBE_CYCLES cycles goes back to EDGE, unless
-# its own cycles found account or sim (D41).
+# its own cycles found account or sim (D41). R22c already had a working automatic link.
 probe_step() {
     probe=$((probe + 1))
     [ "$probe" -ge "$PROBE_CYCLES" ] || return 0
-    if no_edge_class; then
+    if [ "$probe_auto_lte" = 0 ] && no_edge_class; then
         [ "$probe" -eq "$PROBE_CYCLES" ] &&
             say "LTE probe failed with class $class; staying in LTE-only mode, no EDGE for $class"
         return 0
@@ -481,7 +508,7 @@ probe_step() {
     start_busy "EDGE back" && return 0
     say "EDGE back: LTE probe failed after $probe cycles"
     switch_mode edge
-    probe=''
+    probe='' probe_auto_lte=0
     edge_cycles=0
 }
 
@@ -494,15 +521,23 @@ act() {
     [ "$passive" = 0 ] && [ "$reboots" -ge "$(cap)" ] && go_passive
     if [ "$passive" = 1 ]; then
         if [ "$mode" = edge ]; then
-            edge_tick
+            edge_tick 0
         elif [ "$online" = 0 ] && [ "$edge_boot" = 0 ] && ! no_edge_class; then
             enter_edge "passive mode after the limit, LTE still down"
         fi
         return 0
     fi
     _th=$(threshold)
+    if online_auto_lte; then
+        if [ -n "$_th" ] && [ "$cycles" -ge "$_th" ]; then
+            say "ladder restart held: online on LTE in automatic mode (R22b)"
+        fi
+        edge_tick 1
+        return 0
+    fi
+    edge_cycles=0
     if [ -n "$_th" ] && [ "$cycles" -ge "$_th" ]; then
-        # R22, R77d: the EDGE reboot tries to recover LTE even while EDGE carries traffic.
+        # R77d: traffic alone cannot hold an EDGE restart.
         [ "$mode" != edge ] && [ "$traffic_ok" = 1 ] || do_reboot "$_th"
         return 0
     fi
@@ -544,7 +579,7 @@ cycle() {
     [ "$online" = 1 ] && [ "$cycles" -eq 0 ] && return 0
     _new=$cycles
     cycles=$((cycles + 1))
-    [ "$online" = 0 ] && [ "$mode" = lte ] && classify
+    [ "$online" = 0 ] && [ "$mode" = lte ] && [ "$probe_auto_lte" = 0 ] && classify
     if [ "$online" = 1 ]; then
         say "online on $mode, failure goes on until LTE-only mode is online ($detail)"
     elif [ "$_new" -eq 0 ]; then
@@ -579,6 +614,7 @@ online_now && online=1
 tx_d=$(($(counter tx_packets) - tx0))
 rx_d=$(($(counter rx_packets) - rx0))
 traffic_online
+sample_edge_radio
 rr_published=0
 dry || rr_sample
 cycle

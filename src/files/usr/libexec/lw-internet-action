@@ -109,21 +109,26 @@ EOF_STATE
 
 # load_status: R110a. S_OK is 1 for a status that parses, with S_TIME, S_RESULT, S_NET, S_FIRST and S_CPIN
 load_status() {
-    S_OK=0 S_TIME='' S_RESULT='' S_NET='' S_FIRST='' S_CPIN=''
+    S_OK=0 S_TIME='' S_RESULT='' S_NET='' S_RADIO='' S_FIRST='' S_CPIN=''
     while IFS='=' read -r k v; do
         case $k in
             time) [ -n "$S_TIME" ] || S_TIME=$v ;;
             result) [ -n "$S_RESULT" ] || S_RESULT=$v ;;
             network) [ -n "$S_NET" ] || S_NET=$v ;;
+            radio) [ -n "$S_RADIO" ] || S_RADIO=$v ;;
             first_offline) [ -n "$S_FIRST" ] || S_FIRST=$v ;;
             cpin) [ -n "$S_CPIN" ] || S_CPIN=$v ;;
         esac
     done <<EOF_STATUS
 $STATUS_TEXT
 EOF_STATUS
+    case $S_NET:$S_RADIO in
+        EDGE:lte | EDGE:2g | EDGE:3g) ;;
+        *) S_RADIO=unknown ;;
+    esac
+    case $S_NET in LTE | EDGE) ;; *) S_NET= ;; esac
     is_num "$S_TIME" || return 0
     case $S_RESULT in online | offline) ;; *) return 0 ;; esac
-    case $S_NET in LTE | EDGE) ;; *) S_NET= ;; esac
     is_num "$S_FIRST" || S_FIRST=
     S_OK=1
 }
@@ -454,6 +459,7 @@ json_add_int now "$NOW"
 json_add_string now_local "$(local_of "$NOW")"
 json_add_boolean clock "$CLOCK"
 json_add_string network "$S_NET"
+json_add_string radio "${S_RADIO:-unknown}"
 if [ "$ROW" -ge 5 ] && [ "$ROW" -le 6 ]; then
     # R40b: an approximate start is dated from the cycles when the clock is set, as History and the bot do
     [ -z "$S_FIRST" ] || S_FIRST=$(lw_link_display_start "$S_FIRST" "$((1 - FA))" "$F_CYCLES")

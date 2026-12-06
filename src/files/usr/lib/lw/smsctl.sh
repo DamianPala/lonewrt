@@ -25,8 +25,8 @@ SC_WINDOW=${LW_SMSCTL_WINDOW:-86400}
 # One SMS in the GSM 7-bit alphabet holds 160 septets (R46a)
 SC_LEN=160
 # Every reply starts with the router name of the profile, NT_NAME (R48), up to 20 characters. What a
-# reply must say (the head, the short form of the repair step, the 2G state) is 153 characters at
-# the very most with such a name and the longest times; the optional parts and the full form of the
+# reply must say (the head, the short form of the repair step, the backup state) fits 160 characters
+# even with such a name and the longest times; the optional parts and the full form of the
 # step are left out as a whole when they do not fit (sc_fit, sc_down_text), so no word is ever cut
 # in two. sc_clean only guards the limit.
 
@@ -87,7 +87,7 @@ sc_kind() {
 # the HELP reply is "<name> commands: status, reboot" (with ", tailscale" in a tailscale image, which
 # the same prefix covers). One list for the loop guard (R46, R48); "tailscale" is the start of every
 # reply to the command of that name (R69a).
-SC_OPENINGS='internet ok|internet down|4g down|reboot not done|restarting now|tailscale'
+SC_OPENINGS='internet ok|internet down|4g down|4g-only down|reboot not done|restarting now|tailscale'
 
 # sc_other_reply TEXT (lower case): TEXT has the shape of a reply of a router with another name, so
 # two routers with different names do not answer each other either.
@@ -238,7 +238,15 @@ sc_status_text() {
         _scu="On for $(nt_span_en "$(lw_uptime)")."
     fi
     _scg='2G backup: off.'
-    [ ! -e "$NT_EDGE" ] || _scg='2G backup: on.'
+    _scradio=''
+    if [ -e "$NT_EDGE" ]; then
+        _scradio=$(nt_edge_radio)
+        case $_scradio in
+            lte) _scg='4G in backup mode.' ;;
+            3g) _scg='3G backup: on.' ;;
+            *) _scg='2G backup: on.' ;;
+        esac
+    fi
     _sco=0
     nt_online && _sco=1
     if [ "$_sco" = 1 ] && [ ! -e "$NT_EDGE" ]; then
@@ -246,13 +254,16 @@ sc_status_text() {
         sc_fit "$NT_NAME: internet OK${_scn:+ ($_scn)}, signal $_scq." "$_scu" "$_scb"
         return 0
     fi
-    sc_down_text "$_scq" "$_scg" "$_scb" "$_sco"
+    sc_down_text "$_scq" "$_scg" "$_scb" "$_sco" "$_scradio"
 }
 
-# sc_down_text SIGNAL BACKUP BALANCE ONLINE: the failure variant of sc_status_text (nt_recover_read
-# is done). ONLINE 1 means the 2G backup carries traffic: the 4G is down, the internet is slow.
+# sc_down_text SIGNAL BACKUP BALANCE ONLINE RADIO: report the ongoing failure even on backup.
 sc_down_text() {
-    if [ "$4" = 1 ]; then _scw='4G DOWN'; else _scw='internet DOWN'; fi
+    case $4:$5 in
+        1:lte) _scw='4G-only DOWN' ;;
+        1:*) _scw='4G DOWN' ;;
+        *) _scw='internet DOWN' ;;
+    esac
     if [ "$NT_RC_CYCLES" -le 0 ]; then
         # no failure counted yet: the first cycle or the first minutes after the start
         _schead="$NT_NAME: $_scw, the router is checking."
@@ -266,7 +277,11 @@ sc_down_text() {
             _scw="$_scw for $(nt_span_en "$_scs")"
         fi
         _schead="$NT_NAME: $_scw."
-        [ "$4" != 1 ] || _schead="$NT_NAME: $_scw, internet slow."
+        case $4:$5 in
+            1:lte) _schead="$NT_NAME: $_scw, internet OK." ;;
+            1:3g) _schead="$NT_NAME: $_scw, internet slower." ;;
+            1:*) _schead="$NT_NAME: $_scw, internet slow." ;;
+        esac
         _sclim=6
         case $NT_RC_CLASS in account | sim) _sclim=2 ;; esac
         if [ "$NT_RC_PASSIVE" = 1 ]; then

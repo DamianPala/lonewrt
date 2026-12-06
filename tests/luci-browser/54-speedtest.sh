@@ -105,6 +105,7 @@ case_of() { # REASON TEXT
 }
 case_of unreadable "Speed test unavailable right now."
 case_of edge "Speed test unavailable on 2G."
+case_of edge_3g "Speed test unavailable on 3G."
 case_of failure "Reconnect to the internet to run a speed test."
 case_of no_signal "Available once the first check is done."
 case_of 'surprise' "Speed test unavailable right now."

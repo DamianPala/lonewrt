@@ -150,6 +150,28 @@ tg_push "$TG_CHAT" /alerts
 pass
 expect_last '✅ 2G backup'
 
+# R40c and R110b: the same alert says which radio is carrying the link.
+for pair in 'lte|Internet works (4G in backup mode)' '3g|Internet works, but slower (3G backup)'; do
+    wall_set '2026-11-07 19:00'
+    [ "${pair%%|*}" != 3g ] || wall_set '2026-11-07 20:00'
+    start=$(cat "$T/wall")
+    rec_state 2 1
+    rec_open "$start"
+    printf 'network=LTE\nradio=unknown\n' >/tmp/lw-link.status
+    : >/tmp/lw-edge
+    n=$(sent)
+    pass
+    lw_expect_eq "$(sent)" "$n" "wait for the first EDGE sample"
+    printf 'network=EDGE\nresult=offline\nradio=%s\n' "${pair%%|*}" >/tmp/lw-link.status
+    pass
+    lw_expect_eq "$(sent)" "$n" "wait for an online EDGE sample"
+    printf 'network=EDGE\nresult=online\nradio=%s\n' "${pair%%|*}" >/tmp/lw-link.status
+    pass
+    s=$(last_text | sed -n '1p')
+    case $s in *"${pair#*|}"*) ;; *) lw_fail "backup alert: $s" ;; esac
+    rm -f /tmp/lw-edge
+done
+
 # R37a: the switch is the only state the commands change; no uci write, no AT setting
 lw_expect_no_grep "$T/at-calls" 'AT+[A-Z]*='
 expect_all_html

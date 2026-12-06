@@ -200,6 +200,16 @@ lw_expect_eq "$(last_text)" "🟠 Speed test skipped: the router is on the slow 
 sleep 1
 lw_expect_eq "$(st_calls)" "$calls" "no test on EDGE"
 no_orphans
+printf 'network=EDGE\nradio=3g\n' >/tmp/lw-link.status
+tg_push "$TG_CHAT" /speedtest
+pass
+case $(last_text) in *'3G backup'*) ;; *) lw_fail "expected a 3G skip" ;; esac
+lw_expect_eq "$(st_calls)" "$calls" "no test on 3G"
+printf 'network=EDGE\nradio=lte\n' >/tmp/lw-link.status
+st_run
+case $(last_text) in '🚀 <b>Speed test:'*) ;; *) lw_fail "no speed test on LTE backup" ;; esac
+calls=$((calls + 1))
+rm -f /tmp/lw-link.status
 rm -f /tmp/lw-edge
 st_run
 lw_expect_eq "$(st_calls)" $((calls + 1)) "tests again after EDGE"

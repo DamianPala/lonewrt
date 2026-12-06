@@ -36,6 +36,16 @@ mount_widget 'lwiBase(4)'
 expect "row 4: the verdict" "$(q "$V")" "Internet works, but slow (2G backup)"
 expect "row 4: the sentence" "$(q "$D")" "The router switches back to 4G by itself when it can."
 expect "row 4: amber" "$(cls)" "lwi-verdict lwi-warn"
+mount_widget "lwiBase(4, { radio: 'lte' })"
+expect "row 4: LTE" "$(q "$V")" "Internet works (4G in backup mode)"
+expect "row 4: LTE detail" "$(q "$D")" "The router returns to its normal 4G mode by itself."
+mount_widget "lwiBase(4, { radio: '3g' })"
+expect "row 4: 3G" "$(q "$V")" "Internet works, but slower (3G backup)"
+expect "row 4: 3G detail" "$(q "$D")" "The router switches back to 4G by itself when it can."
+for radio in 2g unknown; do
+    mount_widget "lwiBase(4, { radio: '$radio' })"
+    expect "row 4: $radio" "$(q "$V")" "Internet works, but slow (2G backup)"
+done
 mount_widget "lwiBase(5, { since: lwiSince('2027-01-15 07:43') })"
 expect "row 5: the verdict" "$(q "$V")" "Internet does not work"
 expect "row 5: the sentence" "$(q "$D")" "Since 07:43. The router could not reconnect by itself. If you are near it, unplug it for 10 seconds, then plug it back in."

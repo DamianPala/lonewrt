@@ -108,6 +108,14 @@ lw_expect_eq "$(jv '@.network')" LTE "row 7: the network type"
 
 status $((W - 60)) online EDGE
 row 4 "row 4: online on EDGE"
+for radio in lte 3g 2g unknown invalid; do
+    status $((W - 60)) online EDGE
+    printf 'radio=%s\n' "$radio" >>/tmp/lw-link.status
+    row 4 "row 4: EDGE on $radio"
+    expected=$radio
+    [ "$radio" != invalid ] || expected=unknown
+    lw_expect_eq "$(jv '@.radio')" "$expected" "radio of row 4"
+done
 failure hang 4 1 0
 row 4 "row 4: EDGE with a failure going on stays row 4"
 

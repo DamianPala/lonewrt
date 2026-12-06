@@ -107,8 +107,18 @@ nt_st_start() {
     echo "$!" >"$NT_RUN/speedtest.pid"
 }
 
+# R110b: use the sampled radio to distinguish the two backup refusals.
+nt_st_backup_refusal() {
+    [ -e "$NT_EDGE" ] || return 0
+    case $(nt_edge_radio) in
+        lte) return 0 ;;
+        3g) return 6 ;;
+        *) return 2 ;;
+    esac
+}
+
 # nt_st_launch bot|luci [GATE]: the one way to start a test (R41c, R114b). Under one lock it refuses
-# while a test runs or its result has not been picked up (exit 1) and on EDGE (exit 2), then runs
+# while a test runs or its result has not been picked up (exit 1) or on 2G/unknown (exit 2) or 3G (exit 6) backup, then runs
 # GATE, a function whose non-zero exit is the refusal (LuCI's other cases), and starts the worker.
 # Exit 3: the state directory or the lock cannot be used.
 nt_st_launch() (
@@ -116,7 +126,7 @@ nt_st_launch() (
     exec 8>"$NT_RUN/speedtest.lock" || exit 3
     flock -n 8 || exit 1
     nt_st_busy && exit 1
-    [ ! -e "$NT_EDGE" ] || exit 2
+    nt_st_backup_refusal || exit "$?"
     if [ -n "${2:-}" ]; then
         _slg=0
         "$2" || _slg=$?
@@ -132,6 +142,7 @@ nt_speedtest_cmd() {
     case $_src in
         0) nt_send "$(nt_t st.started)" ;;
         2) nt_send "$(nt_t st.skipped)" ;;
+        6) nt_send "$(nt_t st.skipped.3g)" ;;
         *) nt_send "$(nt_t st.running)" ;;
     esac
 }

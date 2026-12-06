@@ -89,6 +89,12 @@ nt_netname() {
 
 nt_signal_line() {
     _net=$(nt_netname "$(nt_sig net)")
+    # R110b: a signal log line can still describe the radio from before the switch.
+    case $1 in
+        lte) [ "$_net" = '4G+' ] || _net=4G ;;
+        3g) _net=3G ;;
+        2g) _net=2G ;;
+    esac
     _rate=$(nt_rating "$(nt_num "$(nt_sig rsrp)")" "$(nt_num "$(nt_sig sinr)")")
     _rate=$(nt_t "sig.$_rate")
     if [ -n "$_net" ]; then nt_t st.signal.net "$_rate" "$_net"; else nt_t st.signal "$_rate"; fi
@@ -269,11 +275,15 @@ nt_tech_line() {
 }
 
 # nt_verdict (R39c): the first line of /status in bold, and under it the words that belong to it.
-# Ping decides online; the EDGE marker the 2G backup.
+# Ping decides online; the repair sample gives the radio in backup mode (R110b).
 nt_verdict() {
     if nt_online; then
-        if [ -e "$NT_EDGE" ]; then
-            printf '%s\n%s' "$(nt_t st.v.slow)" "$(nt_t edge.what)"
+        if [ -n "$1" ]; then
+            case $1 in
+                lte) printf '%s\n%s' "$(nt_t st.v.lte)" "$(nt_t edge.what.lte)" ;;
+                3g) printf '%s\n%s' "$(nt_t st.v.3g)" "$(nt_t edge.what.3g)" ;;
+                *) printf '%s\n%s' "$(nt_t st.v.slow)" "$(nt_t edge.what)" ;;
+            esac
         else
             nt_t st.v.ok
         fi
@@ -294,10 +304,12 @@ nt_status() {
     bal_reading
     nt_recover_read || :
     _sig=$(tail -n 1 "$NT_SIGLOG" 2>/dev/null)
-    nt_send "$(nt_verdict)
+    _status_radio=''
+    [ ! -e "$NT_EDGE" ] || _status_radio=$(nt_edge_radio)
+    nt_send "$(nt_verdict "$_status_radio")
 $(nt_action_line)
 
-$(nt_signal_line)
+$(nt_signal_line "$_status_radio")
 $(nt_wifi_line)
 $(nt_balance_lines)$(nt_st_status_line)$(nt_data_status_line)$(nt_ts_status_line)$(nt_flash_line)
 $(nt_since_line)

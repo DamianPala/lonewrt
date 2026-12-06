@@ -82,6 +82,12 @@ case $(status) in
     "Home router: 4G DOWN since 14:20 (32 min), internet slow. Self-repair step 2 of 6, cause: modem not responding. 2G backup: on."*) ;;
     *) lw_fail "on 2G: $(sms_body "$(sms_out)")" ;;
 esac
+for pair in 'lte|4G in backup mode' '3g|3G backup'; do
+    printf 'network=EDGE\nradio=%s\n' "${pair%%|*}" >/tmp/lw-link.status
+    s=$(status)
+    case $s in *'2G'*) lw_fail "wrong backup radio: $s" ;; *"${pair#*|}"*) ;; *) lw_fail "backup SMS: $s" ;; esac
+done
+rm -f /tmp/lw-link.status
 rm -f /tmp/lw-edge
 echo 6,0,0 >"$T/modem/zsnt"
 lw_net down down

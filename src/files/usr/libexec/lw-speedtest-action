@@ -6,7 +6,7 @@
 #   state   one JSON line, exit 0. `ok` is false only when jshn is missing (code state_error). Otherwise
 #             {"ok":true,"code":"state","available":bool,"reason":R,"running":bool,"by":B,"result":{...}}
 #           R is empty when a test may start, else the first case of R114a that applies, as a code:
-#           unreadable, running, edge, failure, no_signal. B is "luci", "bot" or empty (who started the test
+#           unreadable, running, edge, edge_3g, failure, no_signal. B is "luci", "bot" or empty (who started the test
 #           that runs). `result` is there when a test of this boot has ended, whoever started it:
 #             status ok|fail, at "YYYY-MM-DD HH:MM" of its start ("" without a synced clock), today bool,
 #             download/upload/ping/jitter/distance/used_mb whole numbers or null, server "" or "<name>",
@@ -38,6 +38,8 @@ case $1 in state | start | run) ;; *) usage ;; esac
 . /usr/lib/lw/common.sh
 # shellcheck source=src/files/usr/lib/lw/probe.sh
 . /usr/lib/lw/probe.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
 # shellcheck source=src/files/usr/lib/lw/notify.sh
 . /usr/lib/lw/notify.sh
 # shellcheck source=src/files/usr/lib/lw/speedtest.sh
@@ -60,6 +62,10 @@ unreadable() {
 # in_failure: the link repair holds a failure (R21d, R114a case 4)
 in_failure() {
     [ -f "$NT_RECOVER_STATE" ] || return 1
+    if [ -e "$NT_EDGE" ] && [ "$(nt_edge_radio)" = lte ] &&
+        [ "$(lw_link_get result "$LW_LINK_STATUS")" = online ]; then
+        return 1
+    fi
     while IFS='=' read -r k v; do
         [ "$k" = cycles ] || continue
         case $v in '' | *[!0-9]*) return 1 ;; esac
@@ -87,12 +93,18 @@ gate() {
 
 # refusal: the first case of R114a that applies, as its code; nothing when none does
 refusal() {
-    if unreadable; then echo unreadable
-    elif nt_st_busy; then echo running
-    elif [ -e "$NT_EDGE" ]; then echo edge
-    elif in_failure; then echo failure
-    elif ! has_signal; then echo no_signal
-    fi
+    if unreadable; then echo unreadable; return; fi
+    if nt_st_busy; then echo running; return; fi
+    backup_rc=0
+    nt_st_backup_refusal || backup_rc=$?
+    case $backup_rc in
+        2) echo edge ;;
+        6) echo edge_3g ;;
+        *)
+            if in_failure; then echo failure
+            elif ! has_signal; then echo no_signal
+            fi ;;
+    esac
 }
 
 # add_int NAME VALUE: a whole number, null for none
@@ -211,6 +223,7 @@ start() {
         2) reply_code edge ;;
         4) reply_code failure ;;
         5) reply_code no_signal ;;
+        6) reply_code edge_3g ;;
         3) reply_code unreadable ;;
         *) reply_code state_error ;;
     esac

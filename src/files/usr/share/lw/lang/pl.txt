@@ -114,6 +114,8 @@ st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · handshake VPN {5} · wo
 st.flash.low	💾 Pamięć routera jest prawie pełna, mimo czyszczenia starych logów. Usuń programy doinstalowane ręcznie.
 st.v.ok	🟢 <b>Internet działa</b>
 st.v.slow	🟠 <b>Internet działa, ale wolno (łącze zapasowe 2G)</b>
+st.v.lte	🟠 <b>Internet działa (4G w trybie zapasowym)</b>
+st.v.3g	🟠 <b>Internet działa, ale wolniej (łącze zapasowe 3G)</b>
 st.v.down	🔴 <b>Internet nie działa</b>
 st.v.down.passive	Router wykorzystał wszystkie automatyczne restarty.
 st.v.down.repair	Router próbuje sam to naprawić.
@@ -122,6 +124,8 @@ st.data	📊 Dane w tym miesiącu: {1}
 data.sum	{1} (od {2})
 data.noclock	brak danych (zegar routera nie jest jeszcze ustawiony)
 edge.what	Wiadomości i poczta działają, wideo i rozmowy nie.
+edge.what.lte	Router sam wróci do normalnego trybu 4G.
+edge.what.3g	Router sam wróci do 4G, gdy będzie to możliwe.
 # saldo
 bal.low	⚠️ Doładuj konto o co najmniej {1} {2}, inaczej pakiet danych się nie odnowi.
 bal.msg	💶 <b>Saldo: {1} {2}</b>
@@ -148,6 +152,8 @@ queue.drop.many	⚠️ Router długo nie mógł połączyć się z Telegramem i 
 # powrót internetu i wiadomość o 2G
 out.back	🟢 Internet wrócił po {1}\nAwaria od {2}, {3}.
 edge.msg	🟠 Internet wolny: przełączono na łącze zapasowe 2G\n{1}\nŁącze 4G nie działa od {2}, router próbuje je przywrócić.\n(/alerts 2g off wyłącza tę wiadomość)
+edge.msg.lte	🟠 Internet działa (4G w trybie zapasowym)\n{1}\nRouter przeszedł w tryb zapasowy podczas awarii, która zaczęła się {2}.\n(/alerts 2g off wyłącza tę wiadomość)
+edge.msg.3g	🟠 Internet działa, ale wolniej (łącze zapasowe 3G)\n{1}\nRouter przeszedł w tryb zapasowy podczas awarii, która zaczęła się {2}.\n(/alerts 2g off wyłącza tę wiadomość)
 # /alerts
 alerts.head	🔔 <b>Wiadomości automatyczne</b>
 alerts.l.sms	Nowe SMS-y
@@ -275,6 +281,7 @@ hd.none	🏠 W ostatnich 30 dniach nie widziano żadnego urządzenia.
 st.started	⏱ Test prędkości rozpoczęty, wynik za około 60 s.
 st.running	⏳ Test prędkości już trwa, wynik zaraz będzie.
 st.skipped	🟠 Pominięto test prędkości: router działa na wolnym łączu zapasowym 2G.\n/status pokaże szczegóły.
+st.skipped.3g	🟠 Pominięto test prędkości: router działa na łączu zapasowym 3G.\n/status pokaże szczegóły.
 st.res	🚀 <b>Test prędkości: {1}</b>\n\n⬇️ Pobieranie: {2}\n⬆️ Wysyłanie: {3}\n📶 Ping: {4}\n{5}
 st.jitter	{1} (jitter {2} ms)
 st.v.fast	szybko

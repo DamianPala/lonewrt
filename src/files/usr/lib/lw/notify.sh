@@ -1416,12 +1416,36 @@ nt_outage_back() {
 # R40c: an open record survives EDGE entries in several different boots.
 nt_2g_on() { [ ! -e "$NT_NO2G" ]; }
 
+# R110b: the marker identifies the mode immediately. Only an EDGE sample can identify its radio.
+nt_edge_radio() {
+    [ "$(lw_link_get network "$LW_LINK_STATUS")" = EDGE ] || { echo unknown; return; }
+    case $(lw_link_get radio "$LW_LINK_STATUS") in
+        lte) echo lte ;;
+        3g) echo 3g ;;
+        2g) echo 2g ;;
+        *) echo unknown ;;
+    esac
+}
+
+nt_edge_message() {
+    case $(nt_edge_radio) in
+        lte) nt_t edge.msg.lte "$(nt_t edge.what.lte)" "$1" ;;
+        3g) nt_t edge.msg.3g "$(nt_t edge.what.3g)" "$1" ;;
+        *) nt_t edge.msg "$(nt_t edge.what)" "$1" ;;
+    esac
+}
+
 nt_edge_tick() {
     [ -e "$NT_EDGE" ] && nt_2g_on || return 0
     [ "$(lw_link_get edge "$NT_OUT_SENT")" != "$_out_id" ] || return 0
+    # R40c: the LTE-only sample predates the switch. Wait for the first EDGE sample
+    # so a provisional 2G alert does not consume the only alert for this outage, and for an online
+    # one, because the radio variants say the internet works.
+    [ "$(lw_link_get network "$LW_LINK_STATUS")" != LTE ] || return 0
+    [ "$(lw_link_get result "$LW_LINK_STATUS")" != offline ] || return 0
     nt_recover_read || :
     nt_outage_queue edge edge_sent "edge$_out_id" "$_out_id" \
-        "$(nt_t edge.msg "$(nt_t edge.what)" "$(nt_outage_since "$_out_start")")" \
+        "$(nt_edge_message "$(nt_outage_since "$_out_start")")" \
         8>"$NT_RUN/queue.lock"
 }
 

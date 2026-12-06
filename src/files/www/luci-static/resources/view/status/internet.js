@@ -135,7 +135,10 @@ function outageText(info) {
 		return 'None recorded';
 	if (o.state === 'open') {
 		var now = info.now_local, same = (lwi.hhmm(o.start) !== '' && o.start.local.slice(0, 10) === String(now).slice(0, 10));
-		return 'Now, since ' + (same ? lwi.hhmm(o.start) : lwi.when(o.start, now)) + (info.network === 'EDGE' ? ' (on 2G)' : '');
+		var backup = '';
+		if (info.network === 'EDGE')
+			backup = info.radio === 'lte' ? ' (on 4G backup)' : info.radio === '3g' ? ' (on 3G)' : ' (on 2G)';
+		return 'Now, since ' + (same ? lwi.hhmm(o.start) : lwi.when(o.start, now)) + backup;
 	}
 	if (o.state !== 'closed')
 		return 'unknown';

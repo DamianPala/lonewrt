@@ -81,6 +81,7 @@ rr_status() {
     fi
     {
         printf 'time=%s\nresult=%s\nnetwork=%s\n' "$rr_now" "$rr_result" "$rr_network"
+        printf 'radio=%s\n' "$radio"
         if [ "$cycles" -gt 0 ]; then printf 'first_offline=%s\n' "$rr_start"; fi
         if [ "$class" = sim ]; then
             printf 'cpin=%s\n' "$(printf '%s' "$rr_cpin" | tr '\n' ' ' | tr -cd ' -~')"
