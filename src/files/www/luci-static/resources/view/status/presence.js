@@ -30,8 +30,8 @@ var CSS = [
 	'.lwp [data-lw=body] > .lwp-note { color: inherit; opacity: .8 }',
 	'.lwp .lwp-lede { color: inherit; opacity: .8; max-width: 760px; margin: 0 0 14px }',
 	'.lwp .lwp-error { color: #8a1c1c; background: #fdecea; border-radius: 6px; padding: 6px 10px; font-weight: 600; margin: 0 0 10px }',
-	'.lwp .lwp-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; font-weight: 600; margin-bottom: 8px }',
-	'.lwp input[type=checkbox] { width: 20px; height: 20px; margin: 0 }',
+	'.lwp .lwp-switch { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin-bottom: 8px }',
+	'.lwp input[type=checkbox] { margin: 0 }',
 	'.lwp .lwp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 0 0 18px }',
 	'.lwp .lwp-card, .lwp .lwp-sec { color: #1c2630; background: #fff; border: 1px solid #dde3e9; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 8px }',
 	'.lwp .lwp-sec { margin: 0 0 18px; padding: 18px; gap: 12px }',
@@ -72,7 +72,6 @@ var CSS = [
 	'.lwp .lwp-namew .lwp-saved { margin: 0; white-space: nowrap }',
 	'.lwp .lwp-mac { font: 11px monospace; color: #4a5866 }',
 	'.lwp select { width: 100%; min-height: 36px }',
-	'.lwp button.lwp-btn { min-height: 44px; padding: 0 16px; border: 1px solid #2171b5; border-radius: 6px; background: #fff; color: #1a5a92; font-weight: 600; cursor: pointer }',
 	'.lwp .lwp-btns { display: flex; flex-wrap: wrap; gap: 10px }',
 	'.lwp .lwp-c-stay { background: #1f5f99 }',
 	'.lwp .lwp-c-visit { background: #9ec5e8 }',
@@ -96,7 +95,6 @@ var CSS = [
 	'[data-darkmode="true"] .lwp .lwp-error { color: #ffb4ab; background: #5c1f1a }',
 	'[data-darkmode="true"] .lwp .lwp-sw, [data-darkmode="true"] .lwp .lwp-day { border-color: #4a4a4a }',
 	'[data-darkmode="true"] .lwp .lwp-day.lwp-today { border-color: #ffffff }',
-	'[data-darkmode="true"] .lwp button.lwp-btn { background: transparent; border-color: #4a90d0; color: #8cc4f0 }',
 	'[data-darkmode="true"] .lwp .lwp-c-stay { background: #4a90d0 }',
 	'[data-darkmode="true"] .lwp .lwp-c-visit { background: #2c5578 }',
 	'[data-darkmode="true"] .lwp .lwp-c-empty, [data-darkmode="true"] .lwp .lwp-c-l-, [data-darkmode="true"] .lwp .lwp-c-le { background: #3a3a3a; border-color: #3a3a3a }',
@@ -118,6 +116,9 @@ var CSS = [
 	'.lwp .lwp-dev { grid-template-columns: minmax(0, 1fr) }',
 	'.lwp .lwp-namew input[type=text] { max-width: none }',
 	'.lwp .lwp-dev.lwp-dh { display: none }',
+	/* the 44 px touch targets belong to the phone layout of R87h; on a wide screen the buttons and the switch have LuCI's own size */
+	'.lwp .lwp-switch { min-height: 44px }',
+	'.lwp .lwp-btn { flex: 1 1 100%; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center }',
 	'}'
 ].join('\n');
 
@@ -413,7 +414,7 @@ function devicesSection(ctx, d) {
 /* Download CSV (R87g): the two files of the bot, one button each so a browser asks once per file */
 function csvSection() {
 	function button(kind, text) {
-		return E('button', { 'type': 'button', 'class': 'lwp-btn', 'data-lw': 'csv-' + kind, 'click': function() { download(kind); } }, text);
+		return E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-neutral lwp-btn', 'data-lw': 'csv-' + kind, 'click': function() { download(kind); } }, text);
 	}
 	return E('section', { 'class': 'lwp-sec', 'data-lw': 'csv' }, [
 		E('div', { 'class': 'lwp-btns' }, [button('stays', 'Download CSV: stays'), button('hours', 'Download CSV: every hour')])
@@ -769,7 +770,7 @@ function paint(ctx) {
 			d.presence === 'on' ? 'Presence is on' : 'Presence is off'
 		]));
 	else
-		parts.push(E('button', { 'type': 'button', 'class': 'lwp-btn', 'click': function() { refresh(ctx); } }, 'Try again'));
+		parts.push(E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action important lwp-btn', 'click': function() { refresh(ctx); } }, 'Try again'));
 	if (d.presence === 'on' && !d.error) {
 		if (!d.months) {
 			parts.push(E('p', { 'class': 'lwp-note', 'data-lw': 'preparing' }, ctx.tries > RETRY_MAX

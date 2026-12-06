@@ -23,19 +23,18 @@ var CSS = [
 	'.lwi .lwi-sec { margin: 0 0 18px; display: flex; flex-direction: column; gap: 10px }',
 	'.lwi .lwi-sec h3 { margin: 0 }',
 	'.lwi .lwi-hint { font-size: 12px; opacity: .85; overflow-wrap: anywhere }',
-	'.lwi .lwi-big { font-size: 18px; font-weight: 700; overflow-wrap: anywhere }',
+	'.lwi .lwi-big { font-size: 15px; font-weight: 600; overflow-wrap: anywhere }',
 	'.lwi .lwi-status { overflow-wrap: anywhere }',
 	'.lwi .lwi-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }',
-	'.lwi .lwi-btns .btn { min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center }',
 	'.lwi .table { width: 100%; max-width: 760px }',
 	'.lwi .lwi-k { font-weight: 600; width: 160px }',
 	'.lwi .lwi-v { overflow-wrap: anywhere }',
 	'.lwi .lwi-copy { margin: 0; max-width: 760px; padding: 8px 12px; border: 1px solid #c8c8c8; border-radius: 6px; background: #f4f4f4; color: #1d1d1d; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all }',
 	'[data-darkmode="true"] .lwi .lwi-copy { border-color: #4a4a4a; background: #1f1f1f; color: #ececec }',
 	'@media (max-width: 600px) {',
-	'.lwi .table .tr { display: block; padding: 4px 0 }',
-	'.lwi .table .td { display: block; width: auto; padding: 1px 0 }',
-	'.lwi .lwi-btns .btn { flex: 1 1 100%; justify-content: center }',
+	'.lwi .table .tr { display: block; padding: 4px 0; border-top: 1px solid var(--border-color-medium) }',
+	'.lwi .table .td { display: block; width: auto; padding: 1px 10px; border-top: 0 }',
+	'.lwi .lwi-btns .btn { flex: 1 1 100%; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center }',
 	'}'
 ].join('\n');
 

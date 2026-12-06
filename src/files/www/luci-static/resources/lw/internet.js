@@ -15,7 +15,7 @@ var CSS = [
 	'.lwi { font-size: 14px }',
 	'.lwi * { box-sizing: border-box }',
 	'.lwi p { margin: 0 }',
-	'.lwi .lwi-verdict { font-size: 18px; font-weight: 700; overflow-wrap: anywhere }',
+	'.lwi .lwi-verdict { font-size: 18px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere }',
 	'.lwi .lwi-descr { margin-top: 4px; overflow-wrap: anywhere }',
 	'.lwi .lwi-ok { color: #1e7b34 }',
 	'.lwi .lwi-warn { color: #8a5a00 }',
