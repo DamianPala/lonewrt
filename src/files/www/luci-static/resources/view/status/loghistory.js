@@ -48,9 +48,9 @@ var CSS = [
 	'.lwh .lwh-lede { max-width: 760px; margin: 0 0 14px }',
 	'.lwh .lwh-sec { margin: 0 0 18px; display: flex; flex-direction: column; gap: 10px }',
 	'.lwh .lwh-sec h3 { margin: 0 }',
+	'.lwh .lwh-sec .lwh-lede, .lwh .lwh-sec .table { margin: 0 }',
 	'.lwh .lwh-note { font-size: 12px; opacity: .85; overflow-wrap: anywhere }',
 	'.lwh .lwh-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }',
-	'.lwh .lwh-btns .btn { min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center }',
 	'.lwh .lwh-status { font-weight: 600; min-height: 20px }',
 	'.lwh .lwh-status:empty { display: none }',
 	'.lwh .lwh-ok { color: #1e7b34 }',
@@ -61,9 +61,9 @@ var CSS = [
 	'[data-darkmode="true"] .lwh .lwh-ok { color: #6fd08c }',
 	'[data-darkmode="true"] .lwh .lwh-bad { color: #ffb4ab }',
 	'@media (max-width: 600px) {',
-	'.lwh .table .tr { display: block; padding: 4px 0 }',
-	'.lwh .table .td { display: block; width: auto; padding: 1px 0 }',
-	'.lwh .lwh-btns .btn { flex: 1 1 100%; justify-content: center }',
+	'.lwh .table .tr { display: block; padding: 4px 0; border-top: 1px solid var(--border-color-medium) }',
+	'.lwh .table .td { display: block; width: auto; padding: 1px 10px; border-top: 0 }',
+	'.lwh .lwh-btns .btn { flex: 1 1 100%; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center }',
 	'}'
 ].join('\n');
 
@@ -218,16 +218,14 @@ function roNote() {
 
 /* R116a */
 function logsSection(ctx) {
-	var l = ctx.info.logs, pieces = num(l.pieces), dm = num(ctx.damaged.logs), parts = [E('h3', {}, [TXT.logsHead]),
-		E('p', { 'class': 'lwh-note', 'data-lw': 'logs-warn' }, [TXT.logsWarn])];
-	if (pieces > 0) {
-		if (str(l.oldest))
-			parts.push(kv([[TXT.oldest, whenText(str(l.oldest), str(ctx.info.date))]]));
-		parts.push(button(ctx, 'logs', 'Download log history (' + sizeText(num(l.bytes)) + ')'));
-	} else {
+	var l = ctx.info.logs, pieces = num(l.pieces), dm = num(ctx.damaged.logs), parts = [E('h3', {}, [TXT.logsHead])];
+	/* the order of all three sections: heading, what the file holds, the warning, the button */
+	if (pieces > 0 && str(l.oldest))
+		parts.push(kv([[TXT.oldest, whenText(str(l.oldest), str(ctx.info.date))]]));
+	else if (pieces <= 0)
 		parts.push(E('p', { 'class': 'lwh-lede', 'data-lw': 'no-older' }, [TXT.noOlder]));
-		parts.push(button(ctx, 'logs', TXT.logsCurrent));
-	}
+	parts.push(E('p', { 'class': 'lwh-note', 'data-lw': 'logs-warn' }, [TXT.logsWarn]));
+	parts.push(pieces > 0 ? button(ctx, 'logs', 'Download log history (' + sizeText(num(l.bytes)) + ')') : button(ctx, 'logs', TXT.logsCurrent));
 	if (dm > 0)
 		parts.push(E('p', { 'class': 'lwh-note', 'data-lw': 'damaged' }, [dm + (dm === 1 ? ' damaged piece' : ' damaged pieces') + ' left out.']));
 	parts.push(statusLine(ctx, 'logs'));

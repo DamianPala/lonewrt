@@ -27,7 +27,7 @@ expect "the bundle button" "$(q '[data-lw=dl-bundle]')" "Download support bundle
 expect "the last SMS dump, today" "$(js 'document.querySelector("[data-lw=sms] .table .tr").textContent')" "Last savedtoday at 04:10"
 expect "who must not see the SMS archive" "$(q '[data-lw=sms-warn]')" "Contains private messages and sender numbers. Don't post this file publicly."
 expect "the SMS button" "$(q '[data-lw=dl-sms]')" "Download SMS archive"
-expect "all three are neutral buttons, 44 pixels high, enabled" "$(js '[].every.call(document.querySelectorAll("[data-lw^=dl-]"), function(b) { return b.className === "btn cbi-button cbi-button-neutral" && !b.disabled && b.getBoundingClientRect().height >= 44; })')" true
+expect "all three are neutral buttons, enabled" "$(js '[].every.call(document.querySelectorAll("[data-lw^=dl-]"), function(b) { return b.className === "btn cbi-button cbi-button-neutral" && !b.disabled; })')" true
 expect "no damaged line, no status text" "$(js 'document.querySelectorAll("[data-lw=damaged]").length + "|" + [].map.call(document.querySelectorAll(".lwh-status"), function(s) { return s.textContent; }).join("")')" "0|"
 expect "the status regions are live" "$(js '[].every.call(document.querySelectorAll(".lwh-status"), function(s) { return s.getAttribute("role") === "status"; })')" true
 expect "no footer of a form" "$(js 'document.querySelectorAll(".cbi-page-actions, .cbi-button-save").length')" 0

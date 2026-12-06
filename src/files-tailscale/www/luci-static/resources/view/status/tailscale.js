@@ -62,7 +62,6 @@ var CSS = [
 	'.lwt .lwt-live { min-height: 20px; font-weight: 600 }',
 	'.lwt .lwt-live:empty { display: none }',
 	'.lwt .lwt-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }',
-	'.lwt .lwt-btns .btn { min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center }',
 	'.lwt .table { width: 100%; max-width: 760px }',
 	'.lwt .lwt-k { font-weight: 600; width: 160px }',
 	'.lwt .lwt-v { overflow-wrap: anywhere }',
@@ -72,9 +71,9 @@ var CSS = [
 	'[data-darkmode="true"] .lwt .lwt-warn { color: #f0c36d }',
 	'[data-darkmode="true"] .lwt .lwt-alert { background: #4a3a14; color: #ffe2a0 }',
 	'@media (max-width: 600px) {',
-	'.lwt .table .tr { display: block; padding: 4px 0 }',
-	'.lwt .table .td { display: block; width: auto; padding: 1px 0 }',
-	'.lwt .lwt-btns .btn { flex: 1 1 100% ; justify-content: center }',
+	'.lwt .table .tr { display: block; padding: 4px 0; border-top: 1px solid var(--border-color-medium) }',
+	'.lwt .table .td { display: block; width: auto; padding: 1px 10px; border-top: 0 }',
+	'.lwt .lwt-btns .btn { flex: 1 1 100%; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center }',
 	'}'
 ].join('\n');
 
