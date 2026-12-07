@@ -200,7 +200,7 @@ wb_lease() {
             WB_OUTCOME='Wrong password'
             return 1
         fi
-        if wb_step 1 iw dev "$WB_DEV" link | grep -q '^Connected to ' &&
+        if wb_step 1 iw dev "$WB_DEV" link 2>/dev/null | grep -q '^Connected to ' &&
             wb_step 1 ifstatus lwbackup >"$WB_RUN/lease" &&
             [ "$(wb_field lease '@.up')" = true ]; then
             WB_ADDRESS=$(wb_field lease '@["ipv4-address"][0].address')
