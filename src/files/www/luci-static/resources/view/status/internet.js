@@ -5,6 +5,7 @@
 'require lw.internet as lwi';
 'require lw.balance as lwb';
 'require lw.speedtest as lws';
+'require lw.backup as lwbk';
 
 /* Status > Internet (SPEC R111 to R111e, R109 to R109e, R110, R110a, R89a, D391, D401). One read of
    /usr/libexec/lw-internet-action (through lw/internet.js) feeds every section. The page updates by itself
@@ -12,7 +13,13 @@
    repeats the read (R111e). Balance and Speed test are the sections of lw/balance.js and lw/speedtest.js
    (R113 to R114b): each keeps its own node and state, which the page puts in their places of R111's order
    and never rebuilds, and reads again with the page's own poll. English only (R91d). Every value from the
-   router is shown as literal text (R89a): children are arrays or textContent, never a lone string. */
+   router is shown as literal text (R89a): children are arrays or textContent, never a lone string.
+
+   Backup Wi-Fi (R128b, R131 to R131d): while a backup network carries the internet Connection says so, with
+   the link to Network > Backup Wi-Fi and the line that Network, Signal and Ping are for 4G, and History marks
+   the outage; otherwise, with a saved network and write access, the button `Use backup Wi-Fi now` of
+   lw/backup.js stands after the verdict, and the hint that there is nothing to do yet is left out while it
+   shows. A session without write access sees none of that but the state (R131d). */
 
 var POLL_S = 30;
 var CELLULAR = 'admin/modem/modemdata';
@@ -99,7 +106,15 @@ function slowCellText(s) {
 }
 
 function connection(ctx) {
-	var cur = ctx.cur, failed = (cur.row === 1), base = failed ? ctx.good : cur, parts = lwi.verdict(cur, ctx.hrefs);
+	var cur = ctx.cur, failed = (cur.row === 1), base = failed ? ctx.good : cur;
+	var onBackup = lwi.backupActive(cur), button = (!onBackup && ctx.bk.visible());
+	var parts = lwi.verdict(cur, ctx.hrefs, { hushed: button });
+	if (onBackup && ctx.bkReach)
+		parts.push(E('p', { 'class': 'lwi-hint', 'data-lw': 'manage' }, [
+			'Manage backup networks: ', E('a', { 'href': ctx.backupHref }, ['Network › Backup Wi-Fi'])
+		]));
+	if (button)
+		parts.push(ctx.bk.node);
 	if (failed)
 		parts.push(E('div', { 'class': 'lwi-btns' }, [
 			E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action important', 'data-lw': 'retry',
@@ -110,6 +125,8 @@ function connection(ctx) {
 			'Last check at ' + (lwi.hhmm(base.check) || 'unknown') +
 			'. The router checks every 5 minutes; this page updates by itself.'
 		]));
+		if (onBackup)
+			parts.push(E('p', { 'class': 'lwi-hint', 'data-lw': 'cellular-note' }, ['Network, Signal and Ping below are for 4G, not for the backup Wi-Fi.']));
 		var rows = [['Network', networkText(base)], ['Signal', signalText(base)],
 			['Ping', base.ping ? base.ping + ' ms' : 'unknown']];
 		var rep = repairText(base.repair), slow = slowCellText(base.slow_cell);
@@ -136,7 +153,9 @@ function outageText(info) {
 	if (o.state === 'open') {
 		var now = info.now_local, same = (lwi.hhmm(o.start) !== '' && o.start.local.slice(0, 10) === String(now).slice(0, 10));
 		var backup = '';
-		if (info.network === 'EDGE')
+		if (lwi.backupActive(info))
+			backup = ' (on backup Wi-Fi)';
+		else if (info.network === 'EDGE')
 			backup = info.radio === 'lte' ? ' (on 4G backup)' : info.radio === '3g' ? ' (on 3G)' : ' (on 2G)';
 		return 'Now, since ' + (same ? lwi.hhmm(o.start) : lwi.when(o.start, now)) + backup;
 	}
@@ -210,8 +229,8 @@ function signature(d) {
 return view.extend({
 	/* independent reads, none of which rejects (the access ones answer false instead): a section that cannot be read says so */
 	load: function() {
-		return Promise.all([lwi.read(), lwb.read(), lwb.canWrite(), lws.read(), lws.canWrite()]).then(function(r) {
-			return { info: r[0], bal: r[1], balWrite: r[2], spd: r[3], spdWrite: r[4] };
+		return Promise.all([lwi.read(), lwb.read(), lwb.canWrite(), lws.read(), lws.canWrite(), lwbk.read(), lwbk.canWrite()]).then(function(r) {
+			return { info: r[0], bal: r[1], balWrite: r[2], spd: r[3], spdWrite: r[4], bk: r[5], bkWrite: r[6] };
 		});
 	},
 
@@ -235,6 +254,15 @@ return view.extend({
 		].filter(function(p) { return p != null; }));
 	},
 
+	/* R131: what the button needs of this page's reads. Read-only sessions get no button (R131d); a session
+	   that cannot read the list (no access to the group, no answer) gets none and no link either */
+	lwBackup: function(ctx) {
+		var l = ctx.bkList || { state: 'failed', networks: [], click: null };
+		ctx.bkReach = l.state !== 'failed';
+		ctx.bk.update({ reach: ctx.bkReach, readable: l.state === 'ok', networks: l.networks, write: ctx.bkWrite,
+			active: lwi.backupActive(ctx.cur) || l.networks.some(function(n) { return n.outcome === 'In use'; }), click: l.click });
+	},
+
 	/* a finished read: keep the last good values and repaint when something but the clock changed */
 	lwApply: function(ctx, d, force) {
 		ctx.cur = d;
@@ -243,7 +271,11 @@ return view.extend({
 			if (d.row !== 1)
 				ctx.good = d;
 		}
-		var sig = signature(d);
+		var shownBefore = ctx.bk.visible();
+		this.lwBackup(ctx);
+		var sig = signature(d) + (ctx.bk.visible() ? 'b' : '') + (ctx.bkReach ? 'r' : '');
+		if (ctx.bk.visible() !== shownBefore)
+			force = true;
 		if (sig === ctx.sig && !force)
 			return;
 		ctx.sig = sig;
@@ -253,19 +285,27 @@ return view.extend({
 			ctx.bal.paint();
 	},
 
-	lwRefresh: function(ctx) {
+	/* the state and the list of backup networks, read together: the button's own poll reads only these */
+	lwReadState: function(ctx) {
 		var self = this;
-		return Promise.all([lwi.read().then(function(d) {
-			if (document.body.contains(ctx.root))
-				self.lwApply(ctx, d, false);
-		}), ctx.bal.refresh(), ctx.spd.refresh()]);
+		return Promise.all([lwi.read(), lwbk.read()]).then(function(r) {
+			if (document.body.contains(ctx.root)) {
+				ctx.bkList = r[1];
+				self.lwApply(ctx, r[0], false);
+			}
+		});
+	},
+
+	lwRefresh: function(ctx) {
+		return Promise.all([this.lwReadState(ctx), ctx.bal.refresh(), ctx.spd.refresh()]);
 	},
 
 	render: function(data) {
 		var self = this, ctx = { cur: data.info, info: null, good: null, busy: false, seen: false, sig: null,
-			hrefs: { wwan: L.url('admin/network/network') } };
+			bkList: data.bk, bkWrite: data.bkWrite === true, bkReach: false,
+			hrefs: { wwan: L.url('admin/network/network') }, backupHref: L.url('admin/network/backup-wifi') };
 		ctx.body = E('div', { 'data-lw': 'body' });
-		ctx.root = E('div', { 'class': 'lwi', 'data-lw': 'page' }, [E('style', {}, [lwi.css + '\n' + CSS]), E('h2', {}, ['Internet']), ctx.body]);
+		ctx.root = E('div', { 'class': 'lwi', 'data-lw': 'page' }, [E('style', {}, [lwi.css + '\n' + lwbk.css + '\n' + CSS]), E('h2', {}, ['Internet']), ctx.body]);
 		var env = {
 			poll: poll,
 			alive: function() { return document.body.contains(ctx.root); },
@@ -274,6 +314,7 @@ return view.extend({
 		};
 		if (data.info && data.info.ok === true)
 			ctx.info = data.info;
+		ctx.bk = lwbk.create({ poll: poll, alive: env.alive, href: ctx.backupHref, refresh: function() { return self.lwReadState(ctx); } }, 'internet');
 		ctx.bal = lwb.create(data.bal, env, data.balWrite);
 		ctx.spd = lws.create(data.spd, env, data.spdWrite);
 		/* R111e: Try again only repeats the read */

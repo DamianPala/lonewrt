@@ -35,8 +35,36 @@ function known(t) {
 	return !!t && typeof t === 'object' && t.at > 0 && /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(str(t.local));
 }
 
+/* R109a, R128: a network name arrives as hex of its bytes (R128a) and is shown as text. Bytes that are not
+   UTF-8 show as `[SSID <hex>]`, as the list of the router (B1) does, so the name is never a guess. */
+function ssidText(hex) {
+	if (typeof hex !== 'string' || !/^([0-9a-f]{2}){1,32}$/.test(hex))
+		return '';
+	var b = new Uint8Array(hex.length / 2);
+	for (var i = 0; i < b.length; i++)
+		b[i] = parseInt(hex.substr(i * 2, 2), 16);
+	try {
+		return new TextDecoder('utf-8', { fatal: true }).decode(b);
+	} catch {
+		return '[SSID ' + hex + ']';
+	}
+}
+
 return baseclass.extend({
 	css: CSS,
+
+	ssid: ssidText,
+
+	/* R128: a backup network is in use and the status could be read (row 1 stands above it, R128 and R110) */
+	backupActive: function(d) {
+		return !!d && d.ok !== false && d.row !== 1 && !!d.backup && d.backup.active === true && ssidText(d.backup.ssid_hex) !== '';
+	},
+
+	/* R128: 4G down since, from the repair's first offline cycle, else from the click's own check (B3, R131b) */
+	downSince: function(d) {
+		var t = known(d.since) ? d.since : (d.backup && known(d.backup.down) ? d.backup.down : null);
+		return t ? this.hhmm(t) : '';
+	},
 
 	/* the one read. It never rejects: an answer that is not the state, or no answer at all, is `failed`, which
 	   shows row 1 (R110, R110a, R111e) */
@@ -85,10 +113,23 @@ return baseclass.extend({
 		return Math.floor(m / 1440) + ' d ' + Math.floor(m % 1440 / 60) + ' h';
 	},
 
-	/* the verdict and the sentence under it for the row of R110, as an array of nodes */
-	verdict: function(d, hrefs) {
+	/* the verdict and the sentence under it for the row of R110, as an array of nodes. opts.hushed leaves out
+	   `Nothing to do yet.` of row 6 while the button `Use backup Wi-Fi now` stands beside it (R131) */
+	verdict: function(d, hrefs, opts) {
 		var row = d.row, since = this.hhmm(d.since), pre = since ? 'Since ' + since + '. ' : '';
 		var cls = 'lwi-muted', head, more = null;
+		if (this.backupActive(d)) {
+			/* R128: above the SIM row, the EDGE row and the start-up row, so a SIM fault or the first 10 min
+			   after a start do not hide that the internet works */
+			var down = this.downSince(d);
+			return [
+				E('p', { 'class': 'lwi-verdict lwi-warn', 'data-lw': 'verdict', 'data-row': 'backup' }, ['Internet works (backup Wi-Fi)']),
+				E('p', { 'class': 'lwi-descr', 'data-lw': 'descr' }, [
+					'Through ', E('bdi', { 'data-lw': 'backup-name' }, [ssidText(d.backup.ssid_hex)]), '. ' +
+					(down ? '4G down since ' + down + '. ' : '') + 'The router returns to 4G by itself.'
+				])
+			];
+		}
 		switch (row) {
 		case 2:
 			head = 'Checking the connection after startup';
@@ -119,7 +160,7 @@ return baseclass.extend({
 		case 6:
 			cls = 'lwi-bad';
 			head = 'Internet does not work';
-			more = [pre + 'The router is trying to reconnect. Nothing to do yet.'];
+			more = [pre + 'The router is trying to reconnect.' + (opts && opts.hushed ? '' : ' Nothing to do yet.')];
 			break;
 		case 7:
 			cls = 'lwi-ok';

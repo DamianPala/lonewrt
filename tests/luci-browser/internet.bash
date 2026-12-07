@@ -1,8 +1,11 @@
-# Shared by the browser tests of the Overview widget Internet and Status > Internet (50-internet-widget.sh,
-# 51-internet-page.sh, 52-internet-layout.sh); sourced, not run. Builds one page that holds the real files
-# (LW_LUCI_INT_DIR, to see a test fail on an old copy: lw/internet.js, view/status/internet.js and
-# view/status/include/05_internet.js), the real luci.js and cbi.js of the rootfs (dom.create, E, L.url), a stand-in
-# `fs` whose answers the test sets and a stand-in `poll` that the test ticks. Prints SKIP without agent-browser or
+# Shared by the browser tests of the Overview widget Internet, Status > Internet and Network > Backup Wi-Fi
+# (50-internet-widget.sh, 51-internet-page.sh, 52-internet-layout.sh, 60-backup-page.sh, 61-backup-click.sh,
+# 62-backup-look.sh); sourced, not run. Builds one page that holds the real files
+# (LW_LUCI_INT_DIR, to see a test fail on an old copy: lw/internet.js, lw/backup.js, view/status/internet.js,
+# view/status/include/05_internet.js and view/network/backup-wifi.js), the real luci.js and cbi.js of the rootfs
+# (dom.create, E, L.url), a stand-in `fs` whose answers the test sets, a stand-in `poll` that the test ticks, a
+# stand-in `rpc` whose calls of the group `lw-wifi-backup` the test answers (lwbRep), and a stand-in `ui` that
+# shows a dialog as ui.js does (the same `#modal_overlay`, the same Escape). Prints SKIP without agent-browser or
 # the rootfs files (./fetch-deps.sh). All names, numbers and times are made up.
 # shellcheck source=tests/build/lib.bash
 source "$(dirname "${BASH_SOURCE[0]}")/../build/lib.bash"
@@ -56,7 +59,7 @@ cp "$(dirname "$LUCIJS")/cbi.js" "$SCRATCH/cbi.js"
 body { background: var(--background-color-medium); color: var(--text-color-highest); margin: 8px }
 .table { display: table } .tr { display: table-row } .td { display: table-cell }
 </style>
-<body><div id="mount"></div>
+<body><div id="notes"></div><div id="mount"></div>
 <script src="cbi.js"></script>
 <script src="luci.js"></script>
 <script>L = new LuCI({ base_url: '.', resource: '.', scriptname: '/cgi-bin/luci', pollinterval: 5 });</script>
@@ -71,6 +74,10 @@ EOF
     cat "$RES/view/status/internet.js"
     echo '</script><script type="text/plain" id="widget-src">'
     cat "$RES/view/status/include/05_internet.js"
+    echo '</script><script type="text/plain" id="bk-src">'
+    if [ -f "$RES/lw/backup.js" ]; then cat "$RES/lw/backup.js"; else echo "return baseclass.extend({});"; fi
+    echo '</script><script type="text/plain" id="bkpage-src">'
+    if [ -f "$RES/view/network/backup-wifi.js" ]; then cat "$RES/view/network/backup-wifi.js"; else echo "var view = null; return view;"; fi
     cat <<'EOF'
 </script>
 <script>
@@ -86,12 +93,60 @@ window.lwiRep = {}; window.lwiRepHold = null; window.lwiReadOnly = false;
 /* `session access` of the two sections: lwiAccess['<group>'] is true, false or 'reject' (the call fails); a group
    nobody set is allowed, and lwiReadOnly says no to every group. Every call is in lwiAccessCalls */
 window.lwiAccess = {}; window.lwiAccessCalls = [];
-var rpc = { declare: function(spec) { return function(scope, object, fn) {
+/* the calls of the group lw-wifi-backup: lwbRep['read'] and so on, each an object, a function (gets the arguments,
+   returns a promise or a value) or 'reject'; a call nobody set up is refused, as a session without the group is.
+   lwbHold: the method whose next answer waits for lwbRelease(). Every call is in lwbCalls as "method [args]" */
+window.lwbRep = {}; window.lwbCalls = []; window.lwbHold = null;
+var rpc = { declare: function(spec) {
+  if (spec.object === 'lw-wifi-backup') return function() {
+    var args = [].slice.call(arguments), r = window.lwbRep[spec.method];
+    window.lwbCalls.push(spec.method + ' ' + JSON.stringify(args));
+    function answer() {
+      if (r === undefined || r === 'reject') return Promise.reject(new Error('refused'));
+      if (typeof r === 'function') return Promise.resolve(r.apply(null, args));
+      return Promise.resolve(JSON.parse(JSON.stringify(r)));
+    }
+    if (window.lwbHold === spec.method) {
+      window.lwbHold = null;
+      return new Promise(function(res, rej) { window.lwbRelease = function() { answer().then(res, rej); }; });
+    }
+    return answer();
+  };
+  return function(scope, object, fn) {
   window.lwiAccessCalls.push([spec.object, spec.method, scope, object, fn].join(' '));
   var v = window.lwiReadOnly ? false : window.lwiAccess[object];
   if (v === 'reject') return Promise.reject(new Error('refused'));
   return Promise.resolve(v === undefined ? true : v);
 }; } };
+/* ui.js: showModal(title, children, ...classes) fills the one dialog of the overlay, hideModal takes it away,
+   and Escape on the overlay clicks the first `.right > button` (cancelModal). The overlay is made at the first
+   dialog, so that the pages that never show one have no `.modal` in them */
+window.lwNotes = [];
+function lwOverlay() {
+  var ov = document.getElementById('modal_overlay');
+  if (ov) return ov;
+  ov = E('div', { 'id': 'modal_overlay', 'tabindex': '-1' }, [E('div', { 'class': 'modal', 'role': 'dialog', 'aria-modal': 'true' })]);
+  ov.addEventListener('keydown', function(ev) {
+    if (ev.key === 'Escape') { var b = this.querySelector('.right > button, .right > .btn, .button-row > .btn'); if (b) b.click(); }
+  });
+  document.body.appendChild(ov);
+  return ov;
+}
+var ui = {
+  showModal: function(title, children) {
+    var ov = lwOverlay(), dlg = ov.firstElementChild;
+    dlg.setAttribute('class', 'modal');
+    for (var i = 2; i < arguments.length; i++) dlg.classList.add(arguments[i]);
+    L.dom.content(dlg, L.dom.create('h4', {}, title));
+    L.dom.append(dlg, children);
+    document.body.classList.add('modal-overlay-active');
+    ov.scrollTop = 0; ov.focus();
+    return dlg;
+  },
+  hideModal: function() { document.body.classList.remove('modal-overlay-active'); lwOverlay().blur(); },
+  addNotification: function(title, msg) { window.lwNotes.push(msg.textContent); document.getElementById('notes').appendChild(E('div', { 'class': 'alert-message danger' }, [msg])); return msg; }
+};
+
 var fs = { exec_direct: function(prog, args, type) {
   window.lwiCalls.push(prog + ' ' + args.join(' ') + ' ' + type);
   var key = prog.split('/').pop() + ' ' + args[0], other = (prog.indexOf('lw-internet-action') < 0);
@@ -126,14 +181,25 @@ var view = baseclass;
 var lwi = new Function('baseclass', 'fs', 'E', document.getElementById('lib-src').textContent)(baseclass, fs, E);
 var lwb = new Function('baseclass', 'fs', 'rpc', 'lwi', 'E', document.getElementById('bal-src').textContent)(baseclass, fs, rpc, lwi, E);
 var lws = new Function('baseclass', 'fs', 'rpc', 'E', document.getElementById('spd-src').textContent)(baseclass, fs, rpc, E);
-var viewMake = new Function('view', 'dom', 'poll', 'lwi', 'lwb', 'lws', 'E', document.getElementById('view-src').textContent);
+var lwbk = new Function('baseclass', 'rpc', 'E', document.getElementById('bk-src').textContent)(baseclass, rpc, E);
+var viewMake = new Function('view', 'dom', 'poll', 'lwi', 'lwb', 'lws', 'lwbk', 'E', document.getElementById('view-src').textContent);
+var bkViewMake = new Function('view', 'dom', 'poll', 'ui', 'lwi', 'lwbk', 'E', document.getElementById('bkpage-src').textContent);
 var widgetMake = new Function('baseclass', 'lwi', 'E', document.getElementById('widget-src').textContent);
 
 /* the page: a new view with the reply as it is now */
 window.lwiMountPage = function() {
   document.getElementById('mount').textContent = '';
-  window.lwiPolls = []; window.lwiCalls = []; window.lwiAccessCalls = []; window.lwiDone = false;
-  var page = viewMake(view, dom, poll, lwi, lwb, lws, E);
+  window.lwiPolls = []; window.lwiCalls = []; window.lwbCalls = []; window.lwiAccessCalls = []; window.lwiDone = false;
+  var page = viewMake(view, dom, poll, lwi, lwb, lws, lwbk, E);
+  page.load().then(function(d) { window.lwiPage = page; document.getElementById('mount').appendChild(page.render(d)); window.lwiDone = true; });
+  return true;
+};
+/* the page Network > Backup Wi-Fi: a new view with the replies as they are now; the dialog and the notes are cleared */
+window.lwbMountPage = function() {
+  document.getElementById('mount').textContent = ''; document.getElementById('notes').textContent = ''; window.lwNotes = [];
+  document.body.classList.remove('modal-overlay-active'); var ov = document.getElementById('modal_overlay'); if (ov) ov.remove();
+  window.lwiPolls = []; window.lwiCalls = []; window.lwbCalls = []; window.lwiAccessCalls = []; window.lwiDone = false;
+  var page = bkViewMake(view, dom, poll, ui, lwi, lwbk, E);
   page.load().then(function(d) { window.lwiPage = page; document.getElementById('mount').appendChild(page.render(d)); window.lwiDone = true; });
   return true;
 };
@@ -186,6 +252,54 @@ window.lwsOk = function(o) {
 /* how many calls (of the log) name this text */
 window.lwiCount = function(sub) { return window.lwiCalls.filter(function(c) { return c.indexOf(sub) >= 0; }).length; };
 window.lwiSince = function(local, approx) { return { at: 1799999000, local: local, approx: !!approx }; };
+
+/* ---- the router of the group lw-wifi-backup, as far as the page can tell ----
+   lwbHex(name): the hex of a name's UTF-8 bytes; lwbN(name, kind, outcome): a network of the list ('psk' or 'open');
+   lwbFake({list, ...}) installs answers for read, add, remove, move, scan and now that keep a list as the router
+   does (up to 5, no repeated name, the order of move), and returns the state `R`, which the test changes:
+   R.click (the click's file), R.trying, R.scanReply (an object or 'reject'), R.nowReply, R.failWrites (the next n
+   writes answer write-failed), R.unreadable (read answers list-unreadable), R.log (every write, by name and fields) */
+window.lwbHex = function(s) { return [].map.call(new TextEncoder().encode(s), function(b) { return (b < 16 ? '0' : '') + b.toString(16); }).join(''); };
+window.lwbName = function(h) { var b = new Uint8Array(h.length / 2); for (var i = 0; i < b.length; i++) b[i] = parseInt(h.substr(i * 2, 2), 16); return new TextDecoder().decode(b); };
+window.lwbN = function(name, kind, outcome) {
+  return { name: name, ssid_hex: window.lwbHex(name), security: kind === 'open' ? 'open' : 'psk', password: kind === 'open' ? 'none' : 'saved', outcome: outcome || 'Not tried yet' };
+};
+window.lwbFake = function(init) {
+  var R = Object.assign({ list: [], click: { state: 'none', result: '', at: 0 }, trying: false, scanReply: 'reject', nowReply: { ok: true, result: 'started' },
+    failWrites: 0, unreadable: false, log: [] }, init || {});
+  function wfail() { if (R.failWrites > 0) { R.failWrites--; return true; } return false; }
+  window.lwbRep.read = function() {
+    if (R.unreadable) return { ok: false, error: 'list-unreadable' };
+    return { ok: true, readable: true, trying: R.trying, click: R.click, networks: JSON.parse(JSON.stringify(R.list)) };
+  };
+  window.lwbRep.add = function(h, sec, pwh) {
+    R.log.push('add ' + h + ' ' + sec + ' ' + pwh);
+    if (wfail()) return { ok: false, error: 'write-failed' };
+    if (R.list.length >= 5) return { ok: false, error: 'list-full' };
+    if (R.list.some(function(n) { return n.ssid_hex === h; })) return { ok: false, error: 'duplicate-name' };
+    R.list.push({ name: window.lwbName(h), ssid_hex: h, security: sec, password: sec === 'open' ? 'none' : 'saved', outcome: 'Not tried yet' });
+    return { ok: true };
+  };
+  window.lwbRep.remove = function(h) {
+    R.log.push('remove ' + h);
+    if (wfail()) return { ok: false, error: 'write-failed' };
+    R.list = R.list.filter(function(n) { return n.ssid_hex !== h; });
+    return { ok: true };
+  };
+  window.lwbRep.move = function(h, dir) {
+    R.log.push('move ' + h + ' ' + dir);
+    if (wfail()) return { ok: false, error: 'write-failed' };
+    var i = R.list.findIndex(function(n) { return n.ssid_hex === h; }), j = dir === 'up' ? i - 1 : i + 1;
+    if (i >= 0 && j >= 0 && j < R.list.length) { var t = R.list[i]; R.list[i] = R.list[j]; R.list[j] = t; }
+    return { ok: true };
+  };
+  window.lwbRep.scan = function() { R.log.push('scan'); if (R.scanReply === 'reject') return Promise.reject(new Error('refused')); return JSON.parse(JSON.stringify(R.scanReply)); };
+  window.lwbRep.now = function() { R.log.push('now'); return JSON.parse(JSON.stringify(R.nowReply)); };
+  window.lwbR = R;
+  return true;
+};
+/* a network of a scan's reply */
+window.lwbS = function(name, signal, security) { return { ssid_hex: window.lwbHex(name), name: name, signal: signal, security: security, saved: false }; };
 </script>
 EOF
 } >"$SCRATCH/page.html"
@@ -207,6 +321,12 @@ mount_widget() {
 widget_tick() {
     js "window.lwiReply = $1; window.lwiWidgetTick()" >/dev/null
     wait_for 'window.lwiDone === true || window.lwiWidgetLoad === "rejected"' || fail "the widget did not finish a cycle with $1"
+}
+# mount_backup REPLY-JS [EXTRA-JS]: the page Network > Backup Wi-Fi with this answer to `state` of lw-internet-action
+# (lwbRep has the answers of the plugin, set by EXTRA-JS)
+mount_backup() {
+    js "window.lwiReply = $1; ${2:-}; window.lwbMountPage()" >/dev/null
+    wait_for 'window.lwiDone === true' || fail "the backup page did not render with $1"
 }
 # tick_page: one poll of the page, finished
 tick_page() {

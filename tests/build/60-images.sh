@@ -133,6 +133,13 @@ check_luci() {
         ! grep -qE '@[A-Z][A-Z0-9_]*@' "$r/$f" || fail "R109: a placeholder is left in /$f"
     done
     [ -x "$r/usr/libexec/lw-internet-action" ] || fail "R109d: /usr/libexec/lw-internet-action is not executable"
+    # R118 to R118e, R131 to R131d: the page Network > Backup Wi-Fi, its shared file, menu entry, ACL file and plugin, in every image
+    for f in www/luci-static/resources/view/network/backup-wifi.js www/luci-static/resources/lw/backup.js \
+        usr/share/luci/menu.d/lw-wifi-backup.json usr/share/rpcd/acl.d/lw-wifi-backup.json usr/libexec/rpcd/lw-wifi-backup; do
+        cmp -s "$r/$f" "$FW/src/files/$f" || fail "R118: the image's /$f is not the repository's"
+        ! grep -qE '@[A-Z][A-Z0-9_]*@' "$r/$f" || fail "R118: a placeholder is left in /$f"
+    done
+    [ -x "$r/usr/libexec/rpcd/lw-wifi-backup" ] || fail "R118: /usr/libexec/rpcd/lw-wifi-backup is not executable"
     # R113 to R114b, D401: Balance and Speed test of the page, with their programs and ACL files, in every image
     for f in www/luci-static/resources/lw/balance.js www/luci-static/resources/lw/speedtest.js \
         usr/share/rpcd/acl.d/lw-balance.json usr/share/rpcd/acl.d/lw-speedtest.json \

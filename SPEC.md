@@ -723,7 +723,7 @@ A **backup network** is a Wi-Fi network the owner saved in LuCI as a way to the 
   - **R131a:** Tries of backup networks hold a lock of their own, apart from the link repair's lock (R21a). A cycle that finds it taken skips its backup tries and runs the rest of the cycle, and a click while any try runs is refused with `Already trying backup Wi-Fi.`
   - **R131b:** A backup network joined by the button leaves only under the return rule (R126) and changes neither the failure count nor the ladder (R125). Before the first offline cycle, `4G down since` in the messages and the widget gives the time of the click's check.
   - **R131c:** A click starts the tries in the background: they go on when the page closes or its device drops off the 2.4 GHz network, and the page shows the outcome at its next refresh. Overview shows the backup row at its first refresh after a successful click.
-  - **R131d:** A read-only LuCI session sees no button, and the router refuses a click without write access (R109c); Status › Internet then says nothing about backup Wi-Fi.
+  - **R131d:** A read-only LuCI session sees no button, and the router refuses a click without write access (R109c); Status › Internet then shows neither the button nor its texts, while the backup verdict of R128b shows to every session, as the Overview row does (R128).
 
 ### LTE quality
 

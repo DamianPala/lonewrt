@@ -80,6 +80,15 @@ for o in "$D" "$RENDER/ts-plain"; do
     done
     [ "$(stat -c %a "$o/usr/libexec/lw-internet-action")" = 755 ] || fail "lw-internet-action is not 0755 in ${o##*/}"
 done
+# R118 to R118e, R131 to R131d: Network > Backup Wi-Fi and the button's shared file, the menu entry and the ACL file, in every
+# overlay (the plugin is executable, like the one of the list)
+for o in "$D" "$RENDER/ts-plain"; do
+    for f in www/luci-static/resources/view/network/backup-wifi.js www/luci-static/resources/lw/backup.js \
+        usr/share/luci/menu.d/lw-wifi-backup.json usr/share/rpcd/acl.d/lw-wifi-backup.json; do
+        [ "$(stat -c %a "$o/$f")" = 644 ] || fail "$f is not 0644 in ${o##*/}"
+    done
+    [ "$(stat -c %a "$o/usr/libexec/rpcd/lw-wifi-backup")" = 755 ] || fail "the rpcd plugin lw-wifi-backup is not 0755 in ${o##*/}"
+done
 # R113 to R114b, D401: Balance and Speed test of that page, their two programs and ACL files, in every overlay
 for o in "$D" "$RENDER/ts-plain"; do
     for f in www/luci-static/resources/lw/balance.js www/luci-static/resources/lw/speedtest.js \

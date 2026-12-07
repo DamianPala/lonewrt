@@ -87,7 +87,7 @@ for t in 'Internet status unavailable' "The router\\'s status cannot be read rig
     'Internet works, but slower (3G backup)' \
     'The router switches back to 4G by itself when it can.' \
     'The router could not reconnect by itself. If you are near it, unplug it for 10 seconds, then plug it back in.' \
-    'The router is trying to reconnect. Nothing to do yet.' "'Internet works'"; do
+    'The router is trying to reconnect.' "' Nothing to do yet.'" "'Internet works'"; do
     grep -qF -- "$t" "$LIB" || lw_fail "the shared words lack: $t"
 done
 for t in 'Connection' 'History' 'Firmware information' 'Last check at ' '. The router checks every 5 minutes; this page updates by itself.' \

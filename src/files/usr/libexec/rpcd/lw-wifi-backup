@@ -2,6 +2,13 @@
 set -eu
 
 # R120: rpcd's exec transport delivers the request body on stdin.
+# R118e: `remove` of the network in use starts `lw-wifi-backup removed` detached, so the router leaves it
+# at once; the page never does that. R131: `now` runs the worker of the button; the page reads its outcome
+# through `read` (click) and needs write access to start it (R109c).
+RUN=/var/run/lw-wifi-backup
+BK=${LW_WIFI_BACKUP:-/usr/sbin/lw-wifi-backup}
+NOW=${LW_WIFI_BACKUP_NOW:-/usr/sbin/lw-wifi-backup-now}
+
 case "$#:${1-}:${2-}" in
     1:list:)
         cat <<'JSON'
@@ -10,15 +17,32 @@ case "$#:${1-}:${2-}" in
     "add": {"ssid_hex":"String", "security":"String", "password_hex":"String"},
     "remove": {"ssid_hex":"String"},
     "move": {"ssid_hex":"String", "direction":"String"},
-    "scan": {}
+    "scan": {},
+    "now": {}
 }
 JSON
         ;;
-    2:call:read|2:call:add|2:call:remove|2:call:move|2:call:scan)
+    2:call:read|2:call:add|2:call:move|2:call:scan)
         exec /usr/libexec/lw-wifi-backup-action "$2"
         ;;
+    2:call:remove)
+        /usr/libexec/lw-wifi-backup-action remove
+        # The marker exists only when the saved list lost the network in use (B1's save). A failed or
+        # busy `removed` is retried by the next cycle of the link repair (B3).
+        if [ -s "$RUN/remove-requested" ]; then
+            setsid timeout -k 3 60 "$BK" removed </dev/null >/dev/null 2>&1 &
+        fi
+        ;;
+    2:call:now)
+        word=$("$NOW" 2>/dev/null </dev/null) || :
+        case "$word" in
+            started) printf '%s\n' '{"ok":true,"result":"started"}' ;;
+            busy | lte | active) printf '{"ok":false,"error":"%s"}\n' "$word" ;;
+            *) printf '%s\n' '{"ok":false,"error":"error"}' ;;
+        esac
+        ;;
     *)
-        printf '%s\n' 'usage: lw-wifi-backup list | call read|add|remove|move|scan' >&2
+        printf '%s\n' 'usage: lw-wifi-backup list | call read|add|remove|move|scan|now' >&2
         exit 2
         ;;
 esac

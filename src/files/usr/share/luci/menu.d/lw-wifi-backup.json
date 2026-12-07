@@ -1,0 +1,13 @@
+{
+	"admin/network/backup-wifi": {
+		"title": "Backup Wi-Fi",
+		"order": 16,
+		"action": {
+			"type": "view",
+			"path": "network/backup-wifi"
+		},
+		"depends": {
+			"acl": [ "lw-wifi-backup" ]
+		}
+	}
+}

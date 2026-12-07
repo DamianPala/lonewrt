@@ -103,6 +103,18 @@ function display_name(id) {
         ? hexdec(id) : '[SSID ' + id + ']';
 }
 
+// R131: the page polls the click's outcome through `read`; nothing but the state, the result and the time leaves.
+function click_state() {
+    const file = parse(fs.readfile(run + 'click.json', 256));
+    if (type(file) != 'object' || !(file.state in ['running', 'done']))
+        return { state: 'none', result: '', at: 0 };
+    return {
+        state: file.state,
+        result: file.result in ['in_use', 'none', 'error'] ? file.result : '',
+        at: type(file.at) == 'int' && file.at > 0 ? file.at : 0
+    };
+}
+
 function read_list(list) {
     const state = runtime();
     const networks = [];
@@ -114,7 +126,7 @@ function read_list(list) {
             outcome: outcome in outcomes ? outcome : 'Not tried yet'
         });
     }
-    return { ok: true, readable: list != null, trying: state.trying === true, networks };
+    return { ok: true, readable: list != null, trying: state.trying === true, click: click_state(), networks };
 }
 
 function cleanup() {
