@@ -203,3 +203,4 @@
 | D395 | A speed test from LuCI, sharing the bot's one test at a time and its result, with the data cost stated before the button (R114, R41d) | an owner without the bot had no way to measure the link; a test costs mobile data (about 330 MB, guess, copied from `packages.md`) | 2026-12-05 (owner) |
 | D397 | Device names editable in the Presence list, the same names as the bot's (R117) | one name per device in the chat and in LuCI; an owner without the bot had no way to name a device | 2026-12-05 (owner) |
 | D399 | After a sign-out in LuCI the bot sends the same expired message with a new link as after a removal in the admin page (R115f, R68a) | the owner learns of the change in the chat, and no new message or dictionary key is needed | 2026-12-05 (owner) |
+| D413 | A button reset and a flash without kept settings empty the list of backup networks (R119) | they start without kept state, as with presence (R83c) | 2026-12-07 (owner) |
