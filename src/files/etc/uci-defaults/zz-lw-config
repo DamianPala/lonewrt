@@ -177,8 +177,8 @@ uci commit network
 # forwarding into the tunnel (SPEC R31a)
 wan_zone=$(uci show firewall | sed -n "s/^firewall\.\([^.]*\)\.name='wan'$/\1/p" | head -n1)
 if [ -n "$wan_zone" ]; then
-    # R75: cover the children even when they publish no firewall zone data.
-    for iface in wwan wwan_4 wwan_6 wwan_6_4; do
+    # R75/R124c: include cellular children and the backup station even before they come up.
+    for iface in wwan wwan_4 wwan_6 wwan_6_4 lwbackup; do
         uci -q del_list "firewall.$wan_zone.network=$iface"
         uci add_list "firewall.$wan_zone.network=$iface"
     done

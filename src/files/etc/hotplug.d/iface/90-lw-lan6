@@ -39,3 +39,15 @@ esac
 case "$INTERFACE" in
     wwan|wwan_*|lan) /etc/init.d/odhcpd reload lan6 ;;
 esac
+
+# R124: fold backup events into this hook to avoid an extra shell on cellular events.
+# Detach only when promotion has completed. The worker checks the state again under its lock.
+case "${ACTION:-}:${INTERFACE:-}" in
+    ifup:lwbackup|ifupdate:lwbackup) backup_action=dns-update ;;
+    ifup:wg0|ifdown:wg0) backup_action=wg-update ;;
+    *) backup_action= ;;
+esac
+if [ -n "$backup_action" ] && [ -e /var/run/lw-wifi-backup/hotplug-active ] &&
+    [ ! -e /var/run/lw-wifi-backup/withdrawing ]; then
+    setsid /usr/sbin/lw-wifi-backup "$backup_action" </dev/null >/dev/null 2>&1 9>&- &
+fi

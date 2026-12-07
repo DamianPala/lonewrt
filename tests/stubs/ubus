@@ -21,6 +21,11 @@ case $1 in
             "network.wireless status") cat "$T/wifi-scan/status"; exit $? ;;
             "iwinfo scan")
                 [ "$4" = '{"device":"test-ap"}' ] || exit 4
+                if [ -e "$T/wifi-scan/hang" ]; then
+                    /bin/sleep 30 &
+                    echo "$!" >"$T/wifi-scan/hang-pid"
+                    wait
+                fi
                 calls=$(cat "$T/wifi-scan/calls" 2>/dev/null || echo 0)
                 calls=$((calls + 1))
                 printf "%s\n" "$calls" >"$T/wifi-scan/calls"

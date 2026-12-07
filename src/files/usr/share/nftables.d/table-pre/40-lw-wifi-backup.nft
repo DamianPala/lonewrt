@@ -1,0 +1,5 @@
+# The explicitly configured local WireGuard listener follows the uplink.
+set lw_backup_wg_ports {
+    type inet_service
+    include "/var/run/lw-wifi-backup/wg-port-*.nft"
+}

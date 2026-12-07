@@ -1,6 +1,6 @@
 #!/bin/sh /etc/rc.common
 # VM test bench only, never in a router image. Makes the x86_64 QEMU guest look like the MF289F to
-# the image's scripts, before lw-modem-mode (19) and netifd (20) start:
+# the image's scripts, before lw-modem-mode (18) and netifd (20) start:
 # - the second NIC becomes wwan0, the netdev QMI would give (its uci side: uci-defaults zzzz-lw-vm);
 # - the second UART, when QEMU attached one, becomes the AT port /dev/ttyUSB2 (no UART = no modem);
 # - pings to 8.8.8.8 and 1.1.1.1 go to the QEMU user-net gateway, because user-net has no route to

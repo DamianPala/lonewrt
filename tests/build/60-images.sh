@@ -227,7 +227,7 @@ ts_have=$(sed -n 's/^TS_PACKAGES=(\(.*\))$/\1/p' "$FW/build.sh" | tr ' ' '\n' | 
 # The VM bench installs the same list without the packages no VM test uses (usteer-ng is built for
 # the router's CPU), plus the device defaults that the x86 profile does not bring (tests/vm/README.md)
 vm_want=$({
-    grep -vxE 'speedtestcpp|qrencode|libjpeg-turbo-utils|tmux|mtr-nojson|vim|usteer-ng|luci-app-usteer-ng' <<<"$have"
+    grep -vxE 'speedtestcpp|qrencode|libjpeg-turbo-utils|tmux|mtr-nojson|vim|usteer-ng|luci-app-usteer-ng|ucode-mod-socket' <<<"$have"
     printf '%s\n' uqmi kmod-usb-net-qmi-wwan kmod-usb-serial-option
 } | sort)
 vm_have=$(packages_of "$FW/tests/vm/build-image.sh")
@@ -340,4 +340,5 @@ grep -qF "option log_stdout '0'" "$R/etc/config/tailscale" || fail "R63h: the im
 root_bytes=$(tar -tvf "$I/fake-full-sysupgrade.bin" --wildcards '*/root' | awk '{print $3}')
 [ "$root_bytes" -le 16300000 ] || fail "R63a: the root of the tailscale image is $root_bytes bytes"
 echo "tailscale image: tailscale $ts_version, root $root_bytes bytes" >&2
-echo "ok: $(stat -c %s "$DI/generic-sysupgrade.bin") bytes (scratch image, removed with the test)"
+generic_root_bytes=$(tar -tvf "$DI/generic-sysupgrade.bin" --wildcards '*/root' | awk '{print $3}')
+echo "ok: generic root $generic_root_bytes bytes, Tailscale root $root_bytes bytes (scratch images)"

@@ -22,7 +22,7 @@ fb_expect "$(rule Allow-ICMPv6-Forward).family" ipv6
 wan=$(rule wan)
 fb_expect "$wan.input" REJECT
 fb_expect "$wan.forward" DROP
-fb_expect "$wan.network" 'wan wan6 wwan wwan_4 wwan_6 wwan_6_4'
+fb_expect "$wan.network" 'wan wan6 wwan wwan_4 wwan_6 wwan_6_4 lwbackup'
 fb_expect network.wwan.pdptype ipv4v6
 
 old_lan() {

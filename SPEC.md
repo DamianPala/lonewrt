@@ -698,7 +698,7 @@ A **backup network** is a Wi-Fi network the owner saved in LuCI as a way to the 
   - **R122c:** While no backup network works, the router tries the list again once per cycle of the link repair, at most once per network.
 - **R123:** While a backup network is in use, the router's 2.4 GHz access point runs on that network's channel at 20 MHz width, and its devices may reconnect once at each move. When the router stops using the backup network, the access point returns to its configured channel and width. After every start, a power cut included, the radio runs no client and the access point uses its configured channel until a cycle or a click joins a backup network (R125a, R131). The 5 GHz access point and a mesh on that radio do not change (D410).
 - **R124:** While a backup network is in use, the LAN devices and the router's own services (the bot, Tailscale, WireGuard, the server heartbeat, R42) reach the internet through it over IPv4, and names resolve through it. The LAN gets no IPv6 through it. When the router leaves the backup network, and after every start, names resolve through cellular again.
-  - **R124a:** The checks of cellular keep going through cellular alone: watchcat (R14), the session watcher (R49b), the cycles and classes of the link repair (R15 to R23), including the route to the operator DNS for the class `account` (R18c), and LTE quality.
+  - **R124a:** The checks of cellular keep going through cellular alone: watchcat (R14), the session watcher (R49b), the cycles and classes of the link repair (R15 to R23), including the route to the operator DNS for the class `account` (R18c), and LTE quality (D421).
   - **R124b:** While a backup network works (R122a), sending what waited for the internet (R34a, R72) and Tailscale's internet test (R68b) count the internet as working; for these checks this widens the online rule (R77).
   - **R124c:** A connection that the backup network starts reaches neither the router's services nor the LAN devices, as for the cellular side (R75).
 - **R125:** A backup network in use changes nothing in the repair of cellular: the ladder restarts the router at its thresholds (R16), and EDGE fallback follows its rules (R22 to R25) (D412).
@@ -1689,6 +1689,7 @@ This section holds while presence is on (R84); with presence off only the switch
 | D418 | No setting that turns the automatic switch off; an empty list is the off state (R122) | the button works either way, and one setting less is one less to get wrong | 2026-12-07 (owner) |
 | D419 | `WIFI_ROAM_START_DBM` defaults to `-75` (R105) | with one router, `-65` sent a laptop at -69 dBm on 5 GHz to 2.4 GHz of the same router and back every 1 to 5 min, each move a short drop (rh, 2026-12-07, 23 moves in 80 min); `-75` still moves devices that are far away | 2026-12-07 (owner) |
 | D420 | The client of a backup network is an ordinary entry in `/etc/config/wireless` while it is tried or used, password included (R120) | a client set up without that file did not connect, and the 2.4 GHz access point did not come back by itself (rh, 2026-12-07, E4), while the ordinary entry connected in 5 s and the access point returned by itself (E3); the password stays out of every lonewrt page and is removed on leave and at start (owner 2026-12-07) | 2026-12-07 (owner) |
+| D421 | Backup Wi-Fi trials bind their ping, DNS and HTTP sockets to the lease's IPv4 address (R122a, R124a) | a rule matching only the destination can also reject cellular probes to that destination. The image uses `ucode-mod-socket` for DNS and HTTP: 24 605 bytes in the MF289F APK, 55 410 bytes installed before root compression (OpenWrt 25.12.6 feed, 2026-12-07) | (main session, 2026-12-07) |
 
 ### Builder decides
 
@@ -1718,7 +1719,6 @@ This section holds while presence is on (R84); with presence off only the switch
 - The refresh intervals of the pages, within their at-least-once-a-minute rule (R111, R115).
 - Where the list of backup networks lives on flash and in what format, and how the router-owned client entry is named and cleaned at start, within the rules for keeping it and for passwords (R119, R120, D420).
 - How the click and the cycles share the RAM status of the link repair (R128a), within the lock rule (R131a) and the refresh rule (R131c).
-- How the ping and the HTTP request go through the backup network (the image has `uclient-fetch`, not `curl`), within the rule for a working network (R122a).
 - How the page reads the scan and changes the list (a helper program and its ACL), within the page rules (R118, R118a, R120).
 
 ## Risks
@@ -1969,4 +1969,4 @@ A private image is accepted after points 1 to 4 and 6, the generic image after p
 - A scan while the 2.4 GHz access point serves (R118c): whether a scan from the page stops or slows the access point, and which of `iwinfo`, ubus `iwinfo scan` and `iw … scan` works beside it, is not measured. Next check: X1 router test B in the first slice, with a 2.4 GHz device pinging the router meanwhile.
 - A sign-in page in practice (R122a): the 204 check is read from the address's answer on an open internet, not from a network with a sign-in page. Next check: by hand on a network with a sign-in page (a hotel or a café).
 
-IDs used: up to R131, D420, O55
+IDs used: up to R131, D421, O55

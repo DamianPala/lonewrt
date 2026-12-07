@@ -1,0 +1,171 @@
+#!/bin/sh
+set -eu
+fixture=$LW_TEST/b2
+case ${0##*/} in
+    wifi)
+        echo "$*" >>"$fixture/wifi"
+        if uci -q get wireless.lwbackup >/dev/null; then
+            jsonfilter -i /var/run/lw-wifi-backup/outcomes.json -e '@.outcomes["5361766564"]' \
+                >"$fixture/during"
+            uci -q get wireless.lwbackup.key >/var/run/wpa-supplicant-lwbackup0.conf
+            cp /var/run/wpa-supplicant-lwbackup0.conf /var/run/wpa-supplicant-lwbackup0.conf.prev
+        elif [ -e "$fixture/hang-cleanup" ]; then
+            /bin/sleep 30 &
+            echo "$!" >"$fixture/cleanup-pid"
+            wait
+        elif [ -e "$fixture/late-supplicant" ]; then
+            cp /var/run/wpa-supplicant-lwbackup0.conf "$fixture/setup-key"
+            touch "$fixture/pending"
+        else
+            rm -f "$fixture/setup-key"
+        fi
+        ;;
+    iw)
+        case $* in
+            'dev')
+                if [ -e "$fixture/pending" ]; then printf '\tInterface lwbackup0\n'; fi ;;
+            'dev lwbackup0 link')
+                case "$(cat "$fixture/case")" in timeout|wrong) exit 0 ;; esac
+                echo 'Connected to 00:11:22:33:44:55 (on lwbackup0)'
+                ;;
+            'dev test-ap info')
+                [ "$(cat "$fixture/case")" != apdown ] || exit 1
+                if [ -e "$fixture/pending" ]; then
+                    mv "$fixture/setup-key" /var/run/wpa-supplicant-lwbackup0.conf
+                    cp /var/run/wpa-supplicant-lwbackup0.conf /var/run/wpa-supplicant-lwbackup0.conf.prev
+                    rm -f "$fixture/late-supplicant" "$fixture/pending"
+                fi
+                printf 'phy#0\n\tInterface test-ap\n\t\ttype AP\n\t\tchannel 11 (2462 MHz)\n'
+                ;;
+        esac
+        ;;
+    ifstatus)
+        case $1 in
+            lan) echo '{"ipv4-address":[{"address":"192.168.5.1","mask":24}]}' ;;
+            lwbackup)
+                addr=192.168.8.131 gw=192.168.8.1
+                if [ "$(cat "$fixture/case")" = overlap ]; then
+                    addr=192.168.5.131 gw=192.168.5.254
+                fi
+                dns=$gw
+                [ "$(cat "$fixture/case")" != renew ] || dns=192.168.8.2
+                printf '{"up":true,"l3_device":"lwbackup0","ipv4-address":[{"address":"%s","mask":24}],"route":[{"target":"0.0.0.0","mask":0,"nexthop":"%s"}],"inactive":{"dns-server":["%s"]}}\n' "$addr" "$gw" "$dns"
+                ;;
+        esac
+        ;;
+    logread)
+        cat "$LW_TEST/syslog"
+        echo '1000 daemon.notice wpa_supplicant: background event'
+        if [ -s "$fixture/wifi" ] && [ "$(cat "$fixture/case")" = wrong ]; then
+            echo '1001 daemon.notice wpa_supplicant: lwbackup0: CTRL-EVENT-SSID-TEMP-DISABLED reason=WRONG_KEY'
+        fi
+        ;;
+    ip)
+        echo "$*" >>"$fixture/ip"
+        case "$*" in
+            *'route get 192.0.2.53 oif wwan0'*|*'route get 127.0.0.1 oif wwan0'*)
+                echo "$4 via 192.0.2.1 dev wwan0" ;;
+            *'route get 192.0.2.53'*|*'route get 127.0.0.1'*)
+                if [ -e "$fixture/pin" ] && [ ! -e "$fixture/wrong-pin-path" ]; then
+                    echo "$4 dev wwan0"
+                else
+                    echo "$4 dev lwbackup0"
+                fi ;;
+            *'route get '*) echo '192.0.2.1 dev lwbackup0' ;;
+            *'route show table all default'*) echo 'default via 192.0.2.1 dev wwan0' ;;
+            *'route show table all'*)
+                if [ -e "$fixture/reserve-time" ]; then
+                    printf '%s.00 0.00\n' "$(cat "$fixture/reserve-time")" >"$LW_UPTIME_FILE"
+                fi
+                if [ -e "$fixture/leak-table" ]; then
+                    echo 'default via 192.168.8.1 dev lwbackup0 table 184'
+                fi ;;
+            *'route add 192.0.2.53/32'*|*'route add 127.0.0.1/32'*) touch "$fixture/pin" ;;
+            *'route show table main proto 242'*)
+                if [ -e "$fixture/pin" ] && [ "$1" = -4 ]; then
+                    echo '192.0.2.53 via 192.0.2.1 dev wwan0 proto 242'
+                fi ;;
+            *'route flush table main proto 242'*)
+                [ "$1" = -4 ] || exit 0
+                [ ! -e "$fixture/dns-delete-error" ] || exit 1
+                rm -f "$fixture/pin" ;;
+            *'rule add pref 10843'*) touch "$fixture/default" ;;
+            *'rule del pref 10843'*)
+                rm -f "$fixture/default"
+                if [ -e "$fixture/kill-leave" ]; then
+                    rm -f "$fixture/kill-leave"
+                    kill -KILL "$(cat "$fixture/leave-pid")"
+                fi ;;
+            *'rule add pref 509'*|*'rule add pref 10839'*) touch "$fixture/tunnel-rules" ;;
+            *'rule del pref 509'*) rm -f "$fixture/tunnel-rules" ;;
+            *'rule add pref 10840 iif lo'*) printf '%s\n' "$*" >"$fixture/probe-lookup" ;;
+            *'rule add pref 10841 iif lo'*'unreachable'*)
+                touch "$fixture/probe-stop"
+                printf '%s\n' "$*" >"$fixture/probe-selector" ;;
+            *'rule del pref 10841 iif lo'*'unreachable'*) rm -f "$fixture/probe-stop" ;;
+        esac
+        ;;
+    ping)
+        mode=$(cat "$fixture/case")
+        [ "$mode" != offline ] || exit 1
+        if [ "$mode" = simultaneous ]; then
+            case " $* " in
+                *' -I wwan0 '*)
+                    [ -e "$fixture/probe-stop" ] || exit 2
+                    if grep -q 'from 192.168.8.131/32' "$fixture/probe-selector" &&
+                        grep -q 'from 192.168.8.131/32' "$fixture/probe-lookup"; then
+                        printf '%s:cellular ' "$(cat "$fixture/probe-phase")" >>"$fixture/cell-pings"
+                        exit 0
+                    fi
+                    exit 1 ;;
+                *' -I 192.168.8.131 '*|*' -I lwbackup0 '*)
+                    case " $* " in *' 8.8.8.8 ') ;; *) exit 1 ;; esac
+                    printf '%s\n' backup-live >"$fixture/probe-phase"
+                    "$0" -4 -I wwan0 -c 1 8.8.8.8 || :
+                    printf '%s\n' backup-lost >"$fixture/probe-phase"
+                    "$0" -4 -I wwan0 -c 1 8.8.8.8 || :
+                    exit 1 ;;
+                *) exit 1 ;;
+            esac
+        fi ;;
+    flock)
+        if [ -e "$fixture/track-flock" ] && [ "$*" = '-x 9' ]; then
+            echo "$$" >"$fixture/flock-pid"
+        fi
+        exec /bin/busybox flock "$@" ;;
+    ucode)
+        if [ "$1" = /usr/share/lw/wifi-backup-probe.uc ]; then
+            [ "$3" = 192.168.8.131 ] || exit 1
+            case "$2:$4" in
+                dns:192.168.8.1)
+                    [ "$(cat "$fixture/case")" != lease-lost ] || exit 1
+                    printf 'Name: %s\nAddress: 198.51.100.9\n' "$5"
+                    exit 0 ;;
+                http:198.51.100.9)
+                    case "$(cat "$fixture/case")" in
+                        empty200|redirect|body) exit 2 ;;
+                        silent) exit 1 ;;
+                        *) exit 0 ;;
+                    esac ;;
+                *) exit 1 ;;
+            esac
+        fi
+        if [ -e "$fixture/hang-outcome" ] && [ "${2:-}" = publish ] &&
+            [ "${4:-}" = 'Could not connect' ]; then
+            /bin/sleep 5 &
+            echo "$!" >"$fixture/outcome-pid"
+            wait
+        fi
+        exec /usr/bin/ucode "$@" ;;
+    sleep)
+        lw_sec=$(cut -d. -f1 "$LW_UPTIME_FILE")
+        printf '%s.00 0.00\n' "$((lw_sec + 1))" >"$LW_UPTIME_FILE"
+        ;;
+    dnsmasq)
+        echo "$*" >>"$fixture/dnsmasq"
+        ln -sf /tmp/resolv.conf.d/lw-wifi-backup.conf /tmp/resolv.conf
+        [ ! -e "$fixture/dns-error" ] ;;
+    nft)
+        if [ "$*" = '-f -' ]; then cat >>"$fixture/nft"; else echo "$*" >>"$fixture/nft"; fi ;;
+    wg) [ "$*" = 'show wg0 listen-port' ] && echo 51820 ;;
+esac

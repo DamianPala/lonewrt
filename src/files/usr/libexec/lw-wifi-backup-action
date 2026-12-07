@@ -13,7 +13,12 @@ set -eu
 # ssid_hex identifies a network. add takes security and password_hex;
 # move takes direction "up" or "down". read/scan take no fields.
 
-[ "$#" = 1 ] || set -- invalid
+case "$#:${1:-}" in
+    1:*|2:scan-saved|2:scan-round) ;;
+    *) set -- invalid ;;
+esac
+# shellcheck source=src/files/usr/lib/lw/wifi-backup.sh
+. /usr/lib/lw/wifi-backup.sh
 umask 077
 engine=/usr/share/lw/wifi-backup.uc
 run=/var/run/lw-wifi-backup
@@ -30,15 +35,27 @@ case "$1" in
     cleanup)
         locked cleanup
         ;;
+    read-trial)
+        # The lifecycle deadline covers this blocking flock and the read in one process group.
+        (
+            flock -x 9 || exit 1
+            exec /usr/bin/ucode "$engine" read
+        ) 9>>"$run/list.lock"
+        ;;
     read)
         locked read 2>/dev/null ||
             printf '%s\n' '{"ok":false,"error":"list-unreadable"}'
         ;;
     scan|scan-saved)
         limit=29
-        [ "$1" = scan ] || limit=89
-        timeout -k 1 "$limit" /usr/bin/ucode "$engine" "$1" 2>/dev/null ||
+        [ "$1" = scan ] || limit=${2:-89}
+        case "$limit" in ''|0*|*[!0-9]*|????*) exit 2 ;; esac
+        /usr/bin/ucode "$engine" "$1" "$limit" 2>/dev/null ||
             printf '%s\n' '{"ok":false,"error":"scan-failed"}'
+        ;;
+    scan-round)
+        case "${2:-}" in ''|0*|*[!0-9]*|???) exit 2 ;; esac
+        lw_wifi_backup_limit "$2" /usr/bin/ucode "$engine" scan-round
         ;;
     add|remove|move)
         locked "$1" 2>/dev/null || printf '%s\n' '{"ok":false,"error":"write-failed"}'

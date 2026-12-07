@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Optional host check with a real supplicant and synthetic credentials on the driverless loopback.
+set -euo pipefail
+dir=$(mktemp -d "${TMPDIR:-/var/tmp}/lw-supplicant.XXXXXX")
+trap 'rm -f "$dir/conf" "$dir/log"; rmdir "$dir"' EXIT
+key='LwBackup-FakeCanary-73284'
+printf 'network={\nssid="FakeBackup"\npsk="%s"\n}\n' "$key" >"$dir/conf"
+rc=0
+timeout 2 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid \
+    --die-with-parent wpa_supplicant -D none -i lo -dd -c "$dir/conf" >"$dir/log" 2>&1 || rc=$?
+[[ "$rc" = 0 || "$rc" = 124 || "$rc" = 255 ]]
+rg -q 'PSK \(ASCII passphrase\).*\[REMOVED\]' "$dir/log"
+! rg -qF "$key" "$dir/log"
+echo 'PASS real supplicant debug logs redact the synthetic passphrase'

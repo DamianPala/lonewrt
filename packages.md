@@ -24,6 +24,7 @@ Both tables are binding (SPEC R2): the full build test compares them with the pa
 | `nlbwmon`, `luci-app-nlbwmon` | data use per device, in LuCI and in the bot's device list (R44); useful when the SIM's data plan has a cap | official |
 | `speedtestcpp` (pulls in `libspeedtestcpp`, `libcurl4`, `libstdcpp6`; about 3.6 MB installed) | `/speedtest` from the bot (R41); speedtest.net client, nearest server, about 330 MB of data per test | official |
 | `coreutils-timeout`, `coreutils-stty` | busybox has neither. `timeout` bounds the calls of the image's scripts that can hang. `stty` is not used by the image's scripts: `sms_tool_calllogd` of `luci-app-sms-tool-js` calls it without declaring it | official |
+| `ucode-mod-socket` | binds backup Wi-Fi DNS and HTTP probes to the IPv4 lease address (R122a, R124a, D421). For the MF289F, the package is 24 605 bytes to download and 55 410 bytes installed before root compression (OpenWrt 25.12.6 feed, 2026-12-07) | official |
 | `qrencode`, `libjpeg-turbo-utils` (pull in `libqrencode`, `libjpeg-turbo`; 540 KiB installed in all) | the QR photo of `/wifi` (R51, D91): `qrencode` draws the code, `cjpeg` packs it as a JPEG | official |
 | `tmux` | a terminal multiplexer: an SSH session and what runs in it survive a dropped link (D167) | official |
 | `mtr-nojson` | a traceroute that shows the loss of each hop, for diagnosing the LTE path; the OpenWrt build without JSON output (D167) | official |
@@ -70,6 +71,6 @@ An image with `TS_ENABLED='1'` has a root file system about 8 MB larger (D134), 
 - A row starts with the package names in backticks; names in parentheses are pulled in by them and are not asked for.
 - A package from the official feeds: its row here with the reason, and `PACKAGES` in `build.sh`; the full `tests/build/run.sh` fails when the two differ.
 - A package from outside the feeds: also its file in the group `extra` of `deps.lst`, with its sha256.
-- `tests/vm/build-image.sh` keeps its own list for the VM bench: the same without the speed test, QR and power-user packages (`tmux`, `mtr-nojson`, `vim`), which no VM test uses. The same test compares it.
+- `tests/vm/build-image.sh` keeps its own list for the VM bench: the same without the backup Wi-Fi socket module, speed test, QR and power-user packages (`tmux`, `mtr-nojson`, `vim`), which no VM test uses. The same test compares it.
 - A package of the device's default set that the image does not want: a row of "Removed from the default set" and `REMOVED_PACKAGES` in `build.sh`; the same test compares the two and checks the manifest.
 - When the package is a choice between ways to do something, the reason goes into a decision row of `SPEC.md` (D14, D91).

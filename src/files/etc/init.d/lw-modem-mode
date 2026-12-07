@@ -2,14 +2,14 @@
 # Puts the modem back into its configured state on every boot (SPEC R10, R11): LTE-only, bands from
 # lonewrt.modem.bands, SMS store ME. These live in modem NVRAM, which neither a reboot nor a reset of
 # OpenWrt touches, so whatever a test or the EDGE fallback left behind would stay.
-# The uci part runs before netifd (START 20), so its first ifup already asks for LTE; the AT part
-# runs in the background, so a silent modem never delays boot or blocks LAN and SSH (R8).
+# UCI changes precede dnsmasq (START 19) and netifd (START 20), so the first ifup asks for LTE.
+# The AT work runs in the background, so a silent modem never blocks LAN and SSH (R8).
 # rc.common sources this file, hence the lwmm_ prefix on everything.
 
 # shellcheck disable=SC3043  # BusyBox ash supports local variables.
 
 # shellcheck disable=SC2034  # read by /etc/rc.common
-START=19
+START=18
 
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
@@ -161,6 +161,9 @@ lwmm_run() {
 }
 
 start() {
+    # R120/R123: remove a station left on flash before netifd configures the radios.
+    timeout -s KILL 8 /usr/sbin/lw-wifi-backup boot-clean ||
+        lw_log "$LWMM_TAG" "backup Wi-Fi boot cleanup failed"
     _modes=$(uci -q get network.wwan.modes)
     if uci -q get network.wwan >/dev/null && [ "$_modes" != lte ]; then
         # R104v: a commit that fails (a full overlay) leaves no staged change behind

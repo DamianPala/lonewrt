@@ -51,7 +51,7 @@ PACKAGES=(
     modemdata luci-app-modemdata modemband luci-app-modemband
     nlbwmon luci-app-nlbwmon
     wifischedule luci-app-wifischedule
-    coreutils-timeout coreutils-stty
+    coreutils-timeout coreutils-stty ucode-mod-socket
     speedtestcpp
     qrencode libjpeg-turbo-utils
     tmux mtr-nojson vim

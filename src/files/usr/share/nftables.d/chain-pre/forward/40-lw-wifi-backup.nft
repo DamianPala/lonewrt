@@ -1,0 +1,2 @@
+# R124c/R75a: the WAN zone's IPsec/ISAKMP accepts apply only outside this device.
+iifname "lwbackup0" ct state != { established, related } drop

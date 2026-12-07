@@ -1,0 +1,484 @@
+#!/bin/sh
+# R120/R122/R124: root-only lifecycle. The link repair and RPC are separate callers.
+# shellcheck disable=SC3043
+umask 077
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/wifi-backup.sh
+. /usr/lib/lw/wifi-backup.sh
+
+WB_RUN=/var/run/lw-wifi-backup
+WB_RESOLV=/tmp/resolv.conf.d/lw-wifi-backup.conf
+WB_DEV=lwbackup0
+WB_SUPPLICANT=/var/run/wpa-supplicant-$WB_DEV.conf
+WB_TABLE=184
+WB_CHECK_PREF=10840
+WB_MAIN_PREF=10842
+WB_BACKUP_PREF=10843
+WB_WG_PREF=5091
+WB_TS_PREF=5092
+WB_WG_PORT_FILE=$WB_RUN/wg-port-active.nft
+WB_DIRTY=0
+WB_TRYING_ID=
+
+wb_engine() {
+    wb_step 3 ucode /usr/share/lw/wifi-backup.uc "$@" 2>/dev/null
+}
+
+wb_field() {
+    jsonfilter -i "$WB_RUN/$1" -e "$2" 2>/dev/null
+}
+
+wb_left() {
+    local left
+    left=$(($1 - $(lw_uptime)))
+    [ "$left" -gt 0 ] || return 1
+    [ "$left" -le "$2" ] || left=$2
+    printf '%s\n' "$left"
+}
+
+wb_step() {
+    local max="$1" left
+    shift
+    left=$(wb_left "$WB_CHECK_END" "$max") || return 124
+    if [ "${WB_BOOT:-0}" = 1 ]; then
+        "$@" 9>&-
+    else
+        lw_wifi_backup_limit "$left" "$@" 9>&-
+    fi
+}
+
+wb_ap_back() {
+    local iface="$1" channel="$2"
+    [ -n "$iface" ] &&
+        wb_step 1 iw dev "$iface" info 2>/dev/null |
+        awk -v ch="$channel" '$1 == "channel" && ($2 == ch || ch == "auto") { ok=1 }
+            END { exit !ok }'
+}
+
+wb_drop_rules() {
+    wb_step 1 ip -4 rule del pref "$WB_CHECK_PREF" iif lo table "$WB_TABLE" 2>/dev/null || :
+    wb_step 1 ip -4 rule del pref "$((WB_CHECK_PREF + 1))" iif lo unreachable 2>/dev/null || :
+    wb_step 1 ip -4 rule del pref "$WB_BACKUP_PREF" table "$WB_TABLE" 2>/dev/null || :
+    wb_step 1 ip -4 rule del pref "$WB_MAIN_PREF" table main suppress_prefixlength 0 2>/dev/null || :
+    wb_step 1 ip -4 rule del pref "$WB_WG_PREF" table "$WB_TABLE" 2>/dev/null || :
+    wb_step 1 ip -4 rule del pref "$WB_TS_PREF" table "$WB_TABLE" 2>/dev/null || :
+}
+
+wb_routes_gone() {
+    local rules routes
+    rules=$(wb_step 1 ip -4 rule show) || return 1
+    routes=$(wb_step 1 ip -4 route show table all) || return 1
+    ! printf '%s\n' "$rules" | grep -Eq '^(509[12]|1084[0-3]):' &&
+        ! printf '%s\n' "$routes" | grep -Eq ' dev lwbackup0( |$).*table 184( |$)| table 184( |$)'
+}
+
+wb_dns_restore() {
+    local phase="$1"
+    uci -q get dhcp.lw_backup_dns >/dev/null || return 0
+    wb_engine dns-restore || return 1
+    if [ "$phase" != boot ]; then
+        wb_step 2 /etc/init.d/dnsmasq reload || return 1
+        if [ -e "$WB_RUN/resolver.saved" ] || [ -L "$WB_RUN/resolver.saved" ]; then
+            cp -a "$WB_RUN/resolver.saved" "$WB_RUN/resolver.restore" &&
+                mv -fT "$WB_RUN/resolver.restore" /tmp/resolv.conf || return 1
+        elif [ -e "$WB_RUN/resolver.snapshot" ]; then
+            rm -f /tmp/resolv.conf || return 1
+        fi
+    fi
+    wb_engine dns-done
+}
+
+wb_station_gone() {
+    local devices
+    wb_engine station-retired || return 1
+    devices=$(wb_step 1 iw dev) || return 1
+    ! printf '%s\n' "$devices" | awk -v dev="$WB_DEV" '
+        $1=="Interface" && $2==dev { found=1 } END { exit !found }'
+}
+
+wb_retire_station() {
+    local phase="$1" until="$2" ap channel
+    if uci -q get wireless.lwbackup >/dev/null; then
+        touch "$WB_RUN/wireless-reload" || return 1
+        printf '%s\n' 'Removing the backup station'
+        wb_engine station-off || return 1
+    fi
+    if [ "$phase" != boot ] && [ -e "$WB_RUN/wireless-reload" ]; then
+        wb_step 2 wifi reload >/dev/null 2>&1 || return 1
+        ap=$(cat "$WB_RUN/ap" 2>/dev/null)
+        channel=$(uci -q get wireless.radio0.channel) || channel=auto
+        while wb_left "$until" 1 >/dev/null; do
+            if wb_ap_back "$ap" "$channel" && wb_station_gone; then
+                break
+            fi
+            sleep 1
+        done
+        if ! wb_ap_back "$ap" "$channel" || ! wb_station_gone; then
+            printf '%s\n' 'Bringing up radio0'
+            wb_step 1 wifi up radio0 >/dev/null 2>&1 || return 1
+        fi
+        wb_station_gone || return 1
+    fi
+    rm -f "$WB_SUPPLICANT" "$WB_SUPPLICANT.prev" "$WB_RUN/wireless-reload" \
+        "$WB_RUN/uci/wireless"
+}
+
+wb_leave() {
+    local phase="$1" until="$2" active rc=0
+    WB_CHECK_END=$until
+    active=$(wb_field outcomes.json '@.active')
+    touch "$WB_RUN/withdrawing" && rm -f "$WB_RUN/hotplug-active" || return 1
+    printf '%s\n' 'Removing backup routes and restoring DNS'
+    wb_drop_rules
+    wb_wg_input || rc=1
+    if wb_dns_restore "$phase"; then
+        rm -f "$WB_RESOLV" "$WB_RUN/resolver.saved" "$WB_RUN/resolver.snapshot"
+    else
+        rc=1
+    fi
+    if [ "$phase" != boot ] && uci -q get network.lwbackup >/dev/null; then
+        wb_step 1 ifdown lwbackup >/dev/null 2>&1 || :
+    fi
+    wb_step 1 ip -4 route flush table "$WB_TABLE" dev "$WB_DEV" 2>/dev/null || :
+    wb_engine network-off || rc=1
+    wb_retire_station "$phase" "$((until - 2))" || rc=1
+    wb_routes_gone || rc=1
+    [ "$rc" = 0 ] || return 1
+    rm -f "$WB_RUN/lease"
+    if [ "$phase" = boot ]; then
+        rm -f "$WB_RUN/outcomes.json" "$WB_RUN/outcomes.json.new" "$WB_RUN/ap"
+        lw_wifi_backup_cleanup || return 1
+    elif [ -n "$active" ]; then
+        wb_engine publish "$active" 'Worked last time' || return 1
+    fi
+    rm -f "$WB_RUN/remove-requested" "$WB_RUN/withdrawing"
+}
+
+wb_cidr() {
+    awk -v ip="$1" -v bits="$2" 'BEGIN {
+        if (bits !~ /^[0-9]+$/ || bits > 32 || split(ip,a,".") != 4) exit 1
+        for (i=1; i<=4; i++) {
+            if (a[i] !~ /^[0-9]+$/ || a[i] > 255) exit 1
+            n=n*256+a[i]
+        }
+        block=2^(32-bits)
+        printf "%.0f %.0f\n", int(n/block)*block, (int(n/block)+1)*block-1
+    }'
+}
+
+wb_lan_overlap() {
+    local lan bounds low high ip mask
+    lan=$(wb_step 2 ifstatus lan) || return 2
+    bounds=$(wb_cidr "$WB_ADDRESS" "$WB_MASK") || return 2
+    low=${bounds% *} high=${bounds#* }
+    printf '%s\n' "$lan" | jsonfilter -e '@["ipv4-address"][*]' 2>/dev/null |
+        (
+            found=0
+            while read -r row; do
+                ip=$(printf '%s\n' "$row" | jsonfilter -e '@.address')
+                mask=$(printf '%s\n' "$row" | jsonfilter -e '@.mask')
+                bounds=$(wb_cidr "$ip" "$mask") || continue
+                found=1
+                if awk -v a="$low" -v b="$high" -v c="${bounds% *}" -v d="${bounds#* }" \
+                    'BEGIN { exit !(a+0 <= d+0 && c+0 <= b+0) }'; then
+                    exit 0
+                fi
+            done
+            [ "$found" = 1 ] && exit 1
+            exit 2
+        )
+}
+
+wb_lease() {
+    local marker="$1"
+    while wb_left "$WB_CHECK_END" 1 >/dev/null; do
+        if wb_step 1 logread 2>/dev/null | awk -v marker="$marker" '
+            index($0, marker) { fresh=1 }
+            fresh && /lwbackup0:.*CTRL-EVENT-SSID-TEMP-DISABLED.*reason=WRONG_KEY/ { wrong=1 }
+            END { exit !wrong }'; then
+            WB_OUTCOME='Wrong password'
+            return 1
+        fi
+        if wb_step 1 iw dev "$WB_DEV" link | grep -q '^Connected to ' &&
+            wb_step 1 ifstatus lwbackup >"$WB_RUN/lease" &&
+            [ "$(wb_field lease '@.up')" = true ]; then
+            WB_ADDRESS=$(wb_field lease '@["ipv4-address"][0].address')
+            WB_MASK=$(wb_field lease '@["ipv4-address"][0].mask')
+            wb_lease_dns
+            [ -z "$WB_ADDRESS" ] || return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+# R122a/R124a: only sockets bound to the lease source enter the trial policy.
+# The terminal rule prevents fallback after the lease or its routes disappear.
+wb_trial_rules_on() {
+    wb_step 1 ip -4 rule add pref "$((WB_CHECK_PREF + 1))" iif lo \
+        from "$WB_ADDRESS/32" unreachable &&
+        wb_step 1 ip -4 rule add pref "$WB_CHECK_PREF" iif lo \
+            from "$WB_ADDRESS/32" table "$WB_TABLE"
+}
+
+wb_trial_rules_off() {
+    wb_step 1 ip -4 rule del pref "$WB_CHECK_PREF" iif lo table "$WB_TABLE" &&
+        wb_step 1 ip -4 rule del pref "$((WB_CHECK_PREF + 1))" iif lo unreachable
+}
+
+wb_ping() {
+    wb_step 3 ping -4 -I "$WB_ADDRESS" -c 1 -W 1 "$1" >/dev/null 2>&1
+}
+
+wb_http() {
+    local host="$1" dns answer dest
+    for dns in $WB_DNS; do
+        wb_cidr "$dns" 32 >/dev/null || continue
+        answer=$(wb_step 3 ucode /usr/share/lw/wifi-backup-probe.uc dns \
+            "$WB_ADDRESS" "$dns" "$host" 2>/dev/null) || continue
+        dest=$(printf '%s\n' "$answer" | awk '/^Name:/ { n=1 } n && /^Address:[[:space:]]/ { print $2; exit }')
+        [ -n "$dest" ] && break
+    done
+    wb_cidr "${dest:-}" 32 >/dev/null || return 1
+    wb_step 3 ucode /usr/share/lw/wifi-backup-probe.uc http "$WB_ADDRESS" "$dest" "$host" 2>/dev/null
+}
+
+wb_check() {
+    local rc=0
+    wb_lan_overlap || rc=$?
+    case "$rc" in
+        0) WB_OUTCOME='Same address range as this router'; return 1 ;;
+        2) return 1 ;;
+    esac
+    printf '%s\n' 'IPv4 lease acquired outside the LAN range' \
+        'Checking IPv4 and HTTP through the backup station'
+    WB_OUTCOME='No internet'
+    wb_trial_rules_on || return 1
+    rc=0
+    wb_check_internet || rc=1
+    wb_trial_rules_off || return 1
+    return "$rc"
+}
+
+wb_check_internet() {
+    local http=0 fallback=0
+    wb_ping 8.8.8.8 || wb_ping 1.1.1.1 || return 1
+    wb_http cp.cloudflare.com || http=$?
+    [ "$http" = 0 ] && return 0
+    wb_http connectivitycheck.gstatic.com || fallback=$?
+    [ "$fallback" = 0 ] && return 0
+    if [ "$http" = 2 ] || [ "$fallback" = 2 ]; then
+        WB_OUTCOME='Needs a sign-in page'
+    fi
+    return 1
+}
+
+# A concurrent fw4 reload can install a set built just before this update.
+# This rare race during backup is accepted (R124c).
+wb_wg_input() {
+    local port="${1:-}" configured
+    configured=$(uci -q get network.wg0.listen_port)
+    if [ -z "$port" ] || [ "$port" != "$configured" ]; then
+        [ -e "$WB_WG_PORT_FILE" ] || return 0
+        if [ "${WB_BOOT:-0}" != 1 ]; then
+            wb_step 1 nft flush set inet fw4 lw_backup_wg_ports || return 1
+        fi
+        rm -f "$WB_WG_PORT_FILE"
+        return
+    fi
+    printf 'elements = { %s }\n' "$port" >"$WB_WG_PORT_FILE.new" &&
+        mv -fT "$WB_WG_PORT_FILE.new" "$WB_WG_PORT_FILE" || return 1
+    printf 'flush set inet fw4 lw_backup_wg_ports\nadd element inet fw4 lw_backup_wg_ports { %s }\n' "$port" |
+        wb_step 1 nft -f -
+}
+
+wb_wg_rule() {
+    local port
+    port=$(wb_step 1 wg show wg0 listen-port 2>/dev/null) || { wb_wg_input; return "$?"; }
+    case "$port" in ''|0|*[!0-9]*) wb_wg_input; return "$?" ;; esac
+    # Match outer IPv4 UDP without editing netifd's distinct endpoint host routes.
+    wb_step 1 ip -4 rule add pref "$WB_WG_PREF" iif lo ipproto udp sport "$port" table "$WB_TABLE" &&
+        wb_wg_input "$port"
+}
+
+wb_dns_snapshot() {
+    if [ -e /tmp/resolv.conf ] || [ -L /tmp/resolv.conf ]; then
+        cp -a /tmp/resolv.conf "$WB_RUN/resolver.saved" || return 1
+    fi
+    touch "$WB_RUN/resolver.snapshot"
+}
+
+wb_write_resolvers() {
+    local dns tmp
+    (umask 022; mkdir -p /tmp/resolv.conf.d) || return 1
+    tmp=$(mktemp "$WB_RESOLV.XXXXXX") || return 1
+    for dns in $WB_DNS; do
+        wb_cidr "$dns" 32 >/dev/null && printf 'nameserver %s\n' "$dns"
+    done >"$tmp"
+    if [ -s "$tmp" ] && chmod 644 "$tmp" && mv -fT "$tmp" "$WB_RESOLV"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+wb_lease_dns() {
+    WB_DNS=$(wb_field lease '@.inactive["dns-server"][*]')
+    [ -n "$WB_DNS" ] || WB_DNS=$(wb_field lease '@["dns-server"][*]')
+}
+
+wb_dns_update() {
+    [ -n "$(lw_wifi_backup_active)" ] || return 0
+    wb_step 2 ifstatus lwbackup >"$WB_RUN/lease" || return 1
+    [ "$(wb_field lease '@.up')" = true ] || return 1
+    wb_lease_dns
+    wb_write_resolvers
+}
+
+wb_promote() {
+    printf '%s\n' 'Switching IPv4 default and DNS to backup Wi-Fi'
+    # Preserve main's specific routes for ordinary LAN traffic. For outer tunnel
+    # traffic, prefer the backup earlier than WireGuard host routes and Tailscale's bypass rule.
+    wb_step 1 ip -4 rule add pref "$WB_MAIN_PREF" table main suppress_prefixlength 0 &&
+        wb_step 1 ip -4 rule add pref "$WB_BACKUP_PREF" table "$WB_TABLE" &&
+        wb_wg_rule &&
+        wb_step 1 ip -4 rule add pref "$WB_TS_PREF" iif lo fwmark 0x80000/0xff0000 table "$WB_TABLE" &&
+        wb_write_resolvers && wb_dns_snapshot &&
+        wb_engine dns-on && wb_step 2 /etc/init.d/dnsmasq reload
+}
+
+# R118e: a removal concurrent with association must either be seen here or mark an active SSID.
+wb_mark_active() (
+    wb_step 1 flock -x 8 || exit 1
+    wb_engine publish "$1" 'In use' && : >"$WB_RUN/hotplug-active"
+) 8>>"$WB_RUN/list.lock"
+
+wb_try_one() {
+    local id="$1" end="$2" marker rc
+    WB_ATTEMPT_END=$end
+    WB_CHECK_END=$((end - 7))
+    WB_OUTCOME='Could not connect'
+    WB_DIRTY=1
+    WB_TRYING_ID=$id
+    wb_engine publish "$id" 'Trying now' || return 2
+    printf 'Joining saved network %s on radio0\n' "$id"
+    marker="backup attempt $$ $(lw_uptime) $id"
+    logger -t lw-wifi-backup -p daemon.notice "$marker"
+    if wb_engine network-on && wb_engine station-on "$id" &&
+        wb_step 3 wifi reload >/dev/null 2>&1 && wb_lease "$marker" && wb_check && wb_promote; then
+        wb_mark_active "$id" || return 2
+        WB_DIRTY=0
+        printf '%s\n' 'In use'
+        return 0
+    fi
+    rc=0
+    # Leave one second for the outcome even if withdrawal uses its entire slot.
+    wb_leave failed "$((end - 1))" || rc=2
+    WB_CHECK_END=$end
+    WB_DIRTY=0
+    wb_step 1 ucode /usr/share/lw/wifi-backup.uc publish "$id" "$WB_OUTCOME" 2>/dev/null || return 2
+    printf '%s\n' "$WB_OUTCOME"
+    [ "$rc" = 0 ] && return 1
+    return 2
+}
+
+wb_try() {
+    local deadline="$1" id signal rc end left now ids ap
+    WB_CYCLE_END=$deadline
+    [ -z "$(lw_wifi_backup_active)" ] || { printf '%s\n' 'In use'; return 0; }
+    if [ -e "$WB_RUN/withdrawing" ] || uci -q get wireless.lwbackup >/dev/null ||
+        uci -q get dhcp.lw_backup_dns >/dev/null || uci -q get network.lwbackup >/dev/null; then
+        wb_leave failed "$deadline" || return 2
+    fi
+    WB_CHECK_END=$deadline
+    wb_step 5 /usr/libexec/lw-wifi-backup-action read-trial >"$WB_RUN/list" || return 2
+    [ "$(wb_field list '@.readable')" = true ] || return 2
+    ids=$(wb_field list '@.networks[*].ssid_hex')
+    [ -n "$ids" ] || return 1
+    left=$(wb_left "$deadline" 3) || return 1
+    ap=$(wb_engine ap-ifname)
+    printf '%s\n' "$ap" >"$WB_RUN/ap"
+    printf '%s\n' 'Scanning saved backup networks'
+    left=$(wb_left "$deadline" 89) || return 1
+    lw_wifi_backup_scan_saved "$left" >"$WB_RUN/scan" 9>&- || return 2
+    [ "$(wb_field scan '@.ok')" = true ] || return 2
+    for id in $ids; do
+        now=$(lw_uptime)
+        [ "$now" -lt "$deadline" ] || break
+        signal=$(wb_field scan "@.networks[@.ssid_hex='$id'].dbm")
+        if [ -z "$signal" ]; then
+            wb_engine publish "$id" 'Not in range' || return 2
+            printf '%s\n' 'Not in range'
+        elif [ "$signal" -lt -80 ]; then
+            wb_engine publish "$id" 'Too weak' || return 2
+            printf '%s\n' 'Too weak'
+        else
+            end=$((now + 30))
+            [ "$end" -le "$deadline" ] || end=$deadline
+            [ "$((end - now))" -gt 7 ] || break
+            rc=0
+            wb_try_one "$id" "$end" || rc=$?
+            [ "$rc" = 1 ] || return "$rc"
+        fi
+    done
+    return 1
+}
+
+wb_exit() {
+    if [ "$WB_DIRTY" = 1 ]; then
+        WB_OUTCOME_END=${WB_ATTEMPT_END:-$WB_CYCLE_END}
+        wb_leave failed "$((WB_OUTCOME_END - 1))" || :
+        WB_CHECK_END=$WB_OUTCOME_END
+        wb_step 1 ucode /usr/share/lw/wifi-backup.uc publish "$WB_TRYING_ID" \
+            'Could not connect' 2>/dev/null || :
+    fi
+    rm -f "$WB_RUN/list" "$WB_RUN/scan" "$WB_RUN/lease"
+}
+
+[ "$(id -u)" = 0 ] || exit 2
+case "$#:${1:-}:${2:-}" in
+    2:try:*) case "$2" in ''|0*|*[!0-9]*|????*) exit 2 ;; esac
+        [ "$2" -le 180 ] || exit 2 ;;
+    1:status:|1:leave:|1:boot-clean:|1:dns-update:|1:wg-update:) ;;
+    *) printf '%s\n' 'usage: lw-wifi-backup try SECONDS|leave|status|boot-clean' >&2; exit 2 ;;
+esac
+[ "$1" != status ] || { lw_wifi_backup_active; exit 0; }
+# The modem start has no backup Wi-Fi work on a clean boot.
+if [ "$1" = boot-clean ] && [ ! -e "$WB_RUN" ] && [ ! -e "$WB_RESOLV" ] &&
+    [ ! -e "$WB_SUPPLICANT" ] && [ ! -e "$WB_SUPPLICANT.prev" ] &&
+    [ ! -e /etc/lw-wifi-backup/networks.json.new ] &&
+    ! uci -q get wireless.lwbackup >/dev/null &&
+    ! uci -q get dhcp.lw_backup_dns >/dev/null &&
+    ! uci -q get network.lwbackup >/dev/null &&
+    ! uci -q get network.lwbackup_dev >/dev/null; then
+    exit 0
+fi
+case "$1" in
+    dns-update|wg-update)
+        [ -e "$WB_RUN/lifecycle.lock" ] || exit 0
+        [ ! -e "$WB_RUN/withdrawing" ] || exit 0
+        [ -n "$(lw_wifi_backup_active)" ] ||
+            [ "$(wb_field outcomes.json '@.trying')" = true ] || exit 0
+        ;;
+esac
+mkdir -p "$WB_RUN/uci" || exit 2
+exec 9>>"$WB_RUN/lifecycle.lock"
+case "$1" in
+    dns-update|wg-update) timeout -s KILL 4 flock -x 9 || exit 2 ;;
+    *) flock -n 9 || { printf '%s\n' busy; exit 3; } ;;
+esac
+case "$1" in
+    try)
+        trap wb_exit EXIT
+        trap 'exit 2' HUP INT TERM
+        wb_try "$(($(lw_uptime) + $2))" ;;
+    leave) wb_leave leave "$(($(lw_uptime) + 8))" || exit 2 ;;
+    dns-update) WB_CHECK_END=$(($(lw_uptime) + 3)); wb_dns_update || exit 2 ;;
+    wg-update)
+        [ -n "$(lw_wifi_backup_active)" ] || exit 0
+        WB_CHECK_END=$(($(lw_uptime) + 3))
+        wb_step 1 ip -4 rule del pref "$WB_WG_PREF" table "$WB_TABLE" 2>/dev/null || :
+        wb_wg_rule || exit 2 ;;
+    boot-clean) WB_BOOT=1; wb_leave boot "$(($(lw_uptime) + 7))" || exit 2 ;;
+esac

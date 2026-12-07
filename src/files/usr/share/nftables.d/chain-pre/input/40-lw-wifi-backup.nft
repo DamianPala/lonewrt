@@ -1,0 +1,5 @@
+# R124c: allow DHCP replies even before fw4 learns the WAN device.
+iifname "lwbackup0" meta nfproto ipv4 udp sport 67 udp dport 68 accept
+# Only an explicitly configured WireGuard listener may accept new tunnel handshakes.
+iifname "lwbackup0" meta nfproto ipv4 udp dport @lw_backup_wg_ports accept
+iifname "lwbackup0" ct state != { established, related } drop

@@ -1,5 +1,6 @@
 // R118a/R118c: SSIDs containing NUL are unsupported because iwinfo cannot carry them.
 import * as fs from 'fs';
+import { cursor } from 'uci';
 
 const dir = '/etc/lw-wifi-backup';
 const db = dir + '/networks.json';
@@ -293,11 +294,15 @@ function scan(action, list) {
     if (action == 'scan-saved' && !length(saved))
         return { ok: true, networks: [] };
 
-    const command = 'timeout -k 1 28 /usr/bin/ucode /usr/share/lw/wifi-backup.uc scan-round';
+    const uptime = () => int(split(fs.readfile(getenv('LW_UPTIME_FILE') ?? '/proc/uptime'), '.')[0]);
+    const deadline = uptime() + int(ARGV[1]);
     const best = {};
     let success = false;
     for (let round = 0; round < (action == 'scan' ? 1 : 3); round++) {
-        const answer = call(command);
+        const left = min(28, deadline - uptime());
+        if (left <= 0)
+            break;
+        const answer = call('/usr/libexec/lw-wifi-backup-action scan-round ' + left);
         if (type(answer?.results) != 'array')
             continue;
         success = true;
@@ -309,7 +314,156 @@ function scan(action, list) {
         : failure('scan-failed');
 }
 
+function owned_section(uci, config, name, kind, options) {
+    if (!uci.set(config, name, kind))
+        return false;
+    for (let key in options)
+        if (!uci.set(config, name, key, options[key]))
+            return false;
+    return true;
+}
+
+// D420: libuci handles arbitrary SSID bytes and quoting without a key in argv or a UCI batch.
+function station(add, id) {
+    const uci = cursor(null, run + 'uci');
+    const radio = 'radio0';
+    const section = 'lwbackup';
+    if (!add) {
+        if (!uci.get('wireless', section))
+            return true;
+        const mode = uci.get('wireless', section, 'lw_original_htmode');
+        if (mode && uci.get('wireless', radio, 'htmode') == replace(mode, /40[+-]?$/, '20'))
+            if (!uci.set('wireless', radio, 'htmode', mode))
+                return false;
+        return uci.delete('wireless', section) && uci.commit('wireless');
+    }
+
+    const entry = filter(load_list() ?? [], row => row.ssid_hex == id)[0];
+    const band = uci.get('wireless', radio, 'band');
+    if (!entry || band != '2g' || uci.get('wireless', radio, 'disabled') == '1' ||
+        uci.get('wireless', section))
+        return false;
+    const encryption = { open: 'none', psk: 'psk2', sae: 'sae', 'psk-sae': 'sae-mixed' };
+    const mode = uci.get('wireless', radio, 'htmode');
+    const options = {
+        device: radio, mode: 'sta', ifname: 'lwbackup0', network: 'lwbackup',
+        ssid: hexdec(id), encryption: encryption[entry.security]
+    };
+    if (entry.password)
+        options.key = entry.password;
+    if (match(mode ?? '', /^(HT|HE|EHT)40[+-]?$/)) {
+        options.lw_original_htmode = mode;
+        if (!uci.set('wireless', radio, 'htmode', replace(mode, /40[+-]?$/, '20')))
+            return false;
+    }
+    return owned_section(uci, 'wireless', section, 'wifi-iface', options) && uci.commit('wireless');
+}
+
+// R124: lease routes stay in a private table, and DNS is available only as inactive data.
+function lease_config(enable) {
+    const uci = cursor(null, run + 'uci');
+    if (!enable) {
+        const device = uci.delete('network', 'lwbackup_dev');
+        const iface = uci.delete('network', 'lwbackup');
+        return (!device && !iface) || uci.commit('network');
+    }
+    return owned_section(uci, 'network', 'lwbackup_dev', 'device', {
+        name: 'lwbackup0', ipv6: '0'
+    }) && owned_section(uci, 'network', 'lwbackup', 'interface', {
+        device: 'lwbackup0', proto: 'dhcp', ip4table: '184', peerdns: '0',
+        classlessroute: '0', ipv6: '0', delegate: '0', iface6rd: '0'
+    }) && uci.commit('network');
+}
+
+// R124: commit the undo data with the resolver change, so either both survive a cut or neither does.
+function dns_switch(action) {
+    const uci = cursor(null, run + 'uci');
+    const journal = 'lw_backup_dns';
+    const keys = ['resolvfile', 'noresolv', 'localuse', 'server', 'serversfile'];
+    const saved = uci.get_all('dhcp', journal);
+    if (action == 'dns-done')
+        return !saved || (uci.delete('dhcp', journal) && uci.commit('dhcp'));
+    if (action == 'dns-restore') {
+        if (!saved)
+            return true;
+        for (let key in keys) {
+            if (saved[key] != null) {
+                if (!uci.set('dhcp', saved.instance, key, saved[key]))
+                    return false;
+            } else {
+                uci.delete('dhcp', saved.instance, key);
+            }
+        }
+        return uci.commit('dhcp');
+    }
+
+    let current;
+    uci.foreach('dhcp', 'dnsmasq', row => {
+        current ??= row;
+    });
+    if (!current || saved)
+        return false;
+    const options = { instance: current['.name'] };
+    for (let key in keys)
+        if (current[key] != null)
+            options[key] = current[key];
+    if (!owned_section(uci, 'dhcp', journal, 'lw_backup_dns', options))
+        return false;
+    uci.delete('dhcp', options.instance, 'server');
+    uci.delete('dhcp', options.instance, 'serversfile');
+    return uci.set('dhcp', options.instance, 'resolvfile', '/tmp/resolv.conf.d/lw-wifi-backup.conf') &&
+        uci.set('dhcp', options.instance, 'noresolv', '0') &&
+        uci.set('dhcp', options.instance, 'localuse', '1') && uci.commit('dhcp');
+}
+
+function publish(id, outcome) {
+    if ((id != '-' && name_error(id)) || (outcome != '-' && !(outcome in outcomes)))
+        return false;
+    const state = runtime();
+    state.outcomes ??= {};
+    state.active ??= null;
+    state.trying = outcome == 'Trying now';
+    if (id != '-')
+        state.outcomes[id] = outcome;
+    if (outcome == 'In use') {
+        if (!length(filter(load_list() ?? [], row => row.ssid_hex == id)))
+            return false;
+        state.active = id;
+    }
+    if (outcome == 'Worked last time')
+        state.active = null;
+    const path = run + 'outcomes.json';
+    fs.unlink(path + '.new');
+    return stage(path + '.new', sprintf('%J\n', state)) && fs.rename(path + '.new', path);
+}
+
 const action = ARGV[0];
+// Internal lifecycle actions are root-only and bypass the public RPC dispatcher.
+switch (action) {
+case 'station-on':
+case 'station-off':
+    const changed = station(action == 'station-on', ARGV[1]);
+    fs.unlink(run + 'uci/wireless');
+    exit(changed ? 0 : 1);
+case 'network-on':
+case 'network-off':
+    exit(lease_config(action == 'network-on') ? 0 : 1);
+case 'station-retired':
+    const radio = call('ubus -t 2 call network.wireless status')?.radio0;
+    exit(radio?.pending === false &&
+         !length(filter(radio.interfaces ?? [], row =>
+             row.section == 'lwbackup' || row.ifname == 'lwbackup0')) ? 0 : 1);
+case 'ap-ifname':
+    print(ap_ifname() ?? '');
+    exit(0);
+case 'dns-on':
+case 'dns-restore':
+case 'dns-done':
+    exit(dns_switch(action) ? 0 : 1);
+case 'publish':
+    exit(publish(ARGV[1], ARGV[2]) ? 0 : 1);
+}
+
 if (action == 'scan-round') {
     const iface = ap_ifname();
     // Only the validated AP ifname enters argv (R118c).
@@ -320,7 +474,8 @@ if (action == 'scan-round') {
 
 // The public helper holds list.lock for these actions. Scans release it before scanning.
 const scanning = action in ['scan', 'scan-saved'];
-const clean = scanning ? system(['/usr/libexec/lw-wifi-backup-action', 'cleanup']) == 0 : cleanup();
+// The list is published by atomic rename, so a scan can safely read the committed snapshot.
+const clean = scanning || cleanup();
 if (action == 'cleanup')
     exit(clean ? 0 : 1);
 if (!clean) {
