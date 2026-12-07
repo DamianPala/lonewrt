@@ -109,7 +109,7 @@ grep -qx "WIFI_BAND_STEERING_MIN_DBM='-55'" <(out_text) || fail "hidden threshol
 ab select '#f-WIFI_STEERING' 1 >/dev/null
 ab select '#f-WIFI_BAND_STEERING' 1 >/dev/null
 expect "band threshold visible again" "$(visible '[data-key=WIFI_BAND_STEERING_MIN_DBM]')" 1
-for pair in WIFI_BAND_STEERING_MIN_DBM:-39:-60 WIFI_ROAM_START_DBM:-86:-65 \
+for pair in WIFI_BAND_STEERING_MIN_DBM:-39:-60 WIFI_ROAM_START_DBM:-86:-75 \
     WIFI_ROAM_DIFF_DB:21:8 WIFI_STEER_AGGRESSIVENESS:1.5:3; do
     IFS=: read -r key bad default <<<"$pair"
     ab fill "#f-$key" "$bad" >/dev/null

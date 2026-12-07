@@ -384,7 +384,7 @@ Someone without a Linux machine builds in the user's repository, with a profile 
 - **R103:** The Wi-Fi defaults aim at the longest range (D362): `generic.conf` and the configurator give `WIFI_CHANNEL_5G='100'` and `WIFI_HTMODE_5G='VHT40'`, 2.4 GHz stays `auto` and `HT20`, `cell_density` stays `0` and the transmit power stays the regulatory maximum (the first-start script sets none). With channel 100, a DFS channel, the 5 GHz network starts about 1 to 2 minutes after each start and moves when radar appears.
   - *cmd* `tests/firstboot/generic.sh`; `tests/configurator/run.sh` (the form's defaults are the values of `generic.conf`)
   - *router check* after a start, 5 GHz is up within 3 minutes
-- **R105:** The build takes six steering keys from the profile. Missing keys take their values from `generic.conf`. Every supplied value is checked even if steering is off. Errors name the key (R3).
+- **R105:** The build takes six steering keys from the profile. Missing keys take their values from `generic.conf` (D419). Every supplied value is checked even if steering is off. Errors name the key (R3).
   - *cmd* `tests/build/10-profile.sh` checks all six defaults with the keys absent, accepted endpoints and rejected values with steering off.
 
   | Profile key | Default | Accepted values |
@@ -392,7 +392,7 @@ Someone without a Linux machine builds in the user's repository, with a profile 
   | `WIFI_STEERING` | `1` | `0` or `1` |
   | `WIFI_BAND_STEERING` | `1` | `0` or `1` |
   | `WIFI_BAND_STEERING_MIN_DBM` | `-60` | integer `-85` to `-40` |
-  | `WIFI_ROAM_START_DBM` | `-65` | integer `-85` to `-40` |
+  | `WIFI_ROAM_START_DBM` | `-75` | integer `-85` to `-40` |
   | `WIFI_ROAM_DIFF_DB` | `8` | integer `3` to `20` |
   | `WIFI_STEER_AGGRESSIVENESS` | `3` | integer `0` to `4` |
 
@@ -1687,6 +1687,7 @@ This section holds while presence is on (R84); with presence off only the switch
 | D416 | No SMS command for backup Wi-Fi in the first version (R118d) | the automatic switch comes within about 10 min | 2026-12-07 (owner) |
 | D417 | Enterprise (802.1X) networks are refused as backup networks (R118a) | they need a login, a method and a server certificate on the page, and without the certificate check a fake network of the same name can take the login; the owner chose to keep the first version simple | 2026-12-07 (owner) |
 | D418 | No setting that turns the automatic switch off; an empty list is the off state (R122) | the button works either way, and one setting less is one less to get wrong | 2026-12-07 (owner) |
+| D419 | `WIFI_ROAM_START_DBM` defaults to `-75` (R105) | with one router, `-65` sent a laptop at -69 dBm on 5 GHz to 2.4 GHz of the same router and back every 1 to 5 min, each move a short drop (rh, 2026-12-07, 23 moves in 80 min); `-75` still moves devices that are far away | 2026-12-07 (owner) |
 
 ### Builder decides
 
@@ -1967,4 +1968,4 @@ A private image is accepted after points 1 to 4 and 6, the generic image after p
 - A client outside `/etc/config/wireless` (R120, R123): whether a client the image drives without UCI wireless sections still moves the 2.4 GHz access point to the backup network's channel, and back, without netifd undoing it, is not tested. Next check: the first slice's bench run, then point 21, steps 2 to 4.
 - A sign-in page in practice (R122a): the 204 check is read from the address's answer on an open internet, not from a network with a sign-in page. Next check: by hand on a network with a sign-in page (a hotel or a café).
 
-IDs used: up to R131, D418, O55
+IDs used: up to R131, D419, O55

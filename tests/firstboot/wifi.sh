@@ -29,7 +29,7 @@ uci -q revert usteer
 fb_expect "$u.enabled" 1
 fb_expect "$u.band_steering_interval" 30000
 fb_expect "$u.band_steering_min_snr" -60
-fb_expect "$u.roam_scan_snr" -65
+fb_expect "$u.roam_scan_snr" -75
 fb_expect "$u.signal_diff_threshold" 8
 fb_expect "$u.aggressiveness" 3
 fb_expect "$u.min_snr" 0
@@ -67,7 +67,7 @@ lw_expect_eq "$(uci export dhcp)" "$before_d" "dhcp after a second run"
 sed -e "s/^P_WIFI_STEERING=.*/P_WIFI_STEERING='0'/" \
     -e "s/^P_WIFI_BAND_STEERING=.*/P_WIFI_BAND_STEERING='0'/" \
     -e "s/^P_WIFI_BAND_STEERING_MIN_DBM=.*/P_WIFI_BAND_STEERING_MIN_DBM='-55'/" \
-    -e "s/^P_WIFI_ROAM_START_DBM=.*/P_WIFI_ROAM_START_DBM='-75'/" \
+    -e "s/^P_WIFI_ROAM_START_DBM=.*/P_WIFI_ROAM_START_DBM='-70'/" \
     -e "s/^P_WIFI_ROAM_DIFF_DB=.*/P_WIFI_ROAM_DIFF_DB='14'/" \
     -e "s/^P_WIFI_STEER_AGGRESSIVENESS=.*/P_WIFI_STEER_AGGRESSIVENESS='2'/" \
     /etc/uci-defaults/zz-lw-config >/tmp/wifi-off
@@ -90,7 +90,7 @@ fb_expect "$u.enabled" 1
 [ -L /etc/rc.d/S50usteer ] || lw_fail "steering not re-enabled"
 fb_expect "$u.band_steering_interval" 0
 fb_expect "$u.band_steering_min_snr" -55
-fb_expect "$u.roam_scan_snr" -75
+fb_expect "$u.roam_scan_snr" -70
 fb_expect "$u.signal_diff_threshold" 14
 fb_expect "$u.aggressiveness" 2
 fb_expect "$u.min_snr" 0

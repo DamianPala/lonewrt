@@ -620,7 +620,7 @@ sed '/^WIFI_\(STEERING\|BAND_STEERING\|ROAM_\|STEER_AGGRESSIVENESS\)/d' \
     "$P/generic.conf" >"$P/old-steering.conf"
 build --render-only old-steering "$SCRATCH/old-steering" 2>/dev/null
 for pair in WIFI_STEERING:1:0:1 WIFI_BAND_STEERING:1:0:1 WIFI_BAND_STEERING_MIN_DBM:-60:-85:-40 \
-    WIFI_ROAM_START_DBM:-65:-85:-40 WIFI_ROAM_DIFF_DB:8:3:20 WIFI_STEER_AGGRESSIVENESS:3:0:4; do
+    WIFI_ROAM_START_DBM:-75:-85:-40 WIFI_ROAM_DIFF_DB:8:3:20 WIFI_STEER_AGGRESSIVENESS:3:0:4; do
     IFS=: read -r key default low high <<<"$pair"
     grep -qxF "P_$key='$default'" "$SCRATCH/old-steering/etc/uci-defaults/zz-lw-config" ||
         fail "$key is missing its default for old profiles"

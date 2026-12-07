@@ -20,7 +20,7 @@ A missing required key, an unknown key, a key given twice, an empty value where 
 | `WIFI_STEERING` | `1` runs steering, `0` stops it. The other five keys are still checked when off and have no effect. | not allowed (omitted: `1`) |
 | `WIFI_BAND_STEERING` | `1` lets the router suggest moves to a higher band, `0` turns this off. | not allowed (omitted: `1`) |
 | `WIFI_BAND_STEERING_MIN_DBM` | minimum signal for suggesting a move to 5 GHz, whole number from `-85` to `-40` dBm | not allowed (omitted: `-60`) |
-| `WIFI_ROAM_START_DBM` | signal below which the router asks a device to look for a better connection, whole number from `-85` to `-40` dBm | not allowed (omitted: `-65`) |
+| `WIFI_ROAM_START_DBM` | signal below which the router asks a device to look for a better connection, whole number from `-85` to `-40` dBm | not allowed (omitted: `-75`) |
 | `WIFI_ROAM_DIFF_DB` | required signal improvement for a move, whole number from `3` to `20` dB | not allowed (omitted: `8`) |
 | `WIFI_STEER_AGGRESSIVENESS` | how firmly the router asks a device to move, whole number from `0` to `4` | not allowed (omitted: `3`) |
 | `ROOT_PASSWORD` | the root password in clear text, 8 to 63 printable ASCII characters; the build hashes it and the image holds only the hash. Set this or `ROOT_PASSWORD_HASH`, not both | drawn when both are empty |
