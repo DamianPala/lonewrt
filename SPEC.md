@@ -121,7 +121,7 @@ A failed IPv4 restore can escalate to an interface restart within seconds. With 
 The ladder recognises a used-up package or a SIM locked with a PIN and stops restarting sooner.
 If restarting fails to recover LTE, the ladder can use EDGE until it can try LTE again (EDGE fallback, R22, R23).
 
-**Backup Wi-Fi.** The owner saves in LuCI the Wi-Fi networks the router may use while LTE does not work. During a failure, or at once after a click on a button, the router joins the first saved network that gives internet, as a client on its 2.4 GHz radio. Its 5 GHz Wi-Fi stays as it is, while its 2.4 GHz Wi-Fi follows that network's channel and stops while the router tries a network or after it loses one, until the router gives it up (O54). The repair of LTE runs as usual, restarts included, and the router leaves the backup network when LTE works again (backup Wi-Fi, R122, R125, R126).
+**Backup Wi-Fi.** The owner saves in LuCI the Wi-Fi networks the router may use while LTE does not work. During a failure, or at once after a click on a button, the router joins the first saved network that gives internet, as a client on its 2.4 GHz radio. Its 5 GHz Wi-Fi stays as it is, while its 2.4 GHz Wi-Fi follows that network's channel and stops while the router tries a network or after it loses one, until the router gives it up (D415). The repair of LTE runs as usual, restarts included, and the router leaves the backup network when LTE works again (backup Wi-Fi, R122, R125, R126).
 
 **Ways to build.** Every way starts from the same profile, and `build.sh` decides whether a profile is valid. A build on GitHub also needs both passwords set in the profile.
 On a Linux machine the owner runs `build.sh` directly.
@@ -195,9 +195,9 @@ Thu Jan  9 11:40:01 2025 daemon.notice wwan-recover: online on LTE, failure over
 
 ## Open
 
+Nothing blocks the gate.
+
 - **O52 Open networks:** refuse open networks as backup networks in the first version; declined.
-- **O54 2.4 GHz Wi-Fi during a switch:** OpenWrt stops the 2.4 GHz network while the router joins or loses a backup network, so its devices drop for up to half a minute at each try, and longer when a backup network vanishes. Proposal: accept it in the first version (R122b); keeping that network up means changing OpenWrt's own Wi-Fi scripts in the image.
-- **O55 SMS command for backup Wi-Fi:** an SMS works without internet, so an SMS command could start backup Wi-Fi from afar. Proposal: none in the first version, since the automatic switch comes within about ten minutes (R118d).
 
 ---
 
@@ -680,7 +680,7 @@ A **backup network** is a Wi-Fi network the owner saved in LuCI as a way to the 
   - **R118a:** The page accepts open networks and networks with WPA2 or WPA3 Personal and a password of 8 to 63 printable ASCII characters (D411). A name has 1 to 32 bytes and appears once in the list. The page refuses an enterprise network, a sixth entry, an empty, long or repeated name and a password out of range with a sentence that names the reason, and saves nothing then. Beside an open network it shows `Open network: anyone nearby can read and change what is sent unencrypted.`
   - **R118b:** The page, the bot, the SMS replies and the logs call the feature backup Wi-Fi and a network only by its name (SSID), shown as literal text (R109a); no text says whose network it is.
   - **R118c:** The page scans only when the owner clicks `Scan`. The scan lists networks on the 2.4 GHz band with name, signal in words (`Good` from -65 dBm, `Fair` from -80 dBm, `Weak` below) and security. Hidden networks are not listed, and the page says `Hidden networks cannot be used.` A scan that fails or gives no answer within 30 s shows `Scan failed. Try again.` A typed name is tried only on 2.4 GHz (D410).
-  - **R118d:** No bot command switches between cellular and a backup network (D408), and no SMS command does (O55). In LuCI only the button to use backup Wi-Fi now (R131) does, and only towards backup. Only the Backup Wi-Fi page changes the list.
+  - **R118d:** No bot command switches between cellular and a backup network (D408), and no SMS command does (D416). In LuCI only the button to use backup Wi-Fi now (R131) does, and only towards backup. Only the Backup Wi-Fi page changes the list.
   - **R118e:** Removing the network in use makes the router leave it at once (R123) and try the others at the next cycle (R122). A read-only LuCI session sees the page without its buttons (R109c). A list that cannot be read shows `Saved networks cannot be read.`, and the router then tries no backup network; a write that fails keeps the old list and says so (R104k).
 - **R119:** The list and its passwords survive a router restart, a flash that keeps settings and the agent skill's Tailscale flash (R59h), and a settings backup (`sysupgrade -b`, LuCI backup) holds them. A flash without kept settings and a button reset start with an empty list.
   - *cmd* `tests/build/run.sh --quick` finds the list's file in the image's `sysupgrade` keep list and in the skill's flash archive list (expected)
@@ -695,7 +695,7 @@ A **backup network** is a Wi-Fi network the owner saved in LuCI as a way to the 
     - `Wrong password` (the network refused the password) or `Could not connect` (any other failure to join or to get an address);
     - `Same address range as this router` (the address is in the LAN's range);
     - `No internet` (no ping answer, or no HTTP answer from either address) or `Needs a sign-in page` (an HTTP answer other than 204 with an empty body, a redirect included, and no 204 from the other address).
-  - **R122b:** One try ends within 30 s, and the scans and tries of one cycle end within 90 s together; networks not reached wait for the next cycle, so a cycle stays within its run limit (R21a). The 5 GHz access point stays up throughout. The 2.4 GHz access point stops while the router's client joins a backup network or loses it, at most until that try ends or the router gives the network up, and runs again after a failed try (O54) (from: OpenWrt `package/network/services/hostapd/files/wpa_supplicant.uc:647-651` and `hostapd.uc:1170-1173`, branch `openwrt-25.12`, read 2026-12-07).
+  - **R122b:** One try ends within 30 s, and the scans and tries of one cycle end within 90 s together; networks not reached wait for the next cycle, so a cycle stays within its run limit (R21a). The 5 GHz access point stays up throughout. The 2.4 GHz access point stops while the router's client joins a backup network or loses it, at most until that try ends or the router gives the network up, and runs again after a failed try (D415) (from: OpenWrt `package/network/services/hostapd/files/wpa_supplicant.uc:647-651` and `hostapd.uc:1170-1173`, branch `openwrt-25.12`, read 2026-12-07).
   - **R122c:** While no backup network works, the router tries the list again once per cycle of the link repair, at most once per network.
 - **R123:** While a backup network is in use, the router's 2.4 GHz access point runs on that network's channel at 20 MHz width, and its devices may reconnect once at each move. When the router stops using the backup network, the access point returns to its configured channel and width. After every start, a power cut included, the radio runs no client and the access point uses its configured channel until a cycle or a click joins a backup network (R125a, R131). The 5 GHz access point and a mesh on that radio do not change (D410).
 - **R124:** While a backup network is in use, the LAN devices and the router's own services (the bot, Tailscale, WireGuard, the server heartbeat, R42) reach the internet through it over IPv4, and names resolve through it. The LAN gets no IPv6 through it. When the router leaves the backup network, and after every start, names resolve through cellular again.
@@ -1684,6 +1684,8 @@ This section holds while presence is on (R84); with presence off only the switch
 | D411 | Open networks may be saved; the owner chooses (R118a) | the person who saves a network decides whether to trust it | 2026-12-07 (owner) |
 | D412 | The repair of cellular runs as usual while a backup network is in use, router restarts included (R125) | (not recorded) | 2026-12-07 (owner) |
 | D414 | A LuCI button joins a backup network at once while 4G is down (R131) | the owner need not wait about 10 min for the automatic switch | 2026-12-07 (owner) |
+| D415 | The 2.4 GHz access point may stop while the router joins or loses a backup network (R122b) | keeping it up would mean changing OpenWrt's own Wi-Fi scripts in the image | 2026-12-07 (owner) |
+| D416 | No SMS command for backup Wi-Fi in the first version (R118d) | the automatic switch comes within about 10 min | 2026-12-07 (owner) |
 
 ### Builder decides
 
@@ -1964,4 +1966,4 @@ A private image is accepted after points 1 to 4 and 6, the generic image after p
 - A client outside `/etc/config/wireless` (R120, R123): whether a client the image drives without UCI wireless sections still moves the 2.4 GHz access point to the backup network's channel, and back, without netifd undoing it, is not tested. Next check: the first slice's bench run, then point 21, steps 2 to 4.
 - A sign-in page in practice (R122a): the 204 check is read from the address's answer on an open internet, not from a network with a sign-in page. Next check: by hand on a network with a sign-in page (a hotel or a café).
 
-IDs used: up to R131, D414, O55
+IDs used: up to R131, D416, O55
