@@ -1,12 +1,19 @@
 #!/bin/sh
-# wwan hotplug: when the LTE link comes up, the queued SMS go out right away instead of at the
-# next pass of the service (SPEC R34a). Returns at once; the flush runs detached and bounded.
+# wwan hotplug: when the LTE link comes up, or a backup Wi-Fi network is in use (R124b), the queued SMS go
+# out right away instead of at the next pass of the service (SPEC R34a). Returns at once; the flush runs
+# detached and bounded.
 # Without a bot token and chat nothing starts at all (R38a, D43).
 # hotplug-call sources this file in a subshell; exit only leaves that subshell.
 
 [ "$ACTION" = ifup ] || exit 0
 case $INTERFACE in
     wwan | wwan_4 | wwan_6 | wwan_6_4) ;;
+    # R124b: a backup Wi-Fi network that works is a way to the internet too: the join has completed
+    # (hotplug-active, the marker the 90-lw-lan6 hook reads) and the network is not being left
+    lwbackup)
+        [ -e /var/run/lw-wifi-backup/hotplug-active ] && [ ! -e /var/run/lw-wifi-backup/withdrawing ] ||
+            exit 0
+        ;;
     *) exit 0 ;;
 esac
 [ -n "$(uci -q get lonewrt.notify.token)" ] && [ -n "$(uci -q get lonewrt.notify.chat)" ] || exit 0

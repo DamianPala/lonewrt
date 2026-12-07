@@ -104,6 +104,7 @@ case_of() { # REASON TEXT
     expect "$1: no button, no cost" "$(btn)|$(has "$SEC [data-lw=cost]")" "none|false"
 }
 case_of unreadable "Speed test unavailable right now."
+case_of backup "The speed test measures 4G, and 4G is down now."
 case_of edge "Speed test unavailable on 2G."
 case_of edge_3g "Speed test unavailable on 3G."
 case_of failure "Reconnect to the internet to run a speed test."

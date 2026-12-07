@@ -1350,6 +1350,19 @@ nt_restarts_text() {
     esac
 }
 
+# nt_outage_marks_write KEY ID: the sent-mark file with KEY set to ID and the other marks kept. R127: the
+# mark of the backup Wi-Fi message (key backup) lives in this file too, next to edge and back.
+nt_outage_marks_write() {
+    {
+        printf '%s=%s\n' "$1" "$2"
+        for _other in edge back backup; do
+            [ "$_other" != "$1" ] || continue
+            _value=$(lw_link_get "$_other" "$NT_OUT_SENT")
+            [ -z "$_value" ] || printf '%s=%s\n' "$_other" "$_value"
+        done
+    } | lw_write_atomic "$NT_OUT_SENT" || :
+}
+
 # R104t: serialize enqueue and marking against the hotplug flusher.
 nt_outage_queue() (
     flock -n 8 || return 0
@@ -1357,15 +1370,7 @@ nt_outage_queue() (
     [ "$(lw_link_get "$1" "$NT_OUT_SENT")" != "$4" ] || return 0
     nt_in_queue "$3" || nt_enqueue "$3" "$5" || return 0
     printf '%s\n' "$3" >"$NT_RUN/$2"
-    {
-        printf '%s=%s\n' "$1" "$4"
-        # R127: the mark of the backup Wi-Fi message (key backup) lives in this file too
-        for _other in edge back backup; do
-            [ "$_other" != "$1" ] || continue
-            _value=$(lw_link_get "$_other" "$NT_OUT_SENT")
-            [ -z "$_value" ] || printf '%s=%s\n' "$_other" "$_value"
-        done
-    } | lw_write_atomic "$NT_OUT_SENT" || :
+    nt_outage_marks_write "$1" "$4"
 )
 
 # nt_outage_seen: this start of the bot has looked at the record once (RAM, so each boot looks again).
@@ -1411,7 +1416,79 @@ nt_outage_back() {
     nt_outage_queue back out_closed "out$_out_id" "$_out_id" \
         "$(nt_t out.back "$_dur_prefix$(nt_span "$(nt_rec_get dur)")" \
         "$_start_prefix$(nt_when "$(nt_local "$_out_start")")" \
-        "$(nt_restarts_text "$(nt_rec_get restarts)")")" 8>"$NT_RUN/queue.lock"
+        "$(nt_restarts_text "$(nt_rec_get restarts)")")$(nt_back_carry_line)" 8>"$NT_RUN/queue.lock"
+}
+
+# nt_back_carry_line (R127b): the line of `Internet back` about the time backup Wi-Fi carried the internet in
+# that failure, from the record; none when it carried nothing. `~` as R40b says.
+nt_back_carry_line() {
+    _bc=$(nt_rec_get backup_carry)
+    lw_link_number "$_bc" && [ "$_bc" -gt 0 ] || return 0
+    _bcp=''
+    [ "$(nt_rec_get backup_approx)" = 0 ] || _bcp='~'
+    printf '\n%s' "$(nt_t out.back.carry "$_bcp$(nt_span "$_bc")")"
+}
+
+# nt_backup_name (R127): the name of the backup network in use as HTML text for a message, from the
+# repair's status (hex there, R128a); exit 1 when none is in use. The bytes are cleaned like any name that
+# comes from outside (control characters, runs of spaces, 32 characters at most) and then escaped, so
+# Telegram shows what the network is called and never parses it (R37g, R39f).
+nt_backup_name() {
+    _bnh=$(lw_link_backup_hex) || return 1
+    _bnf=$(printf '%s' "$_bnh" | awk 'BEGIN { for (i = 0; i < 256; i++) v[sprintf("%02x", i)] = i }
+        { for (i = 1; i < length($0); i += 2) printf "\\%03o", v[substr($0, i, 2)] }')
+    # shellcheck disable=SC2059  # the octal escapes are the format
+    _bnc=$(nt_nm_clean "$(printf "$_bnf")" 32)
+    if [ -n "$_bnc" ]; then nt_hd "$_bnc"; else nt_t w.unknown; fi
+}
+
+# nt_backup_down (R127c): since when 4G is down, from the status of the backup network in use, as a time
+# marker with `~` when the clock was not set then (R40b).
+nt_backup_down() {
+    _bd=$(lw_link_get down_since "$LW_LINK_STATUS")
+    lw_link_number "$_bd" || {
+        nt_t w.unknown
+        return 0
+    }
+    _bdn=$(lw_link_get down_ntp "$LW_LINK_STATUS")
+    [ "$_bdn" = 1 ] || printf '~'
+    nt_when "$(nt_local "$(lw_link_display_start "$_bd" "$_bdn" "${NT_RC_CYCLES:-0}")")"
+}
+
+# nt_backup_tick OPEN_ID (R127): once per failure, when the router uses a backup network, the chat gets
+# the message. OPEN_ID is the id of the open outage record, empty when there is none (a click's join
+# before the second cycle). The sent mark (key backup of outage-sent, on flash) holds the id of the failure
+# announced, so a move to another network and a rejoin after a ladder restart, which keep the failure's
+# id, send nothing. Without a record the failure is named by the time 4G was found down (`dn<time>`);
+# when the record opens while that network goes on, the mark moves to the record's id without a message
+# (R131b). No loop of its own: this runs in the pass the bot makes anyway (R130).
+nt_backup_tick() {
+    if ! lw_link_backup_hex >/dev/null; then
+        # a click's message of this boot (RAM) covers its failure until no failure is counted any more
+        case $(head -n 1 "$NT_RUN/backup_sent" 2>/dev/null) in backupdn*) ;; *) return 0 ;; esac
+        nt_recover_read && [ "$NT_RC_CYCLES" -gt 0 ] || rm -f "$NT_RUN/backup_sent"
+        return 0
+    fi
+    _bk_dn=$(lw_link_get down_since "$LW_LINK_STATUS")
+    lw_link_number "$_bk_dn" || return 0
+    _bk_dn=dn$_bk_dn
+    _bk_id=${1:-$_bk_dn}
+    _bk_mark=$(lw_link_get backup "$NT_OUT_SENT")
+    [ "$_bk_mark" != "$_bk_id" ] || return 0
+    # a move in the run that opens the record gives the status another 4G-down time; this boot's
+    # message of the click still names the same failure
+    if [ -n "$1" ] && case $_bk_mark in dn*) true ;; *) false ;; esac &&
+        { [ "$_bk_mark" = "$_bk_dn" ] ||
+            [ "$(head -n 1 "$NT_RUN/backup_sent" 2>/dev/null)" = "backup$_bk_mark" ]; }; then
+        (
+            flock -n 8 || exit 0
+            nt_outage_marks_write backup "$1"
+        ) 8>"$NT_RUN/queue.lock"
+        return 0
+    fi
+    nt_recover_read || :
+    nt_outage_queue backup backup_sent "backup$_bk_id" "$_bk_id" \
+        "$(nt_t backup.msg "$(nt_backup_name)" "$(nt_backup_down)")" 8>"$NT_RUN/queue.lock"
 }
 
 # R40c: an open record survives EDGE entries in several different boots.
@@ -1438,6 +1515,8 @@ nt_edge_message() {
 
 nt_edge_tick() {
     [ -e "$NT_EDGE" ] && nt_2g_on || return 0
+    # R127a: no 2G message while a backup network is in use; after the router leaves it, R40c applies
+    ! lw_link_backup_hex >/dev/null || return 0
     [ "$(lw_link_get edge "$NT_OUT_SENT")" != "$_out_id" ] || return 0
     # R40c: the LTE-only sample predates the switch. Wait for the first EDGE sample
     # so a provisional 2G alert does not consume the only alert for this outage, and for an online
@@ -1535,6 +1614,7 @@ nt_outage_tick() {
     nt_rec_load || {
         nt_outage_marks_init
         nt_outage_seen
+        nt_backup_tick ''
         return 0
     }
     _out_start=$(nt_rec_get start)
@@ -1547,8 +1627,12 @@ nt_outage_tick() {
             nt_outage_marks_init
             nt_outage_seen
             nt_edge_tick
+            nt_backup_tick "$_out_id"
             ;;
-        closed) nt_outage_first_closed || nt_outage_back ;;
+        closed)
+            nt_outage_first_closed || nt_outage_back
+            nt_backup_tick ''
+            ;;
     esac
 }
 

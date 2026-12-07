@@ -6,8 +6,9 @@
 #   state   one JSON line, exit 0. `ok` is false only when jshn is missing (code state_error). Otherwise
 #             {"ok":true,"code":"state","available":bool,"reason":R,"running":bool,"by":B,"result":{...}}
 #           R is empty when a test may start, else the first case of R114a that applies, as a code:
-#           unreadable, running, edge, edge_3g, failure, no_signal. B is "luci", "bot" or empty (who started the test
-#           that runs). `result` is there when a test of this boot has ended, whoever started it:
+#           unreadable, running, backup (a backup Wi-Fi network is in use, R129), edge, edge_3g, failure,
+#           no_signal. B is "luci", "bot" or empty (who started the test that runs). `result` is there
+#           when a test of this boot has ended, whoever started it:
 #             status ok|fail, at "YYYY-MM-DD HH:MM" of its start ("" without a synced clock), today bool,
 #             download/upload/ping/jitter/distance/used_mb whole numbers or null, server "" or "<name>",
 #             reason timeout|error|gone, net_ping "" | down | up | <ms>, prev {at "HH:MM", download, upload}
@@ -95,6 +96,8 @@ gate() {
 refusal() {
     if unreadable; then echo unreadable; return; fi
     if nt_st_busy; then echo running; return; fi
+    # R129: right after a running test
+    if lw_link_backup_hex >/dev/null; then echo backup; return; fi
     backup_rc=0
     nt_st_backup_refusal || backup_rc=$?
     case $backup_rc in
@@ -224,6 +227,7 @@ start() {
         4) reply_code failure ;;
         5) reply_code no_signal ;;
         6) reply_code edge_3g ;;
+        7) reply_code backup ;;
         3) reply_code unreadable ;;
         *) reply_code state_error ;;
     esac

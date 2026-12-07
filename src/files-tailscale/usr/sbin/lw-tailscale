@@ -53,6 +53,8 @@ TS_RESTART_DONE=$TS_RUN/restart-done
 TS_RESTART_HANG=${LW_TS_RESTART_HANG:-60}
 # R68b: the image's own reading of the internet, the signal log of R28 (RAM)
 TS_SIGLOG=${LW_TS_SIGLOG:-/tmp/lw-signal.log}
+# R124b: the status of the link repair (RAM), which names the backup Wi-Fi network in use
+TS_LINK_STATUS=${LW_TS_LINK_STATUS:-/tmp/lw-link.status}
 # R68: the expiry warning comes 14 days before the date
 TS_WARN=$((14 * 86400))
 # How Tailscale's refusal of a key reads in the output of `up`; any other failure counts as no
@@ -394,7 +396,14 @@ ts_url_from() {
 # Packet loss below 100 % counts, for the family of `loss` (IPv4, or IPv6 on a session without IPv4
 # service) and for `loss6` that a session with both families adds (R77); no line, `?` or 100 % do
 # not, and then nothing restarts. No ping of its own and no loop.
+# R124b: while a backup Wi-Fi network works the signal log's ping (through cellular, R124a) has no answer,
+# so the network in use, which the link repair publishes in its status, counts as internet for this test.
 ts_internet_ok() {
+    _io_bk=$(sed -n 's/^backup=//p' "$TS_LINK_STATUS" 2>/dev/null | head -n 1)
+    case $_io_bk in
+        '' | *[!0-9a-f]*) ;;
+        *) [ "${#_io_bk}" -gt 64 ] || return 0 ;;
+    esac
     _io_line=$(tail -n 1 "$TS_SIGLOG" 2>/dev/null)
     for _io_key in loss loss6; do
         _io_loss=$(printf '%s\n' "$_io_line" | sed -n "s/.* $_io_key=\([0-9]*\)%.*/\1/p")

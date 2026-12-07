@@ -23,6 +23,7 @@ var FAST_S = 5;
 var TXT = {
 	unreadable: 'Speed test unavailable right now.',
 	running: 'A speed test is already running.',
+	backup: 'The speed test measures 4G, and 4G is down now.',
 	testing: 'Testing… This takes about 1 minute.',
 	edge: 'Speed test unavailable on 2G.',
 	edge_3g: 'Speed test unavailable on 3G.',
@@ -41,6 +42,7 @@ var TXT = {
 var REFUSAL = {
 	unreadable: TXT.unreadable,
 	running: TXT.running,
+	backup: TXT.backup,
 	edge: TXT.edge,
 	edge_3g: TXT.edge_3g,
 	failure: TXT.failure,

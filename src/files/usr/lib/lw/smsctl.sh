@@ -249,6 +249,11 @@ sc_status_text() {
             *) _scg='2G backup: on.' ;;
         esac
     fi
+    # R127d: a backup network in use carries the internet; the pings go through cellular only (R124a)
+    if lw_link_backup_hex >/dev/null; then
+        sc_down_text "$_scq" '' "$_scb" b ''
+        return 0
+    fi
     _sco=0
     nt_online && _sco=1
     if [ "$_sco" = 1 ] && [ ! -e "$NT_EDGE" ]; then
@@ -259,10 +264,26 @@ sc_status_text() {
     sc_down_text "$_scq" "$_scg" "$_scb" "$_sco" "$_scradio"
 }
 
-# sc_down_text SIGNAL BACKUP BALANCE ONLINE RADIO: report the ongoing failure even on backup.
+# sc_backup_down (R127d): the `4G down since <time>` of the reply while a backup network is in use. The
+# network's name stays out of an SMS, because a name need not be ASCII (R46a).
+sc_backup_down() {
+    _sbd=$(lw_link_get down_since "$LW_LINK_STATUS")
+    if nt_clock_ok && lw_link_number "$_sbd"; then
+        printf '4G down since %s' "$(sc_stamp "$(lw_link_display_start "$_sbd" \
+            "$(lw_link_get down_ntp "$LW_LINK_STATUS")" "$NT_RC_CYCLES")" short)"
+    elif [ "$NT_RC_CYCLES" -gt 0 ]; then
+        printf '4G down for %s' "$(nt_span_en $((NT_RC_CYCLES * LW_LINK_CYCLE)))"
+    else
+        printf '4G down'
+    fi
+}
+
+# sc_down_text SIGNAL BACKUP BALANCE ONLINE RADIO: report the ongoing failure even on backup. ONLINE b is
+# a backup Wi-Fi network in use (R127d): the opening says so and the rest goes on as for any failure.
 sc_down_text() {
     case $4:$5 in
         1:lte) _scw='Normal 4G down' ;;
+        b:*) _scw='4G down' ;;
         1:*) _scw='4G DOWN' ;;
         *) _scw='internet DOWN' ;;
     esac
@@ -298,6 +319,7 @@ sc_down_text() {
             _scfull="Self-repair step $_scstep of $_sclim, cause: $(sc_cause)."
         fi
     fi
+    [ "$4" != b ] || _schead="$NT_NAME: internet OK (backup Wi-Fi). $(sc_backup_down)."
     # the cause is the first thing to go when the text does not fit one SMS
     _scz="$_schead $_scfull${2:+ $2}"
     [ "${#_scz}" -le "$SC_LEN" ] || _scz="$_schead $_scshort${2:+ $2}"

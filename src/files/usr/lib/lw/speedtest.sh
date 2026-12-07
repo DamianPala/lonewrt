@@ -118,7 +118,8 @@ nt_st_backup_refusal() {
 }
 
 # nt_st_launch bot|luci [GATE]: the one way to start a test (R41c, R114b). Under one lock it refuses
-# while a test runs or its result has not been picked up (exit 1) or on 2G/unknown (exit 2) or 3G (exit 6) backup, then runs
+# while a test runs or its result has not been picked up (exit 1), while a backup Wi-Fi network is in use
+# (exit 7, R129), or on 2G/unknown (exit 2) or 3G (exit 6) backup, then runs
 # GATE, a function whose non-zero exit is the refusal (LuCI's other cases), and starts the worker.
 # Exit 3: the state directory or the lock cannot be used.
 nt_st_launch() (
@@ -126,6 +127,9 @@ nt_st_launch() (
     exec 8>"$NT_RUN/speedtest.lock" || exit 3
     flock -n 8 || exit 1
     nt_st_busy && exit 1
+    # R129: the test measures 4G, which is down while a backup network is in use; it comes right after a
+    # running test and before the cases of 2G and 3G
+    ! lw_link_backup_hex >/dev/null || exit 7
     nt_st_backup_refusal || exit "$?"
     if [ -n "${2:-}" ]; then
         _slg=0
@@ -143,6 +147,7 @@ nt_speedtest_cmd() {
         0) nt_send "$(nt_t st.started)" ;;
         2) nt_send "$(nt_t st.skipped)" ;;
         6) nt_send "$(nt_t st.skipped.3g)" ;;
+        7) nt_send "$(nt_t st.skipped.backup)" ;;
         *) nt_send "$(nt_t st.running)" ;;
     esac
 }

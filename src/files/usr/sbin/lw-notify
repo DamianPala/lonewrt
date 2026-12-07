@@ -275,8 +275,15 @@ nt_tech_line() {
 }
 
 # nt_verdict (R39c): the first line of /status in bold, and under it the words that belong to it.
-# Ping decides online; the repair sample gives the radio in backup mode (R110b).
+# Ping decides online; the repair sample gives the radio in backup mode (R110b) and the network in use
+# when backup Wi-Fi carries the internet (R127c).
 nt_verdict() {
+    # R127c: a backup network in use carries the internet; the pings of the image go through cellular
+    # only (R124a), so the repair's status decides here
+    if _bkn=$(nt_backup_name); then
+        printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(nt_t st.backup.what "$(nt_backup_down)")"
+        return 0
+    fi
     if nt_online; then
         if [ -n "$1" ]; then
             case $1 in

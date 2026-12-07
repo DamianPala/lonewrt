@@ -123,7 +123,7 @@ for t in "Not checked yet" "Check balance" "Waiting for your operator\\'s SMS…
     grep -qF -- "$t" "$BAL_JS" || lw_fail "lw/balance.js lacks the text: $t"
 done
 for t in "Speed test unavailable right now." "A speed test is already running." "Testing… This takes about 1 minute." \
-    "Speed test unavailable on 2G." "Reconnect to the internet to run a speed test." "Available once the first check is done." \
+    "Speed test unavailable on 2G." "The speed test measures 4G, and 4G is down now." "Reconnect to the internet to run a speed test." "Available once the first check is done." \
     "The test uses about 330 MB of mobile data and takes about 1 minute." "Run speed test" "Previous today at " \
     ": download " " Mbit/s · upload " " · jitter " " · server " " · used about " "'fast'" "'OK'" "'slow'" "'very slow'" \
     "Speed test failed: it did not finish in time." "Speed test failed: no speedtest.net server answered." \

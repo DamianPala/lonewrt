@@ -90,6 +90,16 @@ lw_link_backup_lines() {
         "$(lw_link_get down_ntp "$LW_LINK_BACKUP")"
 }
 
+# lw_link_backup_hex: R127 to R129, R124b. The name of the backup network in use, in hex, from the repair's
+# status; exit 1 (nothing printed) when none is in use or the value is no name (not hex, odd length,
+# or longer than the 32 bytes of a network name). One reader for the bot, the speed test and Tailscale.
+lw_link_backup_hex() {
+    _lbh=$(lw_link_get backup "$LW_LINK_STATUS")
+    case $_lbh in '' | *[!0-9a-f]*) return 1 ;; esac
+    [ "${#_lbh}" -le 64 ] && [ $((${#_lbh} % 2)) -eq 0 ] || return 1
+    printf '%s\n' "$_lbh"
+}
+
 # lw_link_backup_carry: seconds a backup network carried in this outage, from RAM, else from the open
 # outage record (a restart took RAM away), else 0. A key in RAM, 0 included, always wins.
 lw_link_backup_carry() {
