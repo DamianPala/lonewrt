@@ -237,7 +237,9 @@ sc_status_text() {
     else
         _scu="On for $(nt_span_en "$(lw_uptime)")."
     fi
-    _scg='2G backup: off.'
+    # R25: an account or SIM failure never gets the backup, so "yet" would promise it
+    _scg='No backup yet.'
+    case $NT_RC_CLASS in account | sim) _scg='No backup.' ;; esac
     _scradio=''
     if [ -e "$NT_EDGE" ]; then
         _scradio=$(nt_edge_radio)
