@@ -90,15 +90,21 @@ for o in "$D" "$RENDER/ts-plain"; do
         [ "$(stat -c %a "$o/$f")" = 755 ] || fail "$f is not 0755 in ${o##*/}"
     done
 done
+# R119/R120: a kept-settings archive can restore the file into a private directory.
+for o in "$D" "$F" "$RENDER/ts-plain"; do
+    [ "$(stat -c %a "$o/etc/lw-wifi-backup")" = 700 ] || fail "backup Wi-Fi directory is not 0700"
+    [ ! -e "$o/etc/lw-wifi-backup/networks.json" ] || fail "a fresh overlay has a backup Wi-Fi list"
+done
 # Directory modes become those of /, /etc, /usr/sbin ... in the image (cp -p in ImageBuilder)
-bad=$(find "$D" "$F" -type d ! -perm 755 ! -path "$F/etc/dropbear" ! -path "$F/etc/tailscale")
+bad=$(find "$D" "$F" -type d ! -perm 755 ! -path "$F/etc/dropbear" ! -path "$F/etc/tailscale" \
+    ! -path "$D/etc/lw-wifi-backup" ! -path "$F/etc/lw-wifi-backup")
 [ -z "$bad" ] || fail "overlay dirs not 0755: $bad"
 [ "$(stat -c %a "$F/etc/dropbear")" = 700 ] || fail "etc/dropbear is not 0700"
 
-# R63: an image without Tailscale is the files of src/files and its /etc/lw-build, nothing more: no
+# R63: an image without Tailscale adds only its build ID and private backup Wi-Fi directory to src/files: no
 # tailscale file, directory, zone or uci section (the uci part is tests/firstboot/generic.sh)
-diff <(cd "$FW/src/files" && find . | LC_ALL=C sort) <(cd "$D" && find . ! -path ./etc/lw-build | LC_ALL=C sort) >/dev/null ||
-    fail "R63: the generic overlay is not src/files: $(diff <(cd "$FW/src/files" && find . | LC_ALL=C sort) <(cd "$D" && find . ! -path ./etc/lw-build | LC_ALL=C sort) | tr '\n' ' ')"
+diff <(cd "$FW/src/files" && find . | LC_ALL=C sort) <(cd "$D" && find . ! -path ./etc/lw-build ! -path ./etc/lw-wifi-backup | LC_ALL=C sort) >/dev/null ||
+    fail "R63: the generic overlay is not src/files: $(diff <(cd "$FW/src/files" && find . | LC_ALL=C sort) <(cd "$D" && find . ! -path ./etc/lw-build ! -path ./etc/lw-wifi-backup | LC_ALL=C sort) | tr '\n' ' ')"
 [ -z "$(find "$D" -ipath '*tailscale*')" ] || fail "R63: the generic overlay has a tailscale path"
 [ -z "$(find "$RENDER/debug-plain" -ipath '*tailscale*')" ] || fail "R63: debug-plain has a tailscale path"
 grep -qx "P_TS_ENABLED='0'" "$D/$UD" || fail "the generic overlay does not turn Tailscale off"

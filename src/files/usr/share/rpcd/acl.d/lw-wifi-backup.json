@@ -1,0 +1,11 @@
+{
+  "lw-wifi-backup": {
+    "description": "Read and manage the backup Wi-Fi list",
+    "read": {
+      "ubus": { "lw-wifi-backup": ["read"] }
+    },
+    "write": {
+      "ubus": { "lw-wifi-backup": ["add", "remove", "move", "scan"] }
+    }
+  }
+}

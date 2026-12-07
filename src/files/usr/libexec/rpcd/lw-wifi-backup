@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+# R120: rpcd's exec transport delivers the request body on stdin.
+case "$#:${1-}:${2-}" in
+    1:list:)
+        cat <<'JSON'
+{
+    "read": {},
+    "add": {"ssid_hex":"String", "security":"String", "password_hex":"String"},
+    "remove": {"ssid_hex":"String"},
+    "move": {"ssid_hex":"String", "direction":"String"},
+    "scan": {}
+}
+JSON
+        ;;
+    2:call:read|2:call:add|2:call:remove|2:call:move|2:call:scan)
+        exec /usr/libexec/lw-wifi-backup-action "$2"
+        ;;
+    *)
+        printf '%s\n' 'usage: lw-wifi-backup list | call read|add|remove|move|scan' >&2
+        exit 2
+        ;;
+esac

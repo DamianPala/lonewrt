@@ -33,6 +33,9 @@ for name, script in {
 root = scratch / "root"
 (root / "etc/tailscale").mkdir(parents=True)
 (root / "etc/tailscale/tailscaled.state").write_bytes(random.Random(0).randbytes(4096))
+wifi_list = Path("etc/lw-wifi-backup/networks.json")
+(root / wifi_list).parent.mkdir(mode=0o700)
+(root / wifi_list).touch(mode=0o600)
 bot = root / "etc/lw-notify"
 (bot / "queue").mkdir(parents=True)
 for name in ("devnames", "names", "lastbal", "started", "data-since", "no-2g", "queue/fake",
@@ -64,6 +67,9 @@ for doc in ("skills/lonewrt/SKILL.md", "docs/tailscale.md"):
             errors.append(f"{doc} did not accept an archive with space for its second copy")
             continue
         with tarfile.open(tmp / "lw-ts-keep.tar.gz") as archive:
+            wifi_modes = [m.mode for m in archive.getmembers() if m.name == str(wifi_list)]
+            if wifi_modes != [0o600]:
+                errors.append(f"{doc} must keep the backup Wi-Fi list with mode 0600")
             kept = {name.removeprefix("etc/lw-notify/") for name in archive.getnames()
                     if name.startswith("etc/lw-notify/")}
         if kept != {"devnames", "names", "data-since", "no-2g", "started"}:

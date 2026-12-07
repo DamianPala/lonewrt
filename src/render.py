@@ -758,7 +758,11 @@ def is_script(rel: str, path: Path) -> bool:
 def set_dir_modes(out: Path) -> None:
     # ImageBuilder copies FILES with `cp -p`, so these modes land on /, /etc, /usr/sbin ... of the
     # image; a checkout under umask 002 would make them group-writable.
-    private = (out / "etc/dropbear", out / TS_KEY_REL.rpartition("/")[0])
+    private = (
+        out / "etc/dropbear",
+        out / "etc/lw-wifi-backup",
+        out / TS_KEY_REL.rpartition("/")[0],
+    )
     for path in [out, *(p for p in out.rglob("*") if p.is_dir())]:
         path.chmod(0o700 if path in private else 0o755)
 
@@ -839,6 +843,7 @@ def render(args: argparse.Namespace) -> None:
     digest = src_digest(args.src)
     build_id = f"version={version}\nprofile={args.name}\nbuilt={built}\nsrc_sha256={digest}\n"
     (out / "etc/lw-build").write_text(build_id, encoding="ascii")
+    (out / "etc/lw-wifi-backup").mkdir(exist_ok=True)
     scripts = set_modes(out)
     syntax_check(out, scripts, shell)
 

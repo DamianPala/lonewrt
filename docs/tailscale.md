@@ -57,7 +57,7 @@ If the router then comes up with a number at the end of its name (`lte-router-1`
 A router added again with a link has no tag, so give it the tag again, see [Limit what the router can reach](#limit-what-the-router-can-reach).
 After a flash that keeps settings, a router that is not added yet sends no link by itself, so send `/tailscale`.
 
-To update the image and keep the router in your account, preserve the Tailscale files. Also keep the root shell history, presence history, stored bot settings, saved device names, the 2G alert setting, monthly data counters and their start date, log and SMS archive when they exist. The rest of the settings come from the profile. The agent skill does this automatically. To update by hand, first copy the image to `/tmp/fw.bin` and then run the following commands.
+To update the image and keep the router in your account, preserve the Tailscale files. Also keep the root shell history, presence history, saved backup Wi-Fi list, stored bot settings, saved device names, the 2G alert setting, monthly data counters and their start date, log and SMS archive when they exist. The rest of the settings come from the profile. The agent skill does this automatically. To update by hand, first copy the image to `/tmp/fw.bin` and then run the following commands.
 
 ```sh
 ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
@@ -66,6 +66,7 @@ ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
     tar -czf "$archive" -C / etc/tailscale \
         $(test -f /root/.ash_history && echo root/.ash_history) \
         $(test -d /etc/lw-presence && echo etc/lw-presence) \
+        $(test -f /etc/lw-wifi-backup/networks.json && echo etc/lw-wifi-backup/networks.json) \
         $(test -f /etc/config/lw_state && echo etc/config/lw_state) \
         $(test -f /etc/lw-notify/devnames && echo etc/lw-notify/devnames) \
         $(test -f /etc/lw-notify/names && echo etc/lw-notify/names) \
@@ -82,7 +83,7 @@ ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
     [ "$free" -ge "$(((bytes + 1023) / 1024))" ] &&
     mv -f "$archive" /tmp/lw-ts-keep.tar.gz &&
     tar -tzf /tmp/lw-ts-keep.tar.gz | grep -qx etc/tailscale/tailscaled.state && echo kept' &&
-ssh root@<router> 'sysupgrade -f /tmp/lw-ts-keep.tar.gz /tmp/fw.bin'
+ssh root@<router> 'umask 077; sysupgrade -f /tmp/lw-ts-keep.tar.gz /tmp/fw.bin'
 ```
 
 The flash runs only after the archive command prints `kept`. The check requires room in `/tmp` for the copy OpenWrt makes during the flash.

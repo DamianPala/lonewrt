@@ -1,0 +1,335 @@
+// R118a/R118c: SSIDs containing NUL are unsupported because iwinfo cannot carry them.
+import * as fs from 'fs';
+
+const dir = '/etc/lw-wifi-backup';
+const db = dir + '/networks.json';
+const run = '/var/run/lw-wifi-backup/';
+const staged = db + '.new';
+const marker = run + 'remove-requested';
+const security_types = ['open', 'psk', 'sae', 'psk-sae'];
+const outcomes = [
+    'In use', 'Trying now', 'Worked last time', 'Not tried yet', 'Not in range',
+    'Too weak', 'Wrong password', 'Could not connect', 'Same address range as this router',
+    'No internet', 'Needs a sign-in page'
+];
+
+function failure(word) {
+    return { ok: false, error: word };
+}
+
+function parse(text) {
+    try {
+        return text ? json(text) : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function valid_hex(text) {
+    // The regex engine stops at NUL; validate the ASCII bytes through their hex encoding.
+    return length(text) % 2 == 0 && match(hexenc(text), /^(3[0-9]|6[1-6])*$/);
+}
+
+function name_error(id) {
+    if (type(id) != 'string')
+        return 'invalid-name';
+    if (!length(id))
+        return 'empty-name';
+    if (length(id) > 64)
+        return 'long-name';
+    if (!valid_hex(id) || match(id, /^([0-9a-f]{2})*00/))
+        return 'invalid-name';
+}
+
+function password_error(security, password) {
+    if (security == 'open' && password === '')
+        return;
+    if (type(password) != 'string' || length(password) < 8 || length(password) > 63)
+        return 'password-length';
+    if (!match(hexenc(password), /^([2-6][0-9a-f]|7[0-9a-e])+$/))
+        return 'password-characters';
+}
+
+function security_error(security) {
+    switch (security) {
+    case 'enterprise': return 'enterprise';
+    case 'wep':
+    case 'tkip': return 'legacy-security';
+    default: return 'unsupported-security';
+    }
+}
+
+function load_list() {
+    const raw = fs.readfile(db, 4096);
+    if (raw == null) {
+        const files = fs.lsdir(dir);
+        if (files != null)
+            return 'networks.json' in files ? null : [];
+        const etc = fs.lsdir('/etc');
+        return etc != null && !('lw-wifi-backup' in etc) ? [] : null;
+    }
+    if (length(raw) == 4096)
+        return null;
+    const list = parse(raw);
+    if (type(list) != 'array' || length(list) > 5)
+        return null;
+    const seen = {};
+    for (let entry in list) {
+        if (type(entry) != 'object' || type(entry.ssid_hex) != 'string' ||
+            name_error(entry.ssid_hex) || seen[entry.ssid_hex] ||
+            !(entry.security in security_types) || type(entry.password) != 'string' ||
+            password_error(entry.security, entry.password) ||
+            (entry.security == 'open' && entry.password != ''))
+            return null;
+        seen[entry.ssid_hex] = true;
+    }
+    return list;
+}
+
+function runtime() {
+    const state = parse(fs.readfile(run + 'outcomes.json', 4096));
+    return type(state) == 'object' ? state : {};
+}
+
+function display_name(id) {
+    // R118: exact identity is always hex. Keep non-UTF-8 out of the JSON reply.
+    const ascii = '(0[1-9a-f]|[1-7][0-9a-f])';
+    const trail = '[89ab][0-9a-f]';
+    const two = '(c[2-9a-f]|d[0-9a-f])' + trail;
+    const three = '(e0[ab][0-9a-f]|e[1-9abcef]' + trail + '|ed[89][0-9a-f])' + trail;
+    const four = '(f0[9ab][0-9a-f]|f[1-3]' + trail + '|f48[0-9a-f])' + trail + trail;
+    return match(id, regexp('^(' + join('|', [ascii, two, three, four]) + ')+$'))
+        ? hexdec(id) : '[SSID ' + id + ']';
+}
+
+function read_list(list) {
+    const state = runtime();
+    const networks = [];
+    for (let entry in list ?? []) {
+        const outcome = state.outcomes?.[entry.ssid_hex];
+        push(networks, {
+            name: display_name(entry.ssid_hex), ssid_hex: entry.ssid_hex,
+            security: entry.security, password: entry.security == 'open' ? 'none' : 'saved',
+            outcome: outcome in outcomes ? outcome : 'Not tried yet'
+        });
+    }
+    return { ok: true, readable: list != null, trying: state.trying === true, networks };
+}
+
+function cleanup() {
+    let sync_needed = false;
+    for (let path in [staged, marker + '.new']) {
+        if (!fs.lstat(path))
+            continue;
+        if (!fs.unlink(path))
+            return false;
+        if (path == staged)
+            sync_needed = true;
+    }
+    return !sync_needed || system(['sync']) == 0;
+}
+
+function stage(path, content) {
+    const file = fs.open(path, 'wx', 0600);
+    if (!file)
+        return false;
+    const written = file.write(content);
+    const flushed = file.flush();
+    const closed = file.close();
+    if (written == length(content) && flushed && closed)
+        return true;
+    fs.unlink(path);
+    return false;
+}
+
+function save(list, removed) {
+    const directory = fs.stat(dir);
+    if (directory ? directory.mode != 0700 && !fs.chmod(dir, 0700) : !fs.mkdir(dir, 0700))
+        return failure('write-failed');
+
+    if (!stage(staged, sprintf('%J\n', list)))
+        return failure('write-failed');
+    // BusyBox sync on OpenWrt flushes the staged data before publishing it.
+    if (system(['sync']) != 0) {
+        fs.unlink(staged);
+        return failure('write-failed');
+    }
+    if (removed && runtime().active == removed &&
+        (!stage(marker + '.new', removed + '\n') || !fs.rename(marker + '.new', marker))) {
+        fs.unlink(staged);
+        fs.unlink(marker + '.new');
+        return failure('write-failed');
+    }
+    if (!fs.rename(staged, db)) {
+        fs.unlink(staged);
+        return failure('write-failed');
+    }
+    // The new list is already in place, so a failed second sync must not report a refusal (R118e).
+    system(['sync']);
+    return { ok: true };
+}
+
+function add(list, request, id) {
+    if (length(list) >= 5)
+        return failure('list-full');
+    const error = name_error(id);
+    if (error)
+        return failure(error);
+    for (let entry in list)
+        if (entry.ssid_hex == id)
+            return failure('duplicate-name');
+
+    const security = request.security;
+    const encoded = 'password_hex' in request ? request.password_hex : '';
+    if (type(encoded) != 'string' || length(encoded) > 126)
+        return failure('password-length');
+    if (!valid_hex(encoded))
+        return failure('password-characters');
+    const password = hexdec(encoded);
+    const bad_password = password_error(security, password);
+    if (bad_password)
+        return failure(bad_password);
+    if (!(security in security_types))
+        return failure(security_error(security));
+    if (security == 'open' && password != '')
+        return failure('unexpected-password');
+    push(list, { ssid_hex: id, security, password });
+    return save(list);
+}
+
+function mutate(action, list) {
+    if (list == null)
+        return failure('list-unreadable');
+    const request = parse(fs.stdin.read('all'));
+    if (type(request) != 'object' || 'name' in request || 'password' in request)
+        return failure('invalid-request');
+    const id = 'ssid_hex' in request ? request.ssid_hex : '';
+    if (action == 'add')
+        return add(list, request, id);
+
+    const error = name_error(id);
+    if (error)
+        return failure(error);
+    const position = index(map(list, entry => entry.ssid_hex), id);
+    if (position < 0)
+        return failure('not-found');
+    if (action == 'remove') {
+        splice(list, position, 1);
+        return save(list, id);
+    }
+    if (!(request.direction in ['up', 'down']))
+        return failure('invalid-direction');
+    const next = position + (request.direction == 'up' ? -1 : 1);
+    if (next < 0 || next >= length(list))
+        return { ok: true };
+    const entry = list[position];
+    list[position] = list[next];
+    list[next] = entry;
+    return save(list);
+}
+
+function call(command) {
+    const pipe = fs.popen(command);
+    if (!pipe)
+        return null;
+    const answer = pipe.read('all');
+    return pipe.close() == 0 ? parse(answer) : null;
+}
+
+function ap_ifname() {
+    const status = call('ubus -t 3 call network.wireless status');
+    for (let iface in status?.radio0?.interfaces ?? []) {
+        if (iface?.config?.mode == 'ap' && type(iface.ifname) == 'string' &&
+            match(iface.ifname, /^[A-Za-z0-9_.-]{1,15}$/))
+            return iface.ifname;
+    }
+}
+
+function scan_security(encryption) {
+    if (encryption?.enabled === false)
+        return 'open';
+    const auth = map(encryption?.authentication ?? [], value => lc(value));
+    const versions = encryption?.wpa ?? [];
+    const ciphers = map(encryption?.ciphers ?? [], value => lc(value));
+    if ('eap' in auth || '802.1x' in auth || '8021x' in auth)
+        return 'enterprise';
+    if ('wep' in auth || 'wep40' in ciphers || 'wep104' in ciphers ||
+        (encryption?.enabled === true && !length(versions) && !('sae' in auth)))
+        return 'wep';
+    if (length(ciphers) == 1 && ciphers[0] == 'tkip')
+        return 'tkip';
+    if ('sae' in auth)
+        return 'psk' in auth ? 'psk-sae' : 'sae';
+    return 'psk' in auth && 2 in versions ? 'psk' : 'unsupported';
+}
+
+function band_24(bss) {
+    const freq = bss.mhz ?? bss.frequency;
+    if (freq != null)
+        return freq >= 2412 && freq <= 2484;
+    return bss.channel >= 1 && bss.channel <= 14;
+}
+
+function merge_scan(best, results, saved) {
+    for (let bss in results) {
+        if (type(bss?.ssid) != 'string' || !length(bss.ssid) || length(bss.ssid) > 32 ||
+            !band_24(bss) || type(bss.signal) != 'int')
+            continue;
+        const id = hexenc(bss.ssid);
+        if (best[id] && best[id].dbm >= bss.signal)
+            continue;
+        best[id] = {
+            ssid_hex: id, name: display_name(id), dbm: bss.signal, saved: id in saved,
+            signal: bss.signal >= -65 ? 'Good' : (bss.signal >= -80 ? 'Fair' : 'Weak'),
+            security: scan_security(bss.encryption)
+        };
+    }
+}
+
+function scan(action, list) {
+    const saved = map(list ?? [], entry => entry.ssid_hex);
+    if (action == 'scan-saved' && list == null)
+        return failure('list-unreadable');
+    if (action == 'scan-saved' && !length(saved))
+        return { ok: true, networks: [] };
+
+    const command = 'timeout -k 1 28 /usr/bin/ucode /usr/share/lw/wifi-backup.uc scan-round';
+    const best = {};
+    let success = false;
+    for (let round = 0; round < (action == 'scan' ? 1 : 3); round++) {
+        const answer = call(command);
+        if (type(answer?.results) != 'array')
+            continue;
+        success = true;
+        merge_scan(best, answer.results, saved);
+        if (!length(filter(saved, id => !best[id])))
+            break;
+    }
+    return success ? { ok: true, networks: sort(values(best), (a, b) => b.dbm - a.dbm) }
+        : failure('scan-failed');
+}
+
+const action = ARGV[0];
+if (action == 'scan-round') {
+    const iface = ap_ifname();
+    // Only the validated AP ifname enters argv (R118c).
+    const command = "ubus call iwinfo scan '{\"device\":\"%s\"}'";
+    print(sprintf('%J\n', iface ? call(sprintf(command, iface)) : null));
+    exit(0);
+}
+
+// The public helper holds list.lock for these actions. Scans release it before scanning.
+const scanning = action in ['scan', 'scan-saved'];
+const clean = scanning ? system(['/usr/libexec/lw-wifi-backup-action', 'cleanup']) == 0 : cleanup();
+if (action == 'cleanup')
+    exit(clean ? 0 : 1);
+if (!clean) {
+    print(sprintf('%J\n', failure(scanning ? 'scan-failed' :
+        (action == 'read' ? 'list-unreadable' : 'write-failed'))));
+    exit(0);
+}
+
+const list = load_list();
+const result = action == 'read' ? read_list(list) :
+    (scanning ? scan(action, list) : mutate(action, list));
+print(sprintf('%J\n', result));

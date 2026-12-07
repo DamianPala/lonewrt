@@ -4,6 +4,7 @@
 # exits 4 ("Not found") when the interface has no file or its file says @DOWN, fails when it says @FAIL and
 # hangs (30 s) when it says @HANG.
 T=${LW_TEST:-/lwtest}
+if [ "$1" = -t ]; then shift 2; fi
 case $1 in
     list)
         n=0
@@ -16,6 +17,17 @@ case $1 in
         [ "$n" -gt 0 ] || exit 4
         ;;
     call)
+        case "$2 $3" in
+            "network.wireless status") cat "$T/wifi-scan/status"; exit $? ;;
+            "iwinfo scan")
+                [ "$4" = '{"device":"test-ap"}' ] || exit 4
+                calls=$(cat "$T/wifi-scan/calls" 2>/dev/null || echo 0)
+                calls=$((calls + 1))
+                printf "%s\n" "$calls" >"$T/wifi-scan/calls"
+                cat "$T/wifi-scan/$calls"
+                exit $?
+                ;;
+        esac
         [ "$2 $3" = "iwinfo assoclist" ] || exit 4
         d=$(printf '%s' "$4" | sed -n 's/.*"device" *: *"\([^"]*\)".*/\1/p')
         f=$T/pr/ap/$d.json

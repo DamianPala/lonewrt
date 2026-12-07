@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+
+# R122a / R118e: B2/B3 atomically publish /var/run/lw-wifi-backup/outcomes.json:
+# {"trying":false,"active":null,"outcomes":{"<lowercase ssid_hex>":"Worked last time"}}
+# active is null or the SSID hex in use; outcomes are the literal R122a labels.
+# An absent record means no try, no active network and "Not tried yet".
+# remove-requested holds the removed active SSID hex and a newline. B3 takes
+# list.lock and checks the marker against the active SSID and committed list
+# (the SSID must be absent) before acting; it consumes the marker under that lock.
+#
+# add/remove/move receive JSON on stdin only (the rpcd request body).
+# ssid_hex identifies a network. add takes security and password_hex;
+# move takes direction "up" or "down". read/scan take no fields.
+
+[ "$#" = 1 ] || set -- invalid
+umask 077
+engine=/usr/share/lw/wifi-backup.uc
+run=/var/run/lw-wifi-backup
+
+locked() {
+    mkdir -p "$run" || return 1
+    (
+        timeout -k 1 4 flock -x 9 || exit 1
+        exec /usr/bin/ucode "$engine" "$1"
+    ) 9>>"$run/list.lock"
+}
+
+case "$1" in
+    cleanup)
+        locked cleanup
+        ;;
+    read)
+        locked read 2>/dev/null ||
+            printf '%s\n' '{"ok":false,"error":"list-unreadable"}'
+        ;;
+    scan|scan-saved)
+        limit=29
+        [ "$1" = scan ] || limit=89
+        timeout -k 1 "$limit" /usr/bin/ucode "$engine" "$1" 2>/dev/null ||
+            printf '%s\n' '{"ok":false,"error":"scan-failed"}'
+        ;;
+    add|remove|move)
+        locked "$1" 2>/dev/null || printf '%s\n' '{"ok":false,"error":"write-failed"}'
+        ;;
+    *)
+        printf '%s\n' 'usage: lw-wifi-backup-action read|add|remove|move|scan|scan-saved|cleanup' >&2
+        exit 2
+        ;;
+esac

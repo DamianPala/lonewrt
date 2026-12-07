@@ -233,7 +233,7 @@ ssh root@<router> 'sysupgrade -n /tmp/fw.bin </dev/null >/tmp/lw-flash.log 2>&1 
 
 `-n` drops the old settings: the image sets everything from the profile at its first start. With presence on, that also erases the presence history and the device settings, as step 7.0b says.
 
-**Tailscale kept (R59b, D164).** When the new image has Tailscale (`grep -q '^tailscale ' image/<name>.manifest`, or the artifact's manifest) and the router is in an account (`ssh root@<router> test -s /etc/tailscale/tailscaled.state` exits 0), keep the Tailscale state so the router stays in the account with its name, tag and key expiry. Also keep the root shell history (R32a), presence history, stored settings, saved device names, the 2G alert setting, monthly data counters and their start date, log and SMS archive when they exist (R59h). Settings outside the archive come from the profile.
+**Tailscale kept (R59b, D164).** When the new image has Tailscale (`grep -q '^tailscale ' image/<name>.manifest`, or the artifact's manifest) and the router is in an account (`ssh root@<router> test -s /etc/tailscale/tailscaled.state` exits 0), keep the Tailscale state so the router stays in the account with its name, tag and key expiry. Also keep the root shell history (R32a), presence history, saved backup Wi-Fi list, stored settings, saved device names, the 2G alert setting, monthly data counters and their start date, log and SMS archive when they exist (R59h). Settings outside the archive come from the profile.
 
 ```sh
 ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
@@ -242,6 +242,7 @@ ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
     tar -czf "$archive" -C / etc/tailscale \
         $(test -f /root/.ash_history && echo root/.ash_history) \
         $(test -d /etc/lw-presence && echo etc/lw-presence) \
+        $(test -f /etc/lw-wifi-backup/networks.json && echo etc/lw-wifi-backup/networks.json) \
         $(test -f /etc/config/lw_state && echo etc/config/lw_state) \
         $(test -f /etc/lw-notify/devnames && echo etc/lw-notify/devnames) \
         $(test -f /etc/lw-notify/names && echo etc/lw-notify/names) \
@@ -258,7 +259,7 @@ ssh root@<router> 'nlbw -c commit >/dev/null 2>&1 || :
     [ "$free" -ge "$(((bytes + 1023) / 1024))" ] &&
     mv -f "$archive" /tmp/lw-ts-keep.tar.gz &&
     tar -tzf /tmp/lw-ts-keep.tar.gz | grep -qx etc/tailscale/tailscaled.state && echo kept' &&
-ssh root@<router> 'sysupgrade -f /tmp/lw-ts-keep.tar.gz /tmp/fw.bin </dev/null >/tmp/lw-flash.log 2>&1 &'
+ssh root@<router> 'umask 077; sysupgrade -f /tmp/lw-ts-keep.tar.gz /tmp/fw.bin </dev/null >/tmp/lw-flash.log 2>&1 &'
 ```
 
 The archive check requires room in `/tmp` for the copy OpenWrt makes during the flash. No `kept` line means no flash: report it. When the person wants the router out of the account (another account, a router given away), use `-n` as above.
