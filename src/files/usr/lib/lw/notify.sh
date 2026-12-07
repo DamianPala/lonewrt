@@ -1359,7 +1359,8 @@ nt_outage_queue() (
     printf '%s\n' "$3" >"$NT_RUN/$2"
     {
         printf '%s=%s\n' "$1" "$4"
-        for _other in edge back; do
+        # R127: the mark of the backup Wi-Fi message (key backup) lives in this file too
+        for _other in edge back backup; do
             [ "$_other" != "$1" ] || continue
             _value=$(lw_link_get "$_other" "$NT_OUT_SENT")
             [ -z "$_value" ] || printf '%s=%s\n' "$_other" "$_value"

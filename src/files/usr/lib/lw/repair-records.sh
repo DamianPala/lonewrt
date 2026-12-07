@@ -41,12 +41,38 @@ rr_first() {
     printf '%s %s %s\n' "$rr_start" "$rr_ntp" "$rr_id" | lw_write_atomic "$RR_FIRST"
 }
 
+# R127b: the seconds a backup network carried in this outage and whether the clock made them
+# approximate, as record lines; none while it carried nothing.
+rr_carry_lines() {
+    rr_carry=$(lw_link_backup_carry)
+    [ "$rr_carry" -gt 0 ] || return 0
+    printf 'backup_carry=%s\nbackup_approx=%s\n' "$rr_carry" "$(lw_link_backup_approx)"
+}
+
 rr_open() {
     rr_first
     [ "$cycles" -ge 2 ] && [ "$rr_pending" = 0 ] || return 0
     [ "$(lw_link_get state "$LW_LINK_OUTAGE")" != open ] || return 0
-    printf 'state=open\nstart=%s\nntp=%s\nid=%s\nrestarts=%s\n' \
-        "$rr_start" "$rr_ntp" "$rr_id" "$reboots" | lw_write_atomic "$LW_LINK_OUTAGE"
+    {
+        printf 'state=open\nstart=%s\nntp=%s\nid=%s\nrestarts=%s\n' \
+            "$rr_start" "$rr_ntp" "$rr_id" "$reboots"
+        rr_carry_lines
+    } | lw_write_atomic "$LW_LINK_OUTAGE"
+}
+
+# R127b: the open record follows the carry in RAM. This run holds the repair's lock, so it is the one
+# writer of the record (a leave from the page changes RAM only).
+rr_carry_sync() {
+    [ "$rr_pending" = 0 ] && [ "$(lw_link_get state "$LW_LINK_OUTAGE")" = open ] || return 0
+    rr_carry=$(lw_link_backup_carry)
+    [ "$rr_carry" -gt 0 ] || return 0
+    rr_approx_now=$(lw_link_backup_approx)
+    [ "$(lw_link_get backup_carry "$LW_LINK_OUTAGE")" != "$rr_carry" ] ||
+        [ "$(lw_link_get backup_approx "$LW_LINK_OUTAGE")" != "$rr_approx_now" ] || return 0
+    {
+        sed -e '/^backup_carry=/d' -e '/^backup_approx=/d' "$LW_LINK_OUTAGE"
+        rr_carry_lines
+    } | lw_write_atomic "$LW_LINK_OUTAGE"
 }
 
 rr_close_text() {
@@ -62,6 +88,7 @@ rr_close_text() {
         "$(lw_link_display_start "$rr_start" "$rr_ntp" "$cycles")" "$rr_ntp" "$rr_id" "$reboots"
     printf 'dur=%s\nstart_approx=%s\ndur_approx=%s\n' \
         "$rr_duration" "$((1 - rr_ntp))" "$rr_approx"
+    rr_carry_lines
 }
 
 rr_close() {
@@ -79,12 +106,17 @@ rr_status() {
     if [ "$class" = sim ] && [ -z "$rr_cpin" ]; then
         rr_cpin=$(lw_at 10 'AT+CPIN?') || :
     fi
-    {
-        printf 'time=%s\nresult=%s\nnetwork=%s\n' "$rr_now" "$rr_result" "$rr_network"
-        printf 'radio=%s\n' "$radio"
-        if [ "$cycles" -gt 0 ]; then printf 'first_offline=%s\n' "$rr_start"; fi
-        if [ "$class" = sim ]; then
-            printf 'cpin=%s\n' "$(printf '%s' "$rr_cpin" | tr '\n' ' ' | tr -cd ' -~')"
-        fi
-    } | lw_write_atomic "$LW_LINK_STATUS"
+    # R128a: the lock is the click's, which merges the backup lines into this file.
+    (
+        timeout 4 flock -x 7 || :
+        {
+            printf 'time=%s\nresult=%s\nnetwork=%s\n' "$rr_now" "$rr_result" "$rr_network"
+            printf 'radio=%s\n' "$radio"
+            if [ "$cycles" -gt 0 ]; then printf 'first_offline=%s\n' "$rr_start"; fi
+            if [ "$class" = sim ]; then
+                printf 'cpin=%s\n' "$(printf '%s' "$rr_cpin" | tr '\n' ' ' | tr -cd ' -~')"
+            fi
+            lw_link_backup_lines
+        } | lw_write_atomic "$LW_LINK_STATUS"
+    ) 7>>"$LW_LINK_LOCK"
 }

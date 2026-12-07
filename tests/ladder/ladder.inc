@@ -8,7 +8,10 @@ PATH=/fw/tests/ladder/stubs:$PATH
 # R76c: the ladder's run ends with a call of the translation check in an IPv6-only session; these tests
 # are about the ladder, tests/clat/ about the check and the call
 LW_CLAT_CHECK=/bin/true
-export PATH LW_CLAT_CHECK
+# R122: the backup Wi-Fi lifecycle is B2's; here it answers `no saved network` unless a test says otherwise
+# (tests/stubs/lw-wifi-backup-stub), tests/wifi-backup/ runs the real one
+LW_WIFI_BACKUP=/fw/tests/stubs/lw-wifi-backup-stub
+export PATH LW_CLAT_CHECK LW_WIFI_BACKUP
 lw_setup
 
 STATE=/etc/wwan-recover.state

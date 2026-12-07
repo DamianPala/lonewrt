@@ -1,0 +1,67 @@
+#!/bin/sh
+# Test stand-in for lw-wifi-backup (the lifecycle of B2), which the cycle and the click call through
+# LW_WIFI_BACKUP. It joins nothing; it keeps what the real one keeps for its callers (the outcomes file
+# naming the network in use, and the record of link-records.sh on a leave) and answers by knobs in
+# $LW_TEST/bk/:
+#   try-rc     the exit code of `try` (default 4, an empty list); 0 puts the network 5361766564 in use
+#   try-takes  seconds the uptime moves during `try`
+#   try-hold   while this file exists `try` waits for $LW_TEST/bk/release, writing its pid to try-pid
+#   check-rc   the exit code of `check` (default 0); 1 leaves the network and prints its hex
+#   check-takes seconds the uptime moves during `check`
+#   leave-rc   the exit code of `leave` (default 0); a failed leave keeps the withdrawal mark, as B2's does
+# Every call is one line "UPTIME ARGS" in calls. Like the real one it holds no lock itself.
+T=${LW_TEST:-/lwtest}
+B=$T/bk
+RUN=/var/run/lw-wifi-backup
+ACTIVE=5361766564
+mkdir -p "$B" "$RUN"
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
+echo "$(lw_uptime) $*" >>"$B/calls"
+echo "lock_held=${LW_WB_LOCK_HELD:-0}" >>"$B/env"
+rc_of() { cat "$B/$1" 2>/dev/null || echo "$2"; }
+left() {
+    printf '{"trying":false,"active":null,"outcomes":{"%s":"%s"}}\n' "$ACTIVE" "$1" >"$RUN/outcomes.json"
+    rm -f "$RUN/withdrawing"
+    lw_link_backup_stop
+}
+case ${1:-} in
+    try)
+        if [ -e "$B/try-hold" ]; then
+            echo "$$" >"$B/try-pid"
+            while [ ! -e "$B/release" ]; do sleep 1; done
+        fi
+        if [ -e "$B/try-takes" ]; then
+            echo "$(($(lw_uptime) + $(cat "$B/try-takes"))).00 0.00" >"$LW_UPTIME_FILE"
+        fi
+        rc=$(rc_of try-rc 4)
+        if [ "$rc" = 0 ]; then
+            printf '{"trying":false,"active":"%s","outcomes":{"%s":"In use"}}\n' "$ACTIVE" "$ACTIVE" \
+                >"$RUN/outcomes.json"
+        fi
+        exit "$rc"
+        ;;
+    check)
+        if [ -e "$B/check-takes" ]; then
+            echo "$(($(lw_uptime) + $(cat "$B/check-takes"))).00 0.00" >"$LW_UPTIME_FILE"
+        fi
+        rc=$(rc_of check-rc 0)
+        if [ "$rc" = 1 ]; then
+            left 'No internet'
+            echo "$ACTIVE"
+        fi
+        exit "$rc"
+        ;;
+    leave)
+        rc=$(rc_of leave-rc 0)
+        if [ "$rc" = 0 ]; then left 'Worked last time'; else touch "$RUN/withdrawing"; fi
+        exit "$rc"
+        ;;
+    removed)
+        rm -f "$RUN/remove-requested"
+        left 'Worked last time'
+        ;;
+esac
+exit 0

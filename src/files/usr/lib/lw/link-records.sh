@@ -70,3 +70,138 @@ lw_link_display_start() {
         printf '%s\n' "$1"
     fi
 }
+
+# R128a, R131, R127b: the backup network in use, in RAM. The status file of the repair (R110a) carries
+# its name and times; the carry total of the outage (R127b) is kept here and checkpointed into the open
+# outage record by the repair alone (it is the only writer of that flash file). Keys: ssid (hex, while
+# a backup network carries), since, since_up (uptime, so a clock jump cannot move the total), since_ntp,
+# down (when 4G was found down), down_ntp, carry (seconds of this outage so far), carry_approx.
+# Every read-modify-write holds LW_LINK_LOCK, the lock of the status writers (the cycle and the click).
+# shellcheck disable=SC2034 # paths used by the callers
+LW_LINK_BACKUP=/tmp/lw-link.backup
+LW_LINK_LOCK=/tmp/lw-link.lock
+
+# lw_link_backup_lines: the status lines of the backup network in use, none without one.
+lw_link_backup_lines() {
+    [ -n "$(lw_link_get ssid "$LW_LINK_BACKUP")" ] || return 0
+    printf 'backup=%s\nbackup_since=%s\n' "$(lw_link_get ssid "$LW_LINK_BACKUP")" \
+        "$(lw_link_get since "$LW_LINK_BACKUP")"
+    printf 'down_since=%s\ndown_ntp=%s\n' "$(lw_link_get down "$LW_LINK_BACKUP")" \
+        "$(lw_link_get down_ntp "$LW_LINK_BACKUP")"
+}
+
+# lw_link_backup_carry: seconds a backup network carried in this outage, from RAM, else from the open
+# outage record (a restart took RAM away), else 0. A key in RAM, 0 included, always wins.
+lw_link_backup_carry() {
+    if [ -n "$(lw_link_get carry "$LW_LINK_BACKUP")" ]; then
+        lw_link_get carry "$LW_LINK_BACKUP"
+    elif [ "$(lw_link_get state "$LW_LINK_OUTAGE")" = open ] &&
+        lw_link_number "$(lw_link_get backup_carry "$LW_LINK_OUTAGE")"; then
+        lw_link_get backup_carry "$LW_LINK_OUTAGE"
+    else
+        echo 0
+    fi
+}
+
+lw_link_backup_approx() {
+    _lba=''
+    if [ -n "$(lw_link_get carry "$LW_LINK_BACKUP")" ]; then
+        _lba=$(lw_link_get carry_approx "$LW_LINK_BACKUP")
+    elif [ "$(lw_link_get state "$LW_LINK_OUTAGE")" = open ]; then
+        _lba=$(lw_link_get backup_approx "$LW_LINK_OUTAGE")
+    fi
+    if [ "$_lba" = 1 ]; then echo 1; else echo 0; fi
+}
+
+# _lw_link_backup_put SSID SINCE SINCE_UP SINCE_NTP DOWN DOWN_NTP CARRY APPROX: an empty SSID leaves
+# only the carry.
+_lw_link_backup_put() {
+    {
+        if [ -n "$1" ]; then
+            printf 'ssid=%s\nsince=%s\nsince_up=%s\nsince_ntp=%s\ndown=%s\ndown_ntp=%s\n' \
+                "$1" "$2" "$3" "$4" "$5" "$6"
+        fi
+        printf 'carry=%s\ncarry_approx=%s\n' "$7" "${8:-0}"
+    } | lw_write_atomic "$LW_LINK_BACKUP"
+}
+
+# _lw_link_backup_fold NOW_UP: adds the time since the segment began to the carry, in CARRY and
+# CARRY_APPROX; a segment whose start or end the clock had not been set for makes the total approximate.
+_lw_link_backup_fold() {
+    CARRY=$(lw_link_backup_carry)
+    CARRY_APPROX=$(lw_link_backup_approx)
+    _lbs=$(lw_link_get since_up "$LW_LINK_BACKUP")
+    lw_link_number "$_lbs" || return 0
+    [ "$1" -ge "$_lbs" ] || return 0
+    CARRY=$((CARRY + $1 - _lbs))
+    if [ "$(lw_link_get since_ntp "$LW_LINK_BACKUP")" != 1 ] || ! lw_link_clock_ok; then
+        CARRY_APPROX=1
+    fi
+}
+
+# _lw_link_status_merge: the status file with the backup lines of the record in place of the old ones.
+# Without a status file there is nothing for them to belong to.
+_lw_link_status_merge() {
+    [ -f "$LW_LINK_STATUS" ] || return 0
+    {
+        sed -e '/^backup=/d' -e '/^backup_since=/d' -e '/^down_since=/d' -e '/^down_ntp=/d' \
+            "$LW_LINK_STATUS"
+        lw_link_backup_lines
+    } | lw_write_atomic "$LW_LINK_STATUS"
+}
+
+# _lw_link_backup_load: the fields of the record in B_SSID, B_SINCE, B_UP, B_NTP, B_DOWN and B_DNTP.
+_lw_link_backup_load() {
+    B_SSID=$(lw_link_get ssid "$LW_LINK_BACKUP")
+    B_SINCE=$(lw_link_get since "$LW_LINK_BACKUP")
+    B_UP=$(lw_link_get since_up "$LW_LINK_BACKUP")
+    B_NTP=$(lw_link_get since_ntp "$LW_LINK_BACKUP")
+    B_DOWN=$(lw_link_get down "$LW_LINK_BACKUP")
+    B_DNTP=$(lw_link_get down_ntp "$LW_LINK_BACKUP")
+}
+
+# lw_link_backup_start SSID_HEX DOWN DOWN_NTP: a backup network begins to carry (R131b: DOWN is when
+# 4G was found down). The status shows it at once, not at the next cycle (R131c).
+lw_link_backup_start() {
+    (
+        timeout 4 flock -x 7 || :
+        _lbn=0
+        if lw_link_clock_ok; then _lbn=1; fi
+        _lw_link_backup_put "$1" "$(lw_link_wall)" "$(lw_uptime)" "$_lbn" "$2" "$3" \
+            "$(lw_link_backup_carry)" "$(lw_link_backup_approx)" || exit 1
+        _lw_link_status_merge
+    ) 7>>"$LW_LINK_LOCK"
+}
+
+# lw_link_backup_stop: the backup network no longer carries; its time goes into the carry.
+lw_link_backup_stop() {
+    (
+        timeout 4 flock -x 7 || :
+        [ -e "$LW_LINK_BACKUP" ] || exit 0
+        _lw_link_backup_fold "$(lw_uptime)"
+        _lw_link_backup_put '' '' '' '' '' '' "$CARRY" "$CARRY_APPROX" || exit 1
+        _lw_link_status_merge
+    ) 7>>"$LW_LINK_LOCK"
+}
+
+# lw_link_backup_fold: the repair's checkpoint before a restart: what has been carried so far goes into
+# the carry, and the segment goes on from now.
+lw_link_backup_fold() {
+    (
+        timeout 4 flock -x 7 || :
+        _lw_link_backup_load
+        [ -n "$B_SSID" ] || exit 0
+        _lw_link_backup_fold "$(lw_uptime)"
+        _lw_link_backup_put "$B_SSID" "$B_SINCE" "$(lw_uptime)" "$B_NTP" "$B_DOWN" "$B_DNTP" \
+            "$CARRY" "$CARRY_APPROX"
+    ) 7>>"$LW_LINK_LOCK"
+}
+
+# lw_link_backup_reset: the outage is over (or never was one); the next one starts from zero.
+lw_link_backup_reset() {
+    (
+        timeout 4 flock -x 7 || :
+        _lw_link_backup_load
+        _lw_link_backup_put "$B_SSID" "$B_SINCE" "$B_UP" "$B_NTP" "$B_DOWN" "$B_DNTP" 0 0
+    ) 7>>"$LW_LINK_LOCK"
+}

@@ -14,6 +14,8 @@
 #         A file that exists but cannot be read, a status older than 15 min and a status that does not
 #         parse give row 1; no status in this boot, or an offline status with no failure (the first 10 min
 #         after a start, R17), gives row 2 (R110, R110a).
+#         `backup` is {"active":bool,"ssid_hex":"<name in hex>","since":time,"down":time} for the backup network in
+#         use (R128a); the page decodes the hex to literal text. `outage` has backup_carry (seconds) and backup_approx.
 # A call the page never makes prints a usage line on stderr and exits 2.
 umask 077
 # the CGI environment's PATH is short; the tests put their stand-ins in front, so only add
@@ -110,6 +112,7 @@ EOF_STATE
 # load_status: R110a. S_OK is 1 for a status that parses, with S_TIME, S_RESULT, S_NET, S_FIRST and S_CPIN
 load_status() {
     S_OK=0 S_TIME='' S_RESULT='' S_NET='' S_RADIO='' S_FIRST='' S_CPIN=''
+    S_BK='' S_BK_SINCE='' S_BK_DOWN='' S_BK_DNTP=''
     while IFS='=' read -r k v; do
         case $k in
             time) [ -n "$S_TIME" ] || S_TIME=$v ;;
@@ -118,6 +121,10 @@ load_status() {
             radio) [ -n "$S_RADIO" ] || S_RADIO=$v ;;
             first_offline) [ -n "$S_FIRST" ] || S_FIRST=$v ;;
             cpin) [ -n "$S_CPIN" ] || S_CPIN=$v ;;
+            backup) [ -n "$S_BK" ] || S_BK=$v ;;
+            backup_since) [ -n "$S_BK_SINCE" ] || S_BK_SINCE=$v ;;
+            down_since) [ -n "$S_BK_DOWN" ] || S_BK_DOWN=$v ;;
+            down_ntp) [ -n "$S_BK_DNTP" ] || S_BK_DNTP=$v ;;
         esac
     done <<EOF_STATUS
 $STATUS_TEXT
@@ -130,6 +137,12 @@ EOF_STATUS
     is_num "$S_TIME" || return 0
     case $S_RESULT in online | offline) ;; *) return 0 ;; esac
     is_num "$S_FIRST" || S_FIRST=
+    # R128a: the network in use, by its name in hex (the page decodes it to literal text, R109a)
+    case $S_BK in '' | *[!0-9a-f]*) S_BK= ;; esac
+    [ "${#S_BK}" -le 64 ] || S_BK=
+    is_num "$S_BK_SINCE" || S_BK_SINCE=0
+    is_num "$S_BK_DOWN" || S_BK_DOWN=0
+    [ "$S_BK_DNTP" = 1 ] || S_BK_DNTP=0
     S_OK=1
 }
 
@@ -311,6 +324,7 @@ load_quality() {
 load_outage() {
     O_STATE=none O_START=0 O_APPROX=0 O_DUR=0 O_DAPPROX=0 O_RESTARTS=
     OT_STATE='' OT_START='' OT_NTP='' OT_RESTARTS='' OT_SAPPROX='' OT_DAPPROX='' OT_DUR=''
+    OT_BK='' OT_BK_APPROX=''
     OUT_TEXT=
     if [ -f "$LW_LINK_CLOSING" ] && slurp "$LW_LINK_CLOSING"; then OUT_TEXT=$FILE_TEXT; fi
     if [ -z "$OUT_TEXT" ] && [ -e "$LW_LINK_OUTAGE" ]; then
@@ -326,6 +340,8 @@ load_outage() {
             start_approx) [ -n "$OT_SAPPROX" ] || OT_SAPPROX=$v ;;
             dur_approx) [ -n "$OT_DAPPROX" ] || OT_DAPPROX=$v ;;
             dur) [ -n "$OT_DUR" ] || OT_DUR=$v ;;
+            backup_carry) [ -n "$OT_BK" ] || OT_BK=$v ;;
+            backup_approx) [ -n "$OT_BK_APPROX" ] || OT_BK_APPROX=$v ;;
         esac
     done <<EOF_OUTAGE
 $OUT_TEXT
@@ -486,7 +502,24 @@ json_add_string state "$O_STATE"
 add_time start "$O_START" "$O_APPROX"
 json_add_int dur "$O_DUR"
 json_add_boolean dur_approx "$O_DAPPROX"
+# R127b, R128b: the time a backup network carried in that outage, in seconds; 0 when none did
+if is_num "$OT_BK"; then json_add_int backup_carry "$OT_BK"; else json_add_int backup_carry 0; fi
+if [ "$OT_BK_APPROX" = 1 ]; then json_add_boolean backup_approx 1; else json_add_boolean backup_approx 0; fi
 if [ -n "$O_RESTARTS" ]; then json_add_int restarts "$O_RESTARTS"; else json_add_null restarts; fi
+json_close_object
+# R128a: the backup network in use from the repair's status; none when it has none or the status is no good
+json_add_object backup
+if [ "$S_OK" = 1 ] && [ -n "$S_BK" ]; then
+    json_add_boolean active 1
+    json_add_string ssid_hex "$S_BK"
+    add_time since "$S_BK_SINCE" "$((1 - CLOCK))"
+    add_time down "$S_BK_DOWN" "$((1 - S_BK_DNTP))"
+else
+    json_add_boolean active 0
+    json_add_string ssid_hex ''
+    add_time since 0 0
+    add_time down 0 0
+fi
 json_close_object
 json_add_object restart
 add_time start "$R_AT" "$((1 - CLOCK))"

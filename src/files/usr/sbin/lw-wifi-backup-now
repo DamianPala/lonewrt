@@ -1,0 +1,138 @@
+#!/bin/sh
+# R131 to R131c: the worker behind the button `Use backup Wi-Fi now`. Root only; the LuCI action that
+# the page calls (B4, R109c) runs it. busybox ash.
+#
+#   lw-wifi-backup-now   checks cellular as a cycle does (R77, R131), then starts the tries without the
+#                        cap of a cycle and returns at once; one stable word on stdout, an exit code each:
+#                          started  0  the tries run in the background, with the lock reserved
+#                          error    2  not root, or the state directory cannot be made
+#                          busy     3  another try holds the lifecycle lock (R131a)
+#                          lte      4  cellular is online on LTE: `4G works now. Backup Wi-Fi is used only
+#                                      while 4G is down.`
+#                          active   5  a backup network is in use already
+#   lw-wifi-backup-now run   the detached worker; not for callers.
+#
+# The outcome is /var/run/lw-wifi-backup/click.json: {"state":"running"|"done","result":"in_use"|"none"|
+# "error" (only when done),"at":EPOCH}. The reason for each network is in outcomes.json (R122a). A click
+# changes neither the failure count nor the ladder (R131b): it writes no state of the repair. A network
+# joined shows in the RAM status at once (R131c, link-records.sh).
+set -u
+umask 077
+PATH=${PATH:-/bin}:/usr/sbin:/usr/bin:/sbin:/bin
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/probe.sh
+. /usr/lib/lw/probe.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
+# shellcheck source=src/files/usr/lib/lw/wifi-backup.sh
+. /usr/lib/lw/wifi-backup.sh
+
+TAG=lw-wifi-backup-now
+BK=${LW_WIFI_BACKUP:-/usr/sbin/lw-wifi-backup}
+FALLBACK=/usr/sbin/lw-fallback
+RUN=/var/run/lw-wifi-backup
+CLICK=$RUN/click.json
+# R131: the page promises the outcome within 3 min; the try is bounded by that and cut by its own limit
+TRY_SECONDS=180
+WORKER_LIMIT=200
+# R110a: a status older than 15 min is no sample of the radio
+STATUS_STALE=900
+
+[ "$(id -u)" = 0 ] || { echo error; exit 2; }
+
+click_write() {
+    printf '{"state":"%s"%s,"at":%s}\n' "$1" "${2:+,\"result\":\"$2\"}" "$(lw_link_wall)" |
+        lw_write_atomic "$CLICK"
+}
+
+# radio_of_status: the radio of the repair's last sample on EDGE (R22b, R110b); the click sends no AT
+# command, so a stale or missing sample gives unknown, which allows the tries.
+radio_of_status() {
+    radio=unknown
+    [ "$mode" = edge ] || return 0
+    [ "$(lw_link_get network "$LW_LINK_STATUS")" = EDGE ] || return 0
+    _t=$(lw_link_get time "$LW_LINK_STATUS")
+    lw_link_number "$_t" || return 0
+    _age=$(($(lw_link_wall) - _t))
+    [ "$_age" -ge -60 ] && [ "$_age" -le "$STATUS_STALE" ] || return 0
+    case $(lw_link_get radio "$LW_LINK_STATUS") in
+        lte) radio=lte ;;
+        3g) radio=3g ;;
+        2g) radio=2g ;;
+    esac
+}
+
+# base_status: the page reads the backup lines from the repair's status; with none in this boot yet
+# (a click before the first cycle), the click's own check makes one the reader can parse (R110a).
+base_status() (
+    timeout 4 flock -x 7 || :
+    [ ! -f "$LW_LINK_STATUS" ] || exit 0
+    st_result=offline
+    [ "$LW_WBN_ONLINE" != 1 ] || st_result=online
+    st_network=LTE
+    [ "$LW_WBN_MODE" != edge ] || st_network=EDGE
+    printf 'time=%s\nresult=%s\nnetwork=%s\nradio=%s\n' "$LW_WBN_DOWN" "$st_result" "$st_network" \
+        "$LW_WBN_RADIO" | lw_write_atomic "$LW_LINK_STATUS"
+) 7>>"$LW_LINK_LOCK"
+
+worker_done() { click_write "done" "$result"; }
+
+worker() {
+    [ "${LW_WB_LOCK_HELD:-}" = 1 ] && [ -e "/proc/$$/fd/9" ] || exit 2
+    result=error
+    trap worker_done EXIT
+    trap 'exit 2' HUP INT TERM
+    rc=0
+    "$BK" try "$TRY_SECONDS" >/dev/null 2>&1 || rc=$?
+    case $rc in
+        0)
+            result=in_use
+            base_status
+            lw_link_backup_start "$(lw_wifi_backup_active)" "$LW_WBN_DOWN" "$LW_WBN_NTP" || :
+            ;;
+        1 | 4) result=none ;;
+    esac
+    lw_log "$TAG" "tries ended: $result"
+}
+
+start() {
+    mkdir -p "$RUN" || { echo error; exit 2; }
+    if [ -n "$(lw_wifi_backup_active)" ]; then
+        echo active
+        exit 5
+    fi
+    # R131: the same check as a cycle's, answered by the shared round and the sampled radio
+    LW_WBN_DOWN=$(lw_link_wall)
+    LW_WBN_NTP=0
+    if lw_link_clock_ok; then LW_WBN_NTP=1; fi
+    LW_WBN_MODE=$("$FALLBACK" mode 2>/dev/null)
+    [ "$LW_WBN_MODE" = lte ] || LW_WBN_MODE=edge
+    mode=$LW_WBN_MODE
+    radio_of_status
+    LW_WBN_RADIO=$radio
+    LW_WBN_ONLINE=0
+    if lw_probe_round recover; then LW_WBN_ONLINE=1; fi
+    if [ "$LW_WBN_ONLINE" = 1 ] && { [ "$LW_WBN_MODE" = lte ] || [ "$LW_WBN_RADIO" = lte ]; }; then
+        echo lte
+        exit 4
+    fi
+    # R131a: the lock is taken before the answer and handed to the worker through the open descriptor
+    exec 9>>"$RUN/lifecycle.lock"
+    flock -n 9 || { echo busy; exit 3; }
+    click_write running || { echo error; exit 2; }
+    export LW_WBN_DOWN LW_WBN_NTP LW_WBN_MODE LW_WBN_RADIO LW_WBN_ONLINE
+    # R131c: the tries outlive the page and its device; as speedtest.sh does, a group of its own, no
+    # input or output, and none of the descriptors of the caller but the lock
+    LW_WB_LOCK_HELD=1 setsid timeout -k 3 "$WORKER_LIMIT" "$0" run </dev/null >/dev/null 2>&1 8>&- &
+    echo started
+}
+
+case "${1:-}" in
+    '') start ;;
+    run) worker ;;
+    *)
+        echo "usage: lw-wifi-backup-now" >&2
+        exit 2
+        ;;
+esac

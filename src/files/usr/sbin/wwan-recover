@@ -28,6 +28,8 @@ fi
 . /usr/lib/lw/link-records.sh
 # shellcheck source=src/files/usr/lib/lw/repair-records.sh
 . /usr/lib/lw/repair-records.sh
+# shellcheck source=src/files/usr/lib/lw/wifi-backup.sh
+. /usr/lib/lw/wifi-backup.sh
 
 TAG=wwan-recover
 STATE=/etc/wwan-recover.state
@@ -38,6 +40,13 @@ LOG=/root/openwrt.log
 SIGLOG=/tmp/lw-signal.log
 STATS=${LW_NET_STATS:-/sys/class/net/wwan0/statistics}
 FALLBACK=/usr/sbin/lw-fallback
+# R131a: the backup Wi-Fi lifecycle (B2); the tests put a stand-in in its place
+BK=${LW_WIFI_BACKUP:-/usr/sbin/lw-wifi-backup}
+BK_RUN=/var/run/lw-wifi-backup
+# R21a: the whole run is cut at 265 s (the wrapper above); a try gets what is left of it
+RUN_LIMIT=265
+BK_TRY_MAX=90
+BK_TRY_MIN=15
 IFACE=wwan0
 DNS_NAME=openwrt.org
 GRACE=600
@@ -100,11 +109,12 @@ save_state() {
 }
 
 # Per-boot state in /tmp (lost at reboot on purpose, R24): watchdog baseline, EDGE entry this
-# boot, cycles on EDGE since entry, LTE probe cycles (empty = no probe), and the sample of the IPv6
+# boot, cycles on EDGE since entry, LTE probe cycles (empty = no probe), the run of online LTE cycles
+# in automatic mode that ends a backup network (R126), and the sample of the IPv6
 # counters of the last cycle in a session with an IPv6 call (R77d, traffic.sh; empty = none, and then
 # not in the file). R22c needs the probe origin in RAM to preserve the limit class across cycles.
 load_run() {
-    wd_ino='' wd_base=0 wd_seen=0 edge_boot=0 edge_cycles=0 probe='' probe_auto_lte=0 tr=''
+    wd_ino='' wd_base=0 wd_seen=0 edge_boot=0 edge_cycles=0 probe='' probe_auto_lte=0 tr='' bk_ok=0
     [ -f "$RUN" ] || return 0
     while IFS='=' read -r k v; do
         case $k in
@@ -116,6 +126,7 @@ load_run() {
             probe) is_num "$v" && probe=$v ;;
             probe_auto_lte) [ "$v" = 1 ] && probe_auto_lte=1 ;;
             tr) tr=$v ;;
+            bk_ok) is_num "$v" && bk_ok=$v ;;
         esac
     done <"$RUN"
 }
@@ -127,6 +138,7 @@ save_run() {
             "$wd_ino" "$wd_base" "$wd_seen" "$edge_boot" "$edge_cycles" "$probe"
         [ "$probe_auto_lte" = 0 ] || printf 'probe_auto_lte=1\n'
         [ -z "$tr" ] || printf 'tr=%s\n' "$tr"
+        [ "$bk_ok" = 0 ] || printf 'bk_ok=%s\n' "$bk_ok"
     } | lw_write_atomic "$RUN"
 }
 
@@ -241,6 +253,12 @@ online_now() {
 # counted on IFACE before this query.
 dns_ok() {
     lw_probe_dns || return 1
+    # R18c, R124a: with a backup default the query leaves through a route pinned to the cellular device
+    # for its duration; the helper also checks the path.
+    if [ -n "$(lw_wifi_backup_active)" ]; then
+        lw_wifi_backup_with_cell_dns timeout 5 nslookup "$DNS_NAME" "$LW_P_DNS" >/dev/null 2>&1
+        return
+    fi
     lw_probe_dns_path || return 1
     timeout 5 nslookup "$DNS_NAME" "$LW_P_DNS" >/dev/null 2>&1
 }
@@ -434,6 +452,7 @@ end_failure() {
     fi
     cycles=0 reboots=0 class=none passive=0
     probe='' probe_auto_lte=0 edge_cycles=0
+    dry || lw_link_backup_reset
 }
 
 do_reboot() {
@@ -447,7 +466,11 @@ do_reboot() {
         return 0
     fi
     save_run
+    rebooted=1
     dry && return 0
+    # R127b: what the backup network carried so far is in the record before the router goes down.
+    lw_link_backup_fold || :
+    rr_carry_sync || :
     rr_status || :
     rr_published=1
     lw_link_restart selfrepair || :
@@ -558,14 +581,141 @@ grace_cycle() {
     fi
 }
 
+# R122 to R126, R125c: backup Wi-Fi in the cycle. The lifecycle (join, check, leave) is lw-wifi-backup's;
+# this run only decides when to call it, after every ladder action, so a due restart is never held
+# back. A call that finds the lifecycle lock taken (a click, R131a) is skipped.
+
+# bk_left: whole seconds of this run left for a try, at most BK_TRY_MAX, 0 when none. The work after
+# the tries (R76c's translation check, R74f's odhcpd reload) is cut at 60 and 30 s, so they are kept
+# back when this run will do them; a margin of 10 s covers the state writes and the wrapper's kill.
+bk_left() {
+    _bk_post=10
+    if [ "${LW_P_V6ONLY:-0}" = 1 ] || [ -e "${LW_CLAT_DIR:-/var/run/lw-clat}/cleanup" ]; then
+        _bk_post=$((_bk_post + 60))
+    fi
+    [ ! -e "${LW_LAN6_PENDING:-/var/run/lw-odhcpd/pending}" ] || _bk_post=$((_bk_post + 30))
+    _bk_n=$((RUN_LIMIT - _bk_post - ($(lw_uptime) - up0)))
+    [ "$_bk_n" -gt 0 ] || _bk_n=0
+    [ "$_bk_n" -le "$BK_TRY_MAX" ] || _bk_n=$BK_TRY_MAX
+    echo "$_bk_n"
+}
+
+# bk_leave WHY: leaves the backup network if one is in use.
+bk_leave() {
+    # a leave that failed keeps the withdrawal mark, which hides the network from lw_wifi_backup_active
+    [ -n "$(lw_wifi_backup_active)" ] || [ -e "$BK_RUN/withdrawing" ] || return 0
+    if dry; then
+        say "would leave backup Wi-Fi: $1"
+        return 0
+    fi
+    say "leaving backup Wi-Fi: $1"
+    _bk_rc=0
+    "$BK" leave >/dev/null 2>&1 || _bk_rc=$?
+    [ "$_bk_rc" = 0 ] || say "backup Wi-Fi: leave ended with exit $_bk_rc, tried again next cycle"
+}
+
+# R118e: the owner removed the network in use from the list; the page leaves at once, this is the
+# fallback when it could not.
+bk_removed() {
+    [ -e "$BK_RUN/remove-requested" ] || return 0
+    if dry; then
+        say "would leave backup Wi-Fi: its network was removed from the list"
+        return 0
+    fi
+    "$BK" removed >/dev/null 2>&1 || :
+}
+
+# R122a, R125b: the network in use is checked again. Exit 0: it works, or could not be checked (busy
+# lock, no time); 1: it did not work and was left, its id in _bk_skip so the try goes to the others.
+bk_check() {
+    if dry; then
+        say "would check that the backup Wi-Fi in use still works"
+        return 0
+    fi
+    [ "$(bk_left)" -ge 30 ] || return 0
+    _bk_rc=0
+    _bk_skip=$("$BK" check 2>/dev/null) || _bk_rc=$?
+    case $_bk_rc in
+        0 | 3 | 4) _bk_skip='' ; return 0 ;;
+        1)
+            say "backup Wi-Fi stopped working, left it"
+            return 1
+            ;;
+    esac
+    _bk_skip=''
+    say "backup Wi-Fi: check ended with exit $_bk_rc"
+    return 0
+}
+
+bk_began() {
+    rr_first
+    lw_link_backup_start "$(lw_wifi_backup_active)" "$rr_start" "$rr_ntp" || :
+    say "backup Wi-Fi in use"
+}
+
+# R122, R122c: every saved network at most once; 4 is an empty list (nothing to say), 2 an unreadable
+# one or a failed try.
+bk_try() {
+    if dry; then
+        say "would try the saved backup Wi-Fi networks, up to ${BK_TRY_MAX}s"
+        return 0
+    fi
+    _bk_budget=$(bk_left)
+    if [ "$_bk_budget" -lt "$BK_TRY_MIN" ]; then
+        say "backup Wi-Fi: too little of this run left for a try"
+        return 0
+    fi
+    _bk_rc=0
+    "$BK" try "$_bk_budget" ${_bk_skip:+"$_bk_skip"} >/dev/null 2>&1 || _bk_rc=$?
+    case $_bk_rc in
+        0) bk_began ;;
+        1) say "backup Wi-Fi: no saved network worked" ;;
+        3) lw_debug "$TAG" "backup Wi-Fi: another try is running, skipped" ;;
+        4) lw_debug "$TAG" "backup Wi-Fi: no saved network" ;;
+        *) say "backup Wi-Fi: try ended with exit $_bk_rc" ;;
+    esac
+}
+
+# R127b: no outage, no total; a backup network a click started and the return ended leaves nothing for
+# the next outage.
+bk_forget() {
+    dry && return 0
+    [ "$(lw_link_backup_carry)" = 0 ] || lw_link_backup_reset
+}
+
+# After the cycle's own work. Cellular online on LTE (LTE-only mode, or automatic mode with radio lte)
+# wants no backup network; its return is the cycle's own rule (bk_leave above). Otherwise a network in
+# use is checked, and from the second cycle of a failure the list is tried (R122); a restart this run
+# asked for leaves no time for either.
+bk_after() {
+    [ "$rebooted" = 0 ] || return 0
+    bk_removed
+    if [ "$online" = 1 ] && { [ "$mode" = lte ] || [ "$radio" = lte ]; }; then
+        return 0
+    fi
+    _bk_skip=''
+    if [ -n "$(lw_wifi_backup_active)" ]; then
+        bk_check || :
+        [ -n "$_bk_skip" ] && [ "$cycles" -ge 2 ] && bk_try
+        return 0
+    fi
+    [ "$cycles" -ge 2 ] || return 0
+    bk_try
+}
+
 cycle() {
     detail="tx+$tx_d rx+$rx_d"
+    # R126: 2 online LTE cycles in automatic mode end the backup network, in a failure or after a click
+    [ "$bk_ok" -lt 2 ] || bk_leave "4G online on LTE in 2 cycles in a row"
     if [ "$online" = 1 ] && [ "$mode" = lte ]; then
         if [ -z "$probe" ]; then
-            [ "$cycles" -gt 0 ] && end_failure ""
+            # R126: before the outage record is closed, so its carry total is whole
+            bk_leave "4G online in LTE-only mode"
+            if [ "$cycles" -gt 0 ]; then end_failure ""; else bk_forget; fi
             return 0
         fi
         if zsnt_lte; then
+            bk_leave "4G online in LTE-only mode"
             end_failure ", LTE probe confirmed by AT+ZSNT?"
             return 0
         fi
@@ -616,8 +766,16 @@ rx_d=$(($(counter rx_packets) - rx0))
 traffic_online
 sample_edge_radio
 rr_published=0
+rebooted=0
+up0=$up
 dry || rr_sample
+if online_auto_lte; then bk_ok=$((bk_ok + 1)); else bk_ok=0; fi
 cycle
+# D412, R21a: the ladder's counts are saved before the backup work, which may use the run up to its limit
+save_state
+save_run
+bk_after
+dry || rr_carry_sync || :
 if ! dry && [ "$rr_published" = 0 ]; then
     rr_status || :
 fi

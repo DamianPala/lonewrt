@@ -1,11 +1,22 @@
 #!/bin/sh
 # R120/R122/R124: root-only lifecycle. The link repair and RPC are separate callers.
+#   try SECONDS [SKIP_HEX]  exit 0 a network is in use, 1 none worked, 2 error, 3 busy (the lock is taken),
+#                           4 the list is empty; SKIP_HEX is a network the cycle just left (R125b)
+#   check                   exit 0 the network in use works, 1 it did not and was left (its hex on stdout),
+#                           2 error, 3 busy, 4 none in use (R122a, R125b)
+#   removed                 leaves the network in use when its removal from the list left a marker (R118e);
+#                           exit 0, 2 error, 3 busy
+#   leave | status | boot-clean | dns-update | wg-update
+# LW_WB_LOCK_HELD=1 with fd 9 open on the lifecycle lock, locked: `try` of the click worker, which took the
+# lock before it answered the page (R131, lw-wifi-backup-now).
 # shellcheck disable=SC3043
 umask 077
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
 # shellcheck source=src/files/usr/lib/lw/wifi-backup.sh
 . /usr/lib/lw/wifi-backup.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
 
 WB_RUN=/var/run/lw-wifi-backup
 WB_RESOLV=/tmp/resolv.conf.d/lw-wifi-backup.conf
@@ -20,6 +31,7 @@ WB_TS_PREF=5092
 WB_WG_PORT_FILE=$WB_RUN/wg-port-active.nft
 WB_DIRTY=0
 WB_TRYING_ID=
+WB_SKIP=
 
 wb_engine() {
     wb_step 3 ucode /usr/share/lw/wifi-backup.uc "$@" 2>/dev/null
@@ -153,6 +165,8 @@ wb_leave() {
         wb_engine publish "$active" 'Worked last time' || return 1
     fi
     rm -f "$WB_RUN/remove-requested" "$WB_RUN/withdrawing"
+    # R127b, R128a: the status stops naming the network and its time goes into the carry total
+    [ "$phase" = boot ] || [ -z "$active" ] || lw_link_backup_stop || :
 }
 
 wb_cidr() {
@@ -395,7 +409,7 @@ wb_try() {
     wb_step 5 /usr/libexec/lw-wifi-backup-action read-trial >"$WB_RUN/list" || return 2
     [ "$(wb_field list '@.readable')" = true ] || return 2
     ids=$(wb_field list '@.networks[*].ssid_hex')
-    [ -n "$ids" ] || return 1
+    [ -n "$ids" ] || return 4
     left=$(wb_left "$deadline" 3) || return 1
     ap=$(wb_engine ap-ifname)
     printf '%s\n' "$ap" >"$WB_RUN/ap"
@@ -404,6 +418,7 @@ wb_try() {
     lw_wifi_backup_scan_saved "$left" >"$WB_RUN/scan" 9>&- || return 2
     [ "$(wb_field scan '@.ok')" = true ] || return 2
     for id in $ids; do
+        [ "$id" != "$WB_SKIP" ] || continue
         now=$(lw_uptime)
         [ "$now" -lt "$deadline" ] || break
         signal=$(wb_field scan "@.networks[@.ssid_hex='$id'].dbm")
@@ -425,6 +440,68 @@ wb_try() {
     return 1
 }
 
+# R122a, R125b: the network in use still has a lease outside the LAN's range, answers a ping and gets
+# the 204 over the station. Exit 0 it works, 1 it does not (WB_OUTCOME says why), 2 the check could not
+# run, 4 none in use. The trial rules are not needed: the promoted rules route the lease's source.
+wb_check_active() {
+    local rc=0
+    [ -n "$(lw_wifi_backup_active)" ] || return 4
+    WB_OUTCOME='Could not connect'
+    wb_step 2 ifstatus lwbackup >"$WB_RUN/lease" 2>/dev/null || return 1
+    [ "$(wb_field lease '@.up')" = true ] || return 1
+    wb_step 1 iw dev "$WB_DEV" link 2>/dev/null | grep -q '^Connected to ' || return 1
+    WB_ADDRESS=$(wb_field lease '@["ipv4-address"][0].address')
+    WB_MASK=$(wb_field lease '@["ipv4-address"][0].mask')
+    [ -n "$WB_ADDRESS" ] || return 1
+    wb_lease_dns
+    wb_lan_overlap || rc=$?
+    if [ "$rc" = 0 ]; then
+        WB_OUTCOME='Same address range as this router'
+        return 1
+    fi
+    WB_OUTCOME='No internet'
+    wb_check_internet
+}
+
+# wb_check_cmd: check, and leave a network that does not work, so the cycle can try the others.
+wb_check_cmd() {
+    local active rc=0
+    active=$(lw_wifi_backup_active)
+    WB_CHECK_END=$(($(lw_uptime) + 20))
+    wb_check_active || rc=$?
+    [ "$rc" = 1 ] || return "$rc"
+    wb_leave leave "$(($(lw_uptime) + 8))" >/dev/null || return 2
+    WB_CHECK_END=$(($(lw_uptime) + 3))
+    wb_engine publish "$active" "$WB_OUTCOME" || return 2
+    printf '%s\n' "$active"
+    return 1
+}
+
+# R118e: the list lost the network in use (the page left a marker, B1). Under the list's lock, so a
+# network added again in between is not left; the leave itself runs after the lock is given up, because
+# a leave can take seconds and the page's writes wait for that lock.
+wb_removed_cmd() {
+    local marker="$WB_RUN/remove-requested" decision
+    [ -e "$marker" ] || return 0
+    decision=$(
+        (
+            timeout 4 flock -x 8 || exit 2
+            id=$(head -n 1 "$marker" 2>/dev/null)
+            case "$id" in ''|*[!0-9a-f]*) rm -f "$marker"; echo ignore; exit 0 ;; esac
+            listed=$(jsonfilter -i /etc/lw-wifi-backup/networks.json \
+                -e "@[@.ssid_hex='$id'].ssid_hex" 2>/dev/null)
+            if [ "$(lw_wifi_backup_active)" = "$id" ] && [ -z "$listed" ]; then
+                echo leave
+                exit 0
+            fi
+            rm -f "$marker"
+            echo ignore
+        ) 8>>"$WB_RUN/list.lock"
+    ) || return 2
+    [ "$decision" = leave ] || return 0
+    wb_leave leave "$(($(lw_uptime) + 8))"
+}
+
 wb_exit() {
     if [ "$WB_DIRTY" = 1 ]; then
         WB_OUTCOME_END=${WB_ATTEMPT_END:-$WB_CYCLE_END}
@@ -438,10 +515,17 @@ wb_exit() {
 
 [ "$(id -u)" = 0 ] || exit 2
 case "$#:${1:-}:${2:-}" in
-    2:try:*) case "$2" in ''|0*|*[!0-9]*|????*) exit 2 ;; esac
-        [ "$2" -le 180 ] || exit 2 ;;
-    1:status:|1:leave:|1:boot-clean:|1:dns-update:|1:wg-update:) ;;
-    *) printf '%s\n' 'usage: lw-wifi-backup try SECONDS|leave|status|boot-clean' >&2; exit 2 ;;
+    2:try:* | 3:try:*)
+        case "$2" in ''|0*|*[!0-9]*|????*) exit 2 ;; esac
+        [ "$2" -le 180 ] || exit 2
+        if [ "$#" = 3 ]; then
+            case "$3" in ''|*[!0-9a-f]*) exit 2 ;; esac
+            WB_SKIP=$3
+        fi ;;
+    1:status:|1:leave:|1:check:|1:removed:|1:boot-clean:|1:dns-update:|1:wg-update:) ;;
+    *) printf '%s\n' \
+        'usage: lw-wifi-backup try SECONDS [SKIP_HEX]|check|removed|leave|status|boot-clean' >&2
+        exit 2 ;;
 esac
 [ "$1" != status ] || { lw_wifi_backup_active; exit 0; }
 # The modem start has no backup Wi-Fi work on a clean boot.
@@ -462,18 +546,33 @@ case "$1" in
             [ "$(wb_field outcomes.json '@.trying')" = true ] || exit 0
         ;;
 esac
+# no marker, nothing to leave, and the cycle's call never waits for a try that holds the lock
+[ "$1" != removed ] || [ -e "$WB_RUN/remove-requested" ] || exit 0
 mkdir -p "$WB_RUN/uci" || exit 2
-exec 9>>"$WB_RUN/lifecycle.lock"
-case "$1" in
-    dns-update|wg-update) timeout -s KILL 4 flock -x 9 || exit 2 ;;
-    *) flock -n 9 || { printf '%s\n' busy; exit 3; } ;;
-esac
+# R131a: the handed-over descriptor counts only when it is the lifecycle lock and holds it (a lock this
+# descriptor already holds is taken again at once; any other holder makes it busy below)
+if [ "$1" = try ] && [ "${LW_WB_LOCK_HELD:-}" = 1 ] &&
+    [ "/proc/$$/fd/9" -ef "$WB_RUN/lifecycle.lock" ] && flock -n 9; then
+    :
+else
+    exec 9>>"$WB_RUN/lifecycle.lock"
+    case "$1" in
+        dns-update|wg-update) timeout -s KILL 4 flock -x 9 || exit 2 ;;
+        *) flock -n 9 || { printf '%s\n' busy; exit 3; } ;;
+    esac
+fi
 case "$1" in
     try)
         trap wb_exit EXIT
         trap 'exit 2' HUP INT TERM
         wb_try "$(($(lw_uptime) + $2))" ;;
     leave) wb_leave leave "$(($(lw_uptime) + 8))" || exit 2 ;;
+    check)
+        trap 'rm -f "$WB_RUN/lease"' EXIT
+        rc=0
+        wb_check_cmd || rc=$?
+        exit "$rc" ;;
+    removed) wb_removed_cmd || exit 2 ;;
     dns-update) WB_CHECK_END=$(($(lw_uptime) + 3)); wb_dns_update || exit 2 ;;
     wg-update)
         [ -n "$(lw_wifi_backup_active)" ] || exit 0
