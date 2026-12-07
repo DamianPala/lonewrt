@@ -44,6 +44,8 @@ var CSS = [
 	'.lwbk .lwbk-hint { font-size: 12px; opacity: .85; overflow-wrap: anywhere }',
 	'.lwbk .lwbk-out { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px }',
 	'.lwbk .lwbk-out:empty { display: none }',
+	/* cascade.css greys every li (--text-color-medium, 3.95:1); the reasons are the page's answer, so they keep body text */
+	'.lwbk .lwbk-out li { color: inherit }',
 	'.lwbk .lwbk-name { font-weight: 600; overflow-wrap: anywhere; unicode-bidi: isolate }',
 	'@media (max-width: 600px) {',
 	'.lwbk .lwbk-btns .btn { flex: 1 1 100%; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center }',

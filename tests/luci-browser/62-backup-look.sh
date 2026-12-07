@@ -64,6 +64,19 @@ for mode in light dark; do
     done
 done
 js "document.documentElement.setAttribute('data-darkmode', 'false'); document.body.style.background = ''; document.body.style.color = ''; true" >/dev/null
+# the reasons after a failed click on Status > Internet: cascade.css greys every li, ours must stay readable
+mount_page "lwiBase(6, { since: lwiSince('2027-01-15 07:43') })" "window.lwbFake({ list: [lwbN('Office-2G', 'psk')] })"
+js "var u = document.querySelector('[data-lw=usenow-out]'); u.appendChild(E('li', {}, [E('span', { 'class': 'lwbk-name' }, ['Office-2G']), ': ', E('span', { 'class': 'lwi-muted' }, ['Not in range'])])); true" >/dev/null
+for mode in light dark; do
+    dark=false
+    [ "$mode" = dark ] && dark=true
+    js "document.documentElement.setAttribute('data-darkmode', '$dark'); document.body.style.background = '$([ $dark = true ] && echo '#1b1b1b' || echo '#fff')'; true" >/dev/null
+    for sel in '[data-lw=usenow-out] li' '[data-lw=usenow-out] li .lwbk-name'; do
+        ratio=$(contrast "$sel")
+        [ "$(js "$ratio >= 4.5")" = true ] || fail "$mode: the text of $sel has a contrast of $ratio, under 4.5"
+    done
+done
+js "document.documentElement.setAttribute('data-darkmode', 'false'); document.body.style.background = ''; true" >/dev/null
 
 # --- phone width: nothing wider than the screen, buttons of 44 px, the click's as wide as the screen -------------------------------
 for width in 360 320; do
