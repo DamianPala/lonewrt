@@ -52,6 +52,10 @@ lw_expect_eq "$(jv '@.radio')" unknown "the cellular radio stays"
 status backup=5361766564 backup_since=$((W - 300)) down_since=$((W - 900)) down_ntp=0
 act
 lw_expect_eq "$(jv '@.backup.down.approx')" true "an approximate time of 4G down"
+lw_expect_eq "$(jv '@.backup.down.at')" $((W - 3 * 300)) "dated from the 3 cycles, as the bot does"
+status backup=5361766564 backup_since=$((W - 300)) down_since=1700000000 down_ntp=0
+act
+lw_expect_eq "$(jv '@.backup.down.at')" $((W - 3 * 300)) "a pre-NTP time days off is replaced by the cycles"
 
 # bad lines are no network: a name that is not hex, one too long, an empty one
 for bad in 'backup=Net;rm' 'backup=ABC' "backup=$(printf '%065d' 0)" 'backup='; do

@@ -513,7 +513,8 @@ if [ "$S_OK" = 1 ] && [ -n "$S_BK" ]; then
     json_add_boolean active 1
     json_add_string ssid_hex "$S_BK"
     add_time since "$S_BK_SINCE" "$((1 - CLOCK))"
-    add_time down "$S_BK_DOWN" "$((1 - S_BK_DNTP))"
+    # R40b: a time noted before NTP is dated from the cycles, as row 5/6 and the bot do
+    add_time down "$(lw_link_display_start "$S_BK_DOWN" "$S_BK_DNTP" "$F_CYCLES")" "$((1 - S_BK_DNTP))"
 else
     json_add_boolean active 0
     json_add_string ssid_hex ''
