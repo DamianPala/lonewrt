@@ -406,8 +406,8 @@ function paint(ctx) {
 	ctx.focus = null;
 	dom.content(ctx.body, shown([
 		E('p', { 'class': 'cbi-map-descr', 'data-lw': 'descr' }, ['Wi-Fi networks this router may use for internet while 4G does not work. When 4G stops working, the router tries them ' + order +
-			' within about 10 minutes, uses the first that gives internet, and returns to 4G by itself when 4G works again. While 4G works but is weak, ' +
-			lwbk.txt.useNow + ' moves the router to one of them until you click ' + lwbk.txt.back + '.']),
+			' within about 10 minutes, uses the first that gives internet, and returns to 4G by itself when 4G works again. While 4G works, ' +
+			lwbk.txt.useNow + ' moves the router to the first saved network that works, until you click ' + lwbk.txt.back + '.']),
 		ctx.write ? null : E('div', { 'class': 'lwb-lead', 'data-lw': 'readonly' }, [E('p', {}, [T.readOnly])]),
 		top.length ? E('div', { 'class': 'lwb-lead', 'data-lw': 'lead' }, top) : null,
 		listSection(ctx),

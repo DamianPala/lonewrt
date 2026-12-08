@@ -39,7 +39,7 @@ expect "button classes: Up and Down action, Remove negative" "$(js "var r = docu
 expect "the page reads the list, the state and nothing else when it opens" "$(js 'window.lwbCalls.map(function(c) { return c.split(" ")[0]; }).join()')" "read"
 expect "it polls, at least once a minute" "$(js 'window.lwiPolls.length + "|" + (window.lwiPolls[0].s <= 60)')" "1|true"
 expect "the outcome In use is marked, and the verdict of the router is not drawn without the state" "$(has '[data-lw=lead] [data-lw=verdict]')" false
-expect "the description says the order" "$(q "$PAGE [data-lw=descr]")" "Wi-Fi networks this router may use for internet while 4G does not work. When 4G stops working, the router tries them in the order below within about 10 minutes, uses the first that gives internet, and returns to 4G by itself when 4G works again. While 4G works but is weak, Use backup Wi-Fi now moves the router to one of them until you click Back to 4G."
+expect "the description says the order" "$(q "$PAGE [data-lw=descr]")" "Wi-Fi networks this router may use for internet while 4G does not work. When 4G stops working, the router tries them in the order below within about 10 minutes, uses the first that gives internet, and returns to 4G by itself when 4G works again. While 4G works, Use backup Wi-Fi now moves the router to the first saved network that works, until you click Back to 4G."
 
 # --- an empty list ---------------------------------------------------------------------------------------------------------------------
 mount '{}'
