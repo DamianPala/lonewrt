@@ -5,7 +5,7 @@
       "ubus": { "lw-wifi-backup": ["read"] }
     },
     "write": {
-      "ubus": { "lw-wifi-backup": ["add", "remove", "move", "scan", "now"] }
+      "ubus": { "lw-wifi-backup": ["add", "remove", "move", "scan", "now", "back", "test"] }
     }
   }
 }

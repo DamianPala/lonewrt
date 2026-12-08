@@ -117,7 +117,7 @@ st.tech	Tech: {1} · RSRP {2} · SINR {3} · ping {4} · VPN handshake {5} · fr
 st.flash.low	💾 The router's storage is almost full, even after clearing old logs. Remove programs you installed yourself.
 st.v.ok	🟢 <b>Internet works</b>
 st.v.slow	🟠 <b>Internet works, but slow (2G backup)</b>
-st.v.lte	🟠 <b>Internet works (4G in backup mode)</b>
+st.v.lte	🟠 <b>Internet works (4G in 2G backup mode)</b>
 st.v.3g	🟠 <b>Internet works, but slower (3G backup)</b>
 st.v.backup	🟠 <b>Internet works (backup Wi-Fi {1})</b>
 st.v.down	🔴 <b>Internet does not work</b>
@@ -131,6 +131,8 @@ edge.what	Messages and email OK, video and calls no.
 edge.what.lte	The router returns to its normal 4G mode by itself.
 edge.what.3g	The router switches back to 4G by itself when it can.
 st.backup.what	4G down since {1}. The router returns to 4G by itself.
+st.manual.up	Chosen in LuCI. 4G works too.
+st.manual.down	Chosen in LuCI. 4G down since {1}.
 # balance
 bal.low	⚠️ Top up at least {1} {2}, or the data package will not renew.
 bal.msg	💶 <b>Balance: {1} {2}</b>
@@ -158,9 +160,11 @@ queue.drop.many	⚠️ The router could not reach Telegram for a long time and r
 out.back	🟢 Internet back after {1}\nDown since {2}, {3}.
 out.back.carry	Backup Wi-Fi carried the internet for {1}.
 backup.msg	🟠 Internet via backup Wi-Fi\nNetwork: {1}\n4G down since {2}.\nThe router returns to 4G by itself.
+manual.msg	🟠 Internet via backup Wi-Fi\nNetwork: {1}\nChosen in LuCI. The router stays on it until Back to 4G is clicked, the router restarts or this network stops working.
+manual.stopped	🟠 Backup Wi-Fi {1} stopped working. The router is back on 4G.
 edge.msg	🟠 Internet slow: switched to 2G backup\n{1}\n4G down since {2}, the router keeps trying to bring it back.\n(/alerts 2g off turns this message off)
-edge.msg.lte	🟠 Internet works (4G in backup mode)\n{1}\nThe router switched to backup mode during the outage that began {2}.\n(/alerts 2g off turns this message off)
-edge.msg.3g	🟠 Internet works, but slower (3G backup)\n{1}\nThe router switched to backup mode during the outage that began {2}.\n(/alerts 2g off turns this message off)
+edge.msg.lte	🟠 Internet works (4G in 2G backup mode)\n{1}\nThe router switched to 2G backup mode during the outage that began {2}.\n(/alerts 2g off turns this message off)
+edge.msg.3g	🟠 Internet works, but slower (3G backup)\n{1}\nThe router switched to 2G backup mode during the outage that began {2}.\n(/alerts 2g off turns this message off)
 # /alerts
 alerts.head	🔔 <b>Automatic messages</b>
 alerts.l.sms	New SMS
@@ -289,7 +293,6 @@ st.started	⏱ Speed test started, result in about 60 s.
 st.running	⏳ A speed test is already running, the result comes in a moment.
 st.skipped	🟠 Speed test skipped: the router is on the slow 2G backup.\n/status shows the details.
 st.skipped.3g	🟠 Speed test skipped: the router is on the 3G backup.\n/status shows the details.
-st.skipped.backup	🟠 The speed test measures 4G, and 4G is down now.\n/status shows the details.
 st.res	🚀 <b>Speed test: {1}</b>\n\n⬇️ Download: {2}\n⬆️ Upload: {3}\n📶 Ping: {4}\n{5}
 st.jitter	{1} (jitter {2} ms)
 st.v.fast	fast
@@ -303,6 +306,7 @@ st.e.vslow	❌ Enough for messages only
 st.prev	Previous today: {1} ⬇️ / {2} ⬆️ ({3})
 st.server	Server: {1}
 st.server.mb	Server: {1} · ~{2} MB used
+st.through	Through backup Wi-Fi {1}
 st.dist	{1} ({2} km)
 st.fail.time	❌ Speed test failed: it did not finish in time.
 st.fail.srv	❌ Speed test failed: no speedtest.net server answered.

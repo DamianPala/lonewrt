@@ -83,7 +83,7 @@ lw_expect_eq "$(status | sed -n 1p)" "🔴 <b>Internet does not work</b>" "no ba
 bk_on 'Café Wi-Fi' "$start" 1
 lw_expect_eq "$(sms_status)" "Home router: internet OK (backup Wi-Fi). 4G down since 14:20. Self-repair step 3 of 6, cause: modem not responding. Signal fair." \
     "the SMS reply"
-case $(sms_status) in *Caf* | *'No backup'*) lw_fail "the name or a backup line in the SMS: $(sms_status)" ;; esac
+case $(sms_status) in *Caf* | *'2G backup'*) lw_fail "the name or a backup line in the SMS: $(sms_status)" ;; esac
 # no clock: the length of the failure instead of a start
 ntp_off
 case $(sms_status) in 'Home router: internet OK (backup Wi-Fi). 4G down for '*) ;; *) lw_fail "SMS without a clock: $(sms_status)" ;; esac
@@ -103,15 +103,34 @@ bk_off
 rec_state 7 2 hang
 case $(sms_status) in 'Home router: internet DOWN since '*) ;; *) lw_fail "SMS without a backup network: $(sms_status)" ;; esac
 
-# --- the bot's /speedtest (R129)
+# --- the bot's /speedtest over the backup network (R129, D425): no refusal, the network in the result,
+# no byte count of the cellular device, whatever the failure and the radio say
 bk_on 'Cafe Wi-Fi' "$start" 1
-rm -f /etc/wwan-recover.state
+rec_state 7 2 hang
+: >/tmp/lw-edge
+st_json 31.4 12.2 28 5
+echo 1000 >"$T/wwan0/rx"
+echo 500 >"$T/wwan0/tx"
 calls=$(st_calls)
-n=$(sent)
-tg_push "$TG_CHAT" /speedtest
-pass
-lw_expect_eq "$(sent)" $((n + 1)) "one answer to /speedtest"
-lw_expect_eq "$(last_text | head -n 1)" "🟠 The speed test measures 4G, and 4G is down now." "the refusal"
-lw_expect_eq "$(st_calls)" "$calls" "the tool did not run"
-[ ! -e /tmp/lw-notify/speedtest.pid ] || lw_fail "a test was started"
+st_run
+lw_expect_eq "$(st_calls)" $((calls + 1)) "the tool ran while a backup network is in use"
+case $(last_text) in *'The speed test measures'*) lw_fail "a refusal: $(last_text)" ;; esac
+r=$(last_text)
+lw_expect_eq "$(printf '%s\n' "$r" | sed -n 1p)" "🚀 <b>Speed test: OK</b>" "the verdict"
+lw_expect_eq "$(printf '%s\n' "$r" | grep -c '^Through backup Wi-Fi Cafe Wi-Fi$')" 1 "the network in the result"
+case $r in *'used'*) lw_fail "a byte count of wwan0 over the backup network: $r" ;; esac
+lw_expect_eq "$(printf '%s\n' "$r" | grep -A1 '^Through' | tail -n 1 | cut -c1-7)" Server: "the server line follows"
+# the name is literal text
+bk_on '<b>Home & "Away"</b>' "$start" 1
+st_run
+r=$(last_text)
+lw_expect_eq "$(plain_of "$(printf '%s\n' "$r" | grep '^Through')")" 'Through backup Wi-Fi <b>Home & "Away"</b>' "hostile name"
+expect_all_html
+# the network is left in the middle of a test: the result is the plain one, with its bytes
+bk_off
+lw_net up down
+rm -f /etc/wwan-recover.state /tmp/lw-edge
+echo 1000 >"$T/wwan0/rx"
+st_run
+case $(last_text) in *'Through backup'*) lw_fail "through a network that was left: $(last_text)" ;; esac
 echo ok

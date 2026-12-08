@@ -6,11 +6,13 @@
 #   state   one JSON line, exit 0. `ok` is false only when jshn is missing (code state_error). Otherwise
 #             {"ok":true,"code":"state","available":bool,"reason":R,"running":bool,"by":B,"result":{...}}
 #           R is empty when a test may start, else the first case of R114a that applies, as a code:
-#           unreadable, running, backup (a backup Wi-Fi network is in use, R129), edge, edge_3g, failure,
-#           no_signal. B is "luci", "bot" or empty (who started the test that runs). `result` is there
-#           when a test of this boot has ended, whoever started it:
+#           unreadable, running, edge, edge_3g, failure, no_signal (while a backup Wi-Fi network is in use
+#           the last three but no_signal do not apply, R129). B is "luci", "bot" or empty (who started the test that runs). `result` is there
+#           when a test of this boot has ended, whoever started it ("backup_hex": the name of the backup
+#           network in use now, in hex, "" without one, for the note of R129):
 #             status ok|fail, at "YYYY-MM-DD HH:MM" of its start ("" without a synced clock), today bool,
 #             download/upload/ping/jitter/distance/used_mb whole numbers or null, server "" or "<name>",
+#             through_hex "" or the name of the backup Wi-Fi network the test went through, in hex (R129),
 #             reason timeout|error|gone, net_ping "" | down | up | <ms>, prev {at "HH:MM", download, upload}
 #             (the good test of the same day before it, R114b). A worker of LuCI that died without a result
 #             shows as a failure `gone`. It only reads files and writes nothing (R109d).
@@ -60,9 +62,10 @@ unreadable() {
     return 1
 }
 
-# in_failure: the link repair holds a failure (R21d, R114a case 4)
+# in_failure: the link repair holds a failure (R21d, R114a case 4). R129: not while a backup network carries
 in_failure() {
     [ -f "$NT_RECOVER_STATE" ] || return 1
+    ! lw_link_backup_hex >/dev/null || return 1
     if [ -e "$NT_EDGE" ] && [ "$(nt_edge_radio)" = lte ] &&
         [ "$(lw_link_get result "$LW_LINK_STATUS")" = online ]; then
         return 1
@@ -96,8 +99,6 @@ gate() {
 refusal() {
     if unreadable; then echo unreadable; return; fi
     if nt_st_busy; then echo running; return; fi
-    # R129: right after a running test
-    if lw_link_backup_hex >/dev/null; then echo backup; return; fi
     backup_rc=0
     nt_st_backup_refusal || backup_rc=$?
     case $backup_rc in
@@ -119,7 +120,7 @@ add_int() {
 # pid file and no result: that is a failure `gone` of the test, not an old result
 load_result() {
     R_STATUS='' R_AT='' R_DL='' R_UL='' R_PING='' R_JITTER='' R_SPONSOR='' R_CITY='' R_DIST='' R_MB=''
-    R_REASON='' R_NETPING='' R_PREV=''
+    R_REASON='' R_NETPING='' R_PREV='' R_THROUGH=''
     if [ -f "$NT_RUN/speedtest.pid" ] && [ "$(nt_st_by)" = luci ] && ! nt_st_alive; then
         R_STATUS=fail R_REASON=gone
         R_AT=$(head -n 1 "$NT_RUN/speedtest.start" 2>/dev/null)
@@ -141,6 +142,7 @@ load_result() {
             reason) [ -n "$R_REASON" ] || R_REASON=$v ;;
             net_ping) [ -n "$R_NETPING" ] || R_NETPING=$v ;;
             prev) [ -n "$R_PREV" ] || R_PREV=$v ;;
+            through) [ -n "$R_THROUGH" ] || R_THROUGH=$v ;;
         esac
     done <"$NT_RUN/speedtest.shown"
 }
@@ -169,6 +171,8 @@ add_result() {
         add_int distance "$(nt_st_int "$R_DIST")"
         add_int used_mb "$(nt_st_num "$R_MB")"
         json_add_string server "$(server_name)"
+        case $R_THROUGH in *[!0-9a-f]*) R_THROUGH= ;; esac
+        json_add_string through_hex "$R_THROUGH"
         json_add_string reason ''
         json_add_string net_ping ''
         if [ -n "$R_PREV" ]; then
@@ -197,6 +201,7 @@ state() {
     json_add_string code state
     if [ -z "$code" ]; then json_add_boolean available 1; else json_add_boolean available 0; fi
     json_add_string reason "$code"
+    json_add_string backup_hex "$(lw_link_backup_hex 2>/dev/null || :)"
     if [ "$code" = running ]; then
         json_add_boolean running 1
         if [ "$(nt_st_by)" = luci ]; then json_add_string by luci; else json_add_string by bot; fi
@@ -227,7 +232,6 @@ start() {
         4) reply_code failure ;;
         5) reply_code no_signal ;;
         6) reply_code edge_3g ;;
-        7) reply_code backup ;;
         3) reply_code unreadable ;;
         *) reply_code state_error ;;
     esac

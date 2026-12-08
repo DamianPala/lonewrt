@@ -83,7 +83,7 @@ grep -q '\.catch(' "$LIB" || lw_fail "the reader can reject (R110a)"
 for t in 'Internet status unavailable' "The router\\'s status cannot be read right now." 'Checking the connection after startup' \
     'This can take up to 10 minutes.' 'Internet does not work' 'SIM PIN required. ' 'Open WWAN settings' ' to enter it.' \
     'The SIM card is not ready. Check the card.' 'Internet works, but slow (2G backup)' \
-    'Internet works (4G in backup mode)' 'The router returns to its normal 4G mode by itself.' \
+    'Internet works (4G in 2G backup mode)' 'The router returns to its normal 4G mode by itself.' \
     'Internet works, but slower (3G backup)' \
     'The router switches back to 4G by itself when it can.' \
     'The router could not reconnect by itself. If you are near it, unplug it for 10 seconds, then plug it back in.' \

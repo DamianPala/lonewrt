@@ -34,6 +34,9 @@ lw_expect_eq "$(field 'networks[*].name' | tr '\n' ',' | sed 's/,$//')" 'Hot spo
 lw_expect_eq "$(field 'networks[*].signal' | tr '\n' ',' | sed 's/,$//')" 'Good,Fair,Fair,Fair,Weak'
 lw_expect_eq "$(field 'networks[*].security' | tr '\n' ',' | sed 's/,$//')" 'open,tkip,psk-sae,enterprise,wep'
 lw_expect_eq "$(field 'networks[2].saved')" true
+# R118c: dBm and the iwinfo quality (dBm + 110 within 0 to 70) per network, for the page's own bars
+lw_expect_eq "$(field 'networks[*].dbm' | tr '\n' ',' | sed 's/,$//')" '-65,-73,-79,-80,-81' "dBm per network"
+lw_expect_eq "$(field 'networks[*].quality' | tr '\n' ',' | sed 's/,$//')" '45,37,31,30,29' "quality per network"
 
 rm "$scan_dir/calls"
 lw_wifi_backup_scan_saved >"$T/scan"

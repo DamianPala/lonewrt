@@ -1,8 +1,9 @@
-# R129: the speed test measures cellular only. While a backup network is in use the program behind
-# the LuCI section refuses in `state` and in `start` with the code `backup` (the page shows `The speed
-# test measures 4G, and 4G is down now.`), right after a test that is running and before every other
-# case of R114a (2G, 3G, a failure, no signal); the bot's /speedtest refuses the same way, also when
-# LuCI's test is the one that runs it first. A refusal runs no tool and writes nothing to the chat.
+# R129, D425: while a backup network is in use the speed test is not refused. The program behind the LuCI
+# section answers `state` as available and `start` runs the tool whatever the repair says (a failure, 2G,
+# 3G, no first check of the boot: the refusals of R114a do not apply, the traffic goes through the backup
+# network); the result carries the network the test went through, in hex, and no count of data used
+# (`wwan0` was not the road); a test that started before the network was joined is the plain one; the
+# bot's /speedtest answers the same way and a running test still comes first.
 # shellcheck source=tests/lib.sh
 . /fw/tests/lib.sh
 # shellcheck source=tests/notify/helpers.inc
@@ -24,12 +25,6 @@ act() {
 jv() { jsonfilter -s "$OUT" -e "$1" || :; }
 state() { act state; lw_expect_eq "$RC" 0 "state: exit"; }
 start() { act start; lw_expect_eq "$RC" 0 "start: exit"; }
-refused() {
-    calls_before=$(st_calls)
-    start
-    lw_expect_eq "$(jv '@.ok')|$(jv '@.code')" "false|$1" "start refused: $1"
-    lw_expect_eq "$(st_calls)" "$calls_before" "a refused start ($1) ran the tool"
-}
 bk_on() {
     printf 'time=%s\nresult=%s\nnetwork=%s\nradio=%s\n' "$(cat "$T/wall")" "${2:-offline}" "${1:-LTE}" "${3:-unknown}" \
         >/tmp/lw-link.status
@@ -37,76 +32,88 @@ bk_on() {
         >>/tmp/lw-link.status
 }
 workers() { pgrep -f 'lw-speedtest-action run|stubs/speedtest|sleep 3601|timeout --foreground' >/dev/null; }
+lw_done() {
+    _i=0
+    while workers && [ "$_i" -lt 30 ]; do
+        sleep 1
+        _i=$((_i + 1))
+    done
+    ! workers || lw_fail "the worker did not end"
+}
+# runs: a start that is accepted, the tool runs, the result is there
+runs() {
+    calls_before=$(st_calls)
+    start
+    lw_expect_eq "$(jv '@.ok')|$(jv '@.code')" "true|started" "start over backup: $1"
+    lw_done
+    lw_expect_eq "$(st_calls)" $((calls_before + 1)) "the tool ran: $1"
+    state
+    lw_expect_eq "$(jv '@.result.status')" ok "a good result: $1"
+}
 
 echo '2026-11-07_11:20:00 zsnt=6 net=LTE loss=0%' >"$SIGLOG"
-state
-lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "true|" "a test may start without a backup network"
+st_json 31.4 12.2 28 5
+echo 100000000 >"$T/wwan0/rx"
+echo 50000000 >"$T/wwan0/tx"
 
-# in use: refused in the state and in the start
+# in use, down on LTE: available and the result carries the network
 bk_on
 state
-lw_expect_eq "$(jv '@.available')|$(jv '@.reason')|$(jv '@.running')" "false|backup|false" "state while a backup network is in use"
-refused backup
-# before every later case of R114a
+lw_expect_eq "$(jv '@.available')|$(jv '@.reason')|$(jv '@.running')" "true||false" "state while a backup network is in use"
+runs "the network is in use"
+lw_expect_eq "$(jv '@.result.through_hex')" 43616665 "the network the test went through"
+lw_expect_eq "$(jv '@.result.used_mb')" "" "no data used from wwan0"
+lw_expect_eq "$(jv '@.result.download')|$(jv '@.result.upload')" "31|12" "the speeds"
+
+# none of R114a's other refusals applies while it is in use
 printf 'cycles=2\nreboots=0\nclass=hang\npassive=0\n' >"$FAIL_STATE"
 state
-lw_expect_eq "$(jv '@.reason')" backup "before a failure"
-refused backup
+lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "true|" "a failure going on"
+runs "a failure"
 : >"$EDGE"
 state
-lw_expect_eq "$(jv '@.reason')" backup "before 2G"
-refused backup
+lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "true|" "on 2G"
+runs "2G"
 bk_on EDGE online 3g
 state
-lw_expect_eq "$(jv '@.reason')" backup "before 3G"
-refused backup
+lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "true|" "on 3G"
+runs "3G"
+# the one refusal that stays is the first check of the boot (no signal reading yet): R129 drops the
+# refusals of 2G, 3G and a failure, not this one
 rm -f "$SIGLOG" "$FAIL_STATE" "$EDGE"
 state
-lw_expect_eq "$(jv '@.reason')" backup "before the first check of the boot"
-refused backup
-
-# after a test that is running (R114a: right after it): the running test wins
+lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "false|no_signal" "before the first check of the boot"
 echo '2026-11-07_11:20:00 zsnt=6 net=LTE loss=0%' >"$SIGLOG"
-rm -f /tmp/lw-link.status
-st_mode hang
-start
-lw_expect_eq "$(jv '@.code')" started "a test starts without a backup network"
-workers || lw_fail "no test runs"
+
+# the bot: no refusal, the network in the result, no bytes
+echo '2026-11-07_11:20:00 zsnt=6 net=LTE loss=0%' >"$SIGLOG"
 bk_on
+passes 2
+calls=$(st_calls)
+st_run
+lw_expect_eq "$(st_calls)" $((calls + 1)) "the bot ran the tool"
+case $(last_text) in *'4G is down now'*) lw_fail "the bot refused: $(last_text)" ;; esac
+case $(last_text) in *'Through backup Wi-Fi Cafe'*) ;; *) lw_fail "the bot's result lacks the network: $(last_text)" ;; esac
+case $(last_text) in *'used'*) lw_fail "the bot counted bytes of wwan0: $(last_text)" ;; esac
+
+# a running test still comes first
+st_mode hang
+rm -f /tmp/lw-notify/speedtest.result* /tmp/lw-notify/speedtest.msg*
+start
+lw_expect_eq "$(jv '@.code')" started "a test starts"
+workers || lw_fail "no test runs"
 state
 lw_expect_eq "$(jv '@.reason')|$(jv '@.running')" "running|true" "a running test comes first"
-refused running
-passes 2
-tg_push "$TG_CHAT" /speedtest
-pass
-lw_expect_eq "$(last_text)" "⏳ A speed test is already running, the result comes in a moment." \
-    "the bot too: a running test comes first"
-# the test ends; the refusal is then the backup one
+act start
+lw_expect_eq "$(jv '@.code')" running "a second start while one runs"
 kill $(pgrep -f 'sleep 3601') 2>/dev/null || :
-i=0
-while workers && [ "$i" -lt 30 ]; do
-    sleep 1
-    i=$((i + 1))
-done
-rm -f /tmp/lw-notify/speedtest.pid /tmp/lw-notify/speedtest.by /tmp/lw-notify/speedtest.result* \
-    /tmp/lw-notify/speedtest.msg*
-state
-lw_expect_eq "$(jv '@.reason')" backup "after the test"
+lw_done
 
-# the bot refuses the same way, behind a running test only
+# the network is left: the plain test again, with its bytes and no network
+rm -f /tmp/lw-link.status /tmp/lw-notify/speedtest.pid /tmp/lw-notify/speedtest.by
 st_mode ok
-# the message about the backup network (R127) goes first; the refusal is the one after it
-passes 2
-n=$(sent)
-calls=$(st_calls)
-tg_push "$TG_CHAT" /speedtest
-pass
-lw_expect_eq "$(sent)" $((n + 1)) "one answer"
-lw_expect_eq "$(last_text | head -n 1)" "🟠 The speed test measures 4G, and 4G is down now." "the bot's refusal"
-lw_expect_eq "$(st_calls)" "$calls" "the bot ran no tool"
-
-# the network is left: the section works again
-rm -f /tmp/lw-link.status
-state
-lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "true|" "after the backup network is left"
+echo 100000000 >"$T/wwan0/rx"
+echo 50000000 >"$T/wwan0/tx"
+runs "after the network is left"
+lw_expect_eq "$(jv '@.result.through_hex')" "" "no network on a plain test"
 echo ok

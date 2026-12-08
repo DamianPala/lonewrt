@@ -14,7 +14,7 @@ set -eu
 # move takes direction "up" or "down". read/scan take no fields.
 
 case "$#:${1:-}" in
-    1:*|2:scan-saved|2:scan-round) ;;
+    1:*|2:scan|2:scan-saved|2:scan-round) ;;
     *) set -- invalid ;;
 esac
 # shellcheck source=src/files/usr/lib/lw/wifi-backup.sh
@@ -47,7 +47,8 @@ case "$1" in
             printf '%s\n' '{"ok":false,"error":"list-unreadable"}'
         ;;
     scan|scan-saved)
-        limit=29
+        # R131j: a test scans once for up to 25 s, which it passes as the second word
+        limit=${2:-29}
         [ "$1" = scan ] || limit=${2:-89}
         case "$limit" in ''|0*|*[!0-9]*|????*) exit 2 ;; esac
         /usr/bin/ucode "$engine" "$1" "$limit" 2>/dev/null ||

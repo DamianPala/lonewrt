@@ -93,7 +93,7 @@ hist "{ state: 'open', start: { at: 1799999000, local: '2027-01-15 07:43', appro
 expect "going on" "$(section_rows history | tr '|' '\n' | head -n 1)" "Last outage=Now, since 07:43"
 hist "{ state: 'open', start: { at: 1799999000, local: '2027-01-15 07:43', approx: true }, dur: 0, dur_approx: false, restarts: 1 }" "network: 'EDGE'"
 expect "going on, on 2G, ~" "$(section_rows history | tr '|' '\n' | head -n 1)" "Last outage=Now, since ~07:43 (on 2G)"
-for pair in 'lte|on 4G backup' '3g|on 3G'; do
+for pair in 'lte|on 4G in 2G backup mode' '3g|on 3G'; do
     hist "{ state: 'open', start: { at: 1799999000, local: '2027-01-15 07:43', approx: true } }" \
         "network: 'EDGE', radio: '${pair%%|*}'"
     expect "ongoing outage on ${pair%%|*}" "$(section_rows history | tr '|' '\n' | head -n 1)" \

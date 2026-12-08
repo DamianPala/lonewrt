@@ -1435,6 +1435,15 @@ nt_back_carry_line() {
 # Telegram shows what the network is called and never parses it (R37g, R39f).
 nt_backup_name() {
     _bnh=$(lw_link_backup_hex) || return 1
+    nt_backup_name_of "$_bnh"
+}
+
+# nt_backup_name_of HEX (R129, R131h): the same for a name in hex that comes from a file of the repair or of
+# a test; exit 1 when the value is no name.
+nt_backup_name_of() {
+    _bnh=$1
+    case $_bnh in '' | *[!0-9a-f]*) return 1 ;; esac
+    [ "${#_bnh}" -le 64 ] && [ $((${#_bnh} % 2)) -eq 0 ] || return 1
     _bnf=$(printf '%s' "$_bnh" | awk 'BEGIN { for (i = 0; i < 256; i++) v[sprintf("%02x", i)] = i }
         { for (i = 1; i < length($0); i += 2) printf "\\%03o", v[substr($0, i, 2)] }')
     # shellcheck disable=SC2059  # the octal escapes are the format
@@ -1463,6 +1472,10 @@ nt_backup_down() {
 # when the record opens while that network goes on, the mark moves to the record's id without a message
 # (R131b). No loop of its own: this runs in the pass the bot makes anyway (R130).
 nt_backup_tick() {
+    nt_manual_tick
+    # R131h: manual use has its own message; the one of R127 waits for the first network the router joins
+    # by itself, which sends it once for the failure
+    ! lw_link_backup_is_manual || return 0
     if ! lw_link_backup_hex >/dev/null; then
         # a click's message of this boot (RAM) covers its failure until no failure is counted any more
         case $(head -n 1 "$NT_RUN/backup_sent" 2>/dev/null) in backupdn*) ;; *) return 0 ;; esac
@@ -1489,6 +1502,34 @@ nt_backup_tick() {
     nt_recover_read || :
     nt_outage_queue backup backup_sent "backup$_bk_id" "$_bk_id" \
         "$(nt_t backup.msg "$(nt_backup_name)" "$(nt_backup_down)")" 8>"$NT_RUN/queue.lock"
+}
+
+# nt_manual_queue KEY TEXT MARKFILE MARK: R131h. Queues the message under the lock of the hotplug flusher and
+# marks it; nothing is queued twice and a message that did not fit the queue is tried again.
+nt_manual_queue() (
+    mkdir -p "$NT_RUN"
+    flock -n 8 || return 0
+    nt_in_queue "$1" || nt_enqueue "$1" "$2" || return 0
+    printf '%s\n' "$4" >"$3"
+) 8>"$NT_RUN/queue.lock"
+
+# nt_manual_tick (R131h): one message per start of manual use, and one when the network in manual use stopped
+# working while 4G worked. Both marks live in RAM: manual use does not survive a restart. The first is named by
+# the network and the time it began, the second by the uptime at which the repair wrote it.
+nt_manual_tick() {
+    if lw_link_backup_is_manual; then
+        _mt=$(lw_link_backup_hex):$(lw_link_get backup_since "$LW_LINK_STATUS")
+        if [ "$(head -n 1 "$NT_RUN/manual_sent" 2>/dev/null)" != "$_mt" ]; then
+            nt_manual_queue "manual$(lw_link_get backup_since "$LW_LINK_STATUS")" \
+                "$(nt_t manual.msg "$(nt_backup_name)")" "$NT_RUN/manual_sent" "$_mt"
+        fi
+    fi
+    [ -f "$LW_LINK_STOPPED" ] || return 0
+    _ms=$(lw_link_get up "$LW_LINK_STOPPED")
+    lw_link_number "$_ms" || return 0
+    [ "$(head -n 1 "$NT_RUN/stopped_sent" 2>/dev/null)" != "$_ms" ] || return 0
+    _mn=$(nt_backup_name_of "$(lw_link_get ssid "$LW_LINK_STOPPED")") || return 0
+    nt_manual_queue "manualstop$_ms" "$(nt_t manual.stopped "$_mn")" "$NT_RUN/stopped_sent" "$_ms"
 }
 
 # R40c: an open record survives EDGE entries in several different boots.

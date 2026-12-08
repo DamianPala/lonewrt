@@ -156,7 +156,7 @@ function outageText(info) {
 		if (lwi.backupActive(info))
 			backup = ' (on backup Wi-Fi)';
 		else if (info.network === 'EDGE')
-			backup = info.radio === 'lte' ? ' (on 4G backup)' : info.radio === '3g' ? ' (on 3G)' : ' (on 2G)';
+			backup = info.radio === 'lte' ? ' (on 4G in 2G backup mode)' : info.radio === '3g' ? ' (on 3G)' : ' (on 2G)';
 		return 'Now, since ' + (same ? lwi.hhmm(o.start) : lwi.when(o.start, now)) + backup;
 	}
 	if (o.state !== 'closed')

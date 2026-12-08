@@ -11,7 +11,7 @@ const security_types = ['open', 'psk', 'sae', 'psk-sae'];
 const outcomes = [
     'In use', 'Trying now', 'Worked last time', 'Not tried yet', 'Not in range',
     'Too weak', 'Wrong password', 'Could not connect', 'Same address range as this router',
-    'No internet', 'Needs a sign-in page'
+    'No internet', 'Needs a sign-in page', 'Test passed'
 ];
 
 function failure(word) {
@@ -115,8 +115,35 @@ function click_state() {
     };
 }
 
+// R131g, R131j: the page polls the outcome of a leave and of a test; nothing but their state leaves.
+function job_state(name, results) {
+    const file = parse(fs.readfile(run + name, 256));
+    if (type(file) != 'object' || !(file.state in ['running', 'done']))
+        return { state: 'none', result: '', ssid_hex: '', at: 0 };
+    return {
+        state: file.state,
+        result: file.result in results ? file.result : '',
+        ssid_hex: type(file.ssid_hex) == 'string' && !name_error(file.ssid_hex) ? file.ssid_hex : '',
+        at: type(file.at) == 'int' && file.at > 0 ? file.at : 0
+    };
+}
+
+// R128a, R131f: the RAM record of the network in use, written by the repair and the click's worker.
+function in_use_record() {
+    const record = {};
+    for (let line in split(fs.readfile('/tmp/lw-link.backup', 4096) ?? '', '\n')) {
+        const eq = index(line, '=');
+        if (eq > 0)
+            record[substr(line, 0, eq)] = substr(line, eq + 1);
+    }
+    const id = record.ssid;
+    return type(id) == 'string' && !name_error(id) ? { id, manual: record.manual == '1' } : { id: '', manual: false };
+}
+
 function read_list(list) {
     const state = runtime();
+    const record = in_use_record();
+    const leaving = !!fs.lstat(run + 'withdrawing') || !!fs.lstat(run + 'back-requested');
     const networks = [];
     for (let entry in list ?? []) {
         const outcome = state.outcomes?.[entry.ssid_hex];
@@ -126,7 +153,12 @@ function read_list(list) {
             outcome: outcome in outcomes ? outcome : 'Not tried yet'
         });
     }
-    return { ok: true, readable: list != null, trying: state.trying === true, click: click_state(), networks };
+    return {
+        ok: true, readable: list != null, trying: state.trying === true, click: click_state(), networks,
+        active: leaving ? null : (state.active ?? null), in_use: record.id, manual: record.manual, leaving,
+        back: job_state('back.json', ['ok', 'failed', 'busy']),
+        test: job_state('test.json', ['passed', 'failed', 'error'])
+    };
 }
 
 function cleanup() {
@@ -291,8 +323,10 @@ function merge_scan(best, results, saved) {
         const id = hexenc(bss.ssid);
         if (best[id] && best[id].dbm >= bss.signal)
             continue;
+        // R118c: iwinfo's quality is dBm + 110 held between 0 and 70; the page draws LuCI's icon from it
         best[id] = {
             ssid_hex: id, name: display_name(id), dbm: bss.signal, saved: id in saved,
+            quality: max(0, min(70, bss.signal + 110)),
             signal: bss.signal >= -65 ? 'Good' : (bss.signal >= -80 ? 'Fair' : 'Weak'),
             security: scan_security(bss.encryption)
         };

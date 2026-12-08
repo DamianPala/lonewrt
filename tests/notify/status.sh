@@ -149,14 +149,16 @@ s=$(status)
 lw_expect_eq "$(printf '%s\n' "$s" | sed -n 1,2p)" "🟠 <b>Internet works, but slow (2G backup)</b>
 Messages and email OK, video and calls no." "EDGE verdict"
 lw_expect_eq "$(line_of "$s" '📶')" "📶 Signal: unknown (2G)" "EDGE signal"
-for pair in 'lte|Internet works (4G in backup mode)' '3g|Internet works, but slower (3G backup)'; do
+for pair in 'lte|Internet works (4G in 2G backup mode)' '3g|Internet works, but slower (3G backup)'; do
     printf 'network=EDGE\nradio=%s\n' "${pair%%|*}" >/tmp/lw-link.status
     s=$(status)
     case $(printf '%s\n' "$s" | sed -n '1p') in
         *"${pair#*|}"*) ;;
         *) lw_fail "backup verdict: $s" ;;
     esac
-    case $s in *'2G'*) lw_fail "backup verdict or signal reports 2G: $s" ;; esac
+    # R131k: the verdict names the mode `2G backup mode` on lte; the signal line never says 2G here
+    case $(line_of "$s" '📶') in *'2G'*) lw_fail "signal reports 2G: $s" ;; esac
+    case $s in *'2G'*) [ "${pair%%|*}" = lte ] || lw_fail "backup verdict reports 2G: $s" ;; esac
 done
 rm -f /tmp/lw-link.status
 # EDGE and no internet is red

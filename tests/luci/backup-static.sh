@@ -39,7 +39,7 @@ lw_expect_eq "$(jsonfilter -i "$MENU" -e '@[*]' | wc -l | tr -d ' ')" 1 "one men
 # the ACL: ubus only, exact method names; reads in read, everything that changes something in write (runbook 13.2)
 [ -n "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].description")" ] || lw_fail "the ACL file has no group $GROUP"
 lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].read.ubus['$GROUP'][*]" | tr '\n' ' ')" "read " "read: the one method that only reads"
-lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write.ubus['$GROUP'][*]" | tr '\n' ' ')" "add remove move scan now " "write: the methods that change something or start something"
+lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write.ubus['$GROUP'][*]" | tr '\n' ' ')" "add remove move scan now back test " "write: the methods that change something or start something"
 lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].read" | jsonfilter -e '@[*]' | wc -l | tr -d ' ')" 1 "read has the ubus part only"
 lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write" | jsonfilter -e '@[*]' | wc -l | tr -d ' ')" 1 "write has the ubus part only"
 ! grep -qE '"(file|cgi-io|uci)"' "$ACL" || lw_fail "the ACL grants a file, an exec or uci (the page talks to the plugin only)"

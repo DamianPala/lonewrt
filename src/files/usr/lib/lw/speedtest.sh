@@ -107,9 +107,11 @@ nt_st_start() {
     echo "$!" >"$NT_RUN/speedtest.pid"
 }
 
-# R110b: use the sampled radio to distinguish the two backup refusals.
+# R110b: use the sampled radio to distinguish the two backup refusals. R129: while a backup network is in
+# use the test measures it, so the refusals for 2G and 3G do not apply.
 nt_st_backup_refusal() {
     [ -e "$NT_EDGE" ] || return 0
+    ! lw_link_backup_hex >/dev/null || return 0
     case $(nt_edge_radio) in
         lte) return 0 ;;
         3g) return 6 ;;
@@ -118,8 +120,8 @@ nt_st_backup_refusal() {
 }
 
 # nt_st_launch bot|luci [GATE]: the one way to start a test (R41c, R114b). Under one lock it refuses
-# while a test runs or its result has not been picked up (exit 1), while a backup Wi-Fi network is in use
-# (exit 7, R129), or on 2G/unknown (exit 2) or 3G (exit 6) backup, then runs
+# while a test runs or its result has not been picked up (exit 1), or on 2G/unknown (exit 2) or 3G (exit 6)
+# backup unless a backup Wi-Fi network is in use (R129), then runs
 # GATE, a function whose non-zero exit is the refusal (LuCI's other cases), and starts the worker.
 # Exit 3: the state directory or the lock cannot be used.
 nt_st_launch() (
@@ -127,9 +129,6 @@ nt_st_launch() (
     exec 8>"$NT_RUN/speedtest.lock" || exit 3
     flock -n 8 || exit 1
     nt_st_busy && exit 1
-    # R129: the test measures 4G, which is down while a backup network is in use; it comes right after a
-    # running test and before the cases of 2G and 3G
-    ! lw_link_backup_hex >/dev/null || exit 7
     nt_st_backup_refusal || exit "$?"
     if [ -n "${2:-}" ]; then
         _slg=0
@@ -147,7 +146,6 @@ nt_speedtest_cmd() {
         0) nt_send "$(nt_t st.started)" ;;
         2) nt_send "$(nt_t st.skipped)" ;;
         6) nt_send "$(nt_t st.skipped.3g)" ;;
-        7) nt_send "$(nt_t st.skipped.backup)" ;;
         *) nt_send "$(nt_t st.running)" ;;
     esac
 }
@@ -210,10 +208,13 @@ nt_st_run() {
     _sout=$NT_RUN/speedtest.out
     _serr=$NT_RUN/speedtest.err
     _sb0=$(nt_st_bytes)
+    # R129: the network the test went through, when one backup network carried it from start to end
+    _sth0=$(lw_link_backup_hex) || _sth0=
     _src=0
     timeout --foreground -k 2 "$NT_ST_LIMIT" speedtest --output json </dev/null \
         >"$_sout" 2>"$_serr" || _src=$?
     _sb1=$(nt_st_bytes)
+    _sth1=$(lw_link_backup_hex) || _sth1=
     # the banner, if any, is not JSON; the answer is the last line that starts with "{"
     _sj=$(grep '^[[:space:]]*{' "$_sout" 2>/dev/null | tail -n 1)
     _sdl=$(nt_st_num "$(printf '%s\n' "$_sj" | jsonfilter -e '@.download_mbit' 2>/dev/null)")
@@ -223,7 +224,10 @@ nt_st_run() {
     } >"$NT_RUN/speedtest.raw" 2>/dev/null
     rm -f "$_sout" "$_serr"
     if [ "$_src" = 0 ] && [ -n "$_sdl" ]; then
-        nt_st_write_ok "$_sj" "$_sdl" "$_sb0" "$_sb1"
+        # D425: no data used on wwan0 for a test that ran over a backup network, even for part of it
+        if [ -n "$_sth0$_sth1" ]; then _sb0='' _sb1=''; fi
+        [ "$_sth0" = "$_sth1" ] || _sth0=''
+        nt_st_write_ok "$_sj" "$_sdl" "$_sb0" "$_sb1" "$_sth0"
     else
         nt_st_write_fail "$_src"
     fi
@@ -238,7 +242,7 @@ nt_st_jget() {
     printf '%s\n' "$1" | jsonfilter -e "@.$2" 2>/dev/null
 }
 
-# nt_st_write_ok JSON DOWNLOAD BYTES_BEFORE BYTES_AFTER
+# nt_st_write_ok JSON DOWNLOAD BYTES_BEFORE BYTES_AFTER [THROUGH_HEX]
 nt_st_write_ok() {
     _smb=
     if [ -n "$3" ] && [ -n "$4" ]; then
@@ -257,6 +261,8 @@ nt_st_write_ok() {
         printf 'city_t=%s\n' "$(nt_st_plain "$(nt_st_jget "$1" server.name)")"
         printf 'dist=%s\n' "$(nt_st_num "$(nt_st_jget "$1" server.distance)")"
         printf 'mb=%s\n' "$_smb"
+        # R129: the backup network the test went through, as its name in hex
+        [ -z "$5" ] || printf 'through=%s\n' "$5"
     } | lw_write_atomic "$NT_RUN/speedtest.result"
 }
 
@@ -319,6 +325,11 @@ nt_st_ok_text() {
         "$(nt_st_unit "$(nt_st_get ul)" unit.mbit)" "$_sp" "$_se")"
     if nt_st_last && [ -n "$1" ] && [ "${NT_ST_AT%% *}" = "${1%% *}" ]; then
         printf '%s\n' "$(nt_t st.prev "$NT_ST_DL" "$NT_ST_UL" "${NT_ST_AT#* }")"
+    fi
+    # R129, D425: the network the test went through, above the server line
+    _sth=$(nt_st_get through)
+    if [ -n "$_sth" ] && _stn=$(nt_backup_name_of "$_sth"); then
+        printf '%s\n' "$(nt_t st.through "$_stn")"
     fi
     nt_st_server
 }

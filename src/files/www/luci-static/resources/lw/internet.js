@@ -145,7 +145,7 @@ return baseclass.extend({
 		case 4:
 			cls = 'lwi-warn';
 			if (d.radio === 'lte') {
-				head = 'Internet works (4G in backup mode)';
+				head = 'Internet works (4G in 2G backup mode)';
 				more = ['The router returns to its normal 4G mode by itself.'];
 			} else {
 				head = d.radio === '3g' ? 'Internet works, but slower (3G backup)' : 'Internet works, but slow (2G backup)';

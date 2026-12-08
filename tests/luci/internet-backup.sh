@@ -57,6 +57,52 @@ status backup=5361766564 backup_since=$((W - 300)) down_since=1700000000 down_nt
 act
 lw_expect_eq "$(jv '@.backup.down.at')" $((W - 3 * 300)) "a pre-NTP time days off is replaced by the cycles"
 
+# R131f, R131i, R131g, R131j: a network in manual use. `manual` says so; with 4G working there is no time 4G
+# went down (time 0), and `lte_online` is what the page keys Back to 4G, Test and `4G works too` on
+status backup=5361766564 backup_since=$((W - 300)) backup_manual=1 down_since= down_ntp=
+act
+lw_expect_eq "$(jv '@.backup.active')|$(jv '@.backup.manual')" "true|true" "manual use"
+lw_expect_eq "$(jv '@.backup.down.at')|$(jv '@.backup.down.local')|$(jv '@.backup.down.approx')" "0||false" "no 4G down time"
+lw_expect_eq "$(jv '@.backup.since.at')" $((W - 300)) "carrying since"
+# the page's refresh must stay quiet with an empty or missing 4G down time (R131i)
+[ ! -s "$T/act.err" ] || lw_fail "an empty 4G down time wrote to stderr: $(cat "$T/act.err")"
+status backup=5361766564 backup_since=$((W - 300)) backup_manual=1
+act
+lw_expect_eq "$(jv '@.backup.down.at')" 0 "no 4G down line at all"
+[ ! -s "$T/act.err" ] || lw_fail "a missing 4G down time wrote to stderr: $(cat "$T/act.err")"
+status backup=5361766564 backup_since=$((W - 300)) backup_manual=1 down_since= down_ntp=
+act
+sed -i 's/^result=offline/result=online/; /^first_offline=/d' "$STATUS"
+act
+lw_expect_eq "$(jv '@.lte_online')|$(jv '@.backup.manual')" "true|true" "4G works, in manual use"
+lw_expect_eq "$(jv '@.row')" 7 "the row of a working internet"
+# 4G down while it is manual
+status backup=5361766564 backup_since=$((W - 300)) backup_manual=1 down_since=$((W - 600)) down_ntp=1
+act
+lw_expect_eq "$(jv '@.lte_online')|$(jv '@.backup.manual')" "false|true" "4G down, in manual use"
+lw_expect_eq "$(jv '@.backup.down.at')" $((W - 600)) "4G down since"
+# an automatic network is not manual, 4G offline
+status backup=5361766564 backup_since=$((W - 300)) down_since=$((W - 900)) down_ntp=1
+act
+lw_expect_eq "$(jv '@.lte_online')|$(jv '@.backup.manual')" "false|false" "automatic use"
+# a manual line with no network in use is nothing
+status backup_manual=1
+act
+lw_expect_eq "$(jv '@.backup.active')|$(jv '@.backup.manual')" "false|false" "manual without a network"
+# lte_online: online on LTE, in automatic mode only on radio lte; never on 2G or 3G, never offline
+for case_ in 'online LTE unknown|true' 'online EDGE lte|true' 'online EDGE 2g|false' 'online EDGE 3g|false' 'online EDGE unknown|false' 'offline LTE unknown|false'; do
+    set -- ${case_%|*}
+    printf 'time=%s\nresult=%s\nnetwork=%s\nradio=%s\n' "$((W - 60))" "$1" "$2" "$3" >"$STATUS"
+    act
+    lw_expect_eq "$(jv '@.lte_online')" "${case_#*|}" "lte_online for $case_"
+done
+printf 'time=%s\nresult=online\nnetwork=LTE\nradio=unknown\n' "$((W - 5000))" >"$STATUS"
+act
+lw_expect_eq "$(jv '@.lte_online')" false "a stale sample is no sample"
+rm -f "$STATUS"
+act
+lw_expect_eq "$(jv '@.lte_online')" false "no sample"
+
 # bad lines are no network: a name that is not hex, one too long, an empty one
 for bad in 'backup=Net;rm' 'backup=ABC' "backup=$(printf '%065d' 0)" 'backup='; do
     status "$bad" backup_since="$W" down_since="$W" down_ntp=1

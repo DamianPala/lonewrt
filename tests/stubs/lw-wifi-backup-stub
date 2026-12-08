@@ -6,7 +6,10 @@
 #   try-rc     the exit code of `try` (default 4, an empty list); 0 puts the network 5361766564 in use
 #   try-takes  seconds the uptime moves during `try`
 #   try-hold   while this file exists `try` waits for $LW_TEST/bk/release, writing its pid to try-pid
-#   check-rc   the exit code of `check` (default 0); 1 leaves the network and prints its hex
+#   check-rc   the exit code of `check` (default 0); 1 leaves the network and prints its hex; 6 is a failed
+#              check that `check hold` keeps (exit 6) and that a plain `check` leaves (as 1)
+#   test-word  the outcome `test HEX SECONDS` publishes for its network (default `Test passed`); it leaves
+#              no network in use and exits 0; test-rc overrides the exit code
 #   check-takes seconds the uptime moves during `check`
 #   leave-rc   the exit code of `leave` (default 0); a failed leave keeps the withdrawal mark, as B2's does
 # Every call is one line "UPTIME ARGS" in calls. Like the real one it holds no lock itself.
@@ -48,11 +51,22 @@ case ${1:-} in
             echo "$(($(lw_uptime) + $(cat "$B/check-takes"))).00 0.00" >"$LW_UPTIME_FILE"
         fi
         rc=$(rc_of check-rc 0)
+        if [ "$rc" = 6 ] && [ "${2:-}" != hold ]; then rc=1; fi
         if [ "$rc" = 1 ]; then
             left 'No internet'
             echo "$ACTIVE"
         fi
         exit "$rc"
+        ;;
+    test)
+        word=$(cat "$B/test-word" 2>/dev/null || echo 'Test passed')
+        if [ -e "$B/try-hold" ]; then
+            echo "$$" >"$B/try-pid"
+            while [ ! -e "$B/release" ]; do sleep 1; done
+        fi
+        printf '{"trying":false,"active":null,"outcomes":{"%s":"%s"}}\n' "${2:-$ACTIVE}" "$word" \
+            >"$RUN/outcomes.json"
+        exit "$(rc_of test-rc 0)"
         ;;
     leave)
         rc=$(rc_of leave-rc 0)

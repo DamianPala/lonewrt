@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # R110a and R112, under the wwan-recover cycle lock.
 # shellcheck disable=SC2034,SC2154 # shared with wwan-recover and link-records.sh
-RR_FIRST=/tmp/lw-link.first
+RR_FIRST=$LW_LINK_FIRST
 
 rr_sample() {
     rr_now=$(lw_link_wall)

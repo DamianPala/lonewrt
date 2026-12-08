@@ -238,8 +238,8 @@ sc_status_text() {
         _scu="On for $(nt_span_en "$(lw_uptime)")."
     fi
     # R25: an account or SIM failure never gets the backup, so "yet" would promise it
-    _scg='No backup yet.'
-    case $NT_RC_CLASS in account | sim) _scg='No backup.' ;; esac
+    _scg='No 2G backup yet.'
+    case $NT_RC_CLASS in account | sim) _scg='No 2G backup.' ;; esac
     _scradio=''
     if [ -e "$NT_EDGE" ]; then
         _scradio=$(nt_edge_radio)
@@ -251,6 +251,12 @@ sc_status_text() {
     fi
     # R127d: a backup network in use carries the internet; the pings go through cellular only (R124a)
     if lw_link_backup_hex >/dev/null; then
+        # R131i: a network the owner chose, with 4G working, is a working internet with a note
+        if lw_link_backup_is_manual && lw_link_lte_online; then
+            sc_fit "$NT_NAME: internet OK (backup Wi-Fi). Chosen in LuCI. 4G works too, signal $_scq." \
+                "$_scu" "$_scb"
+            return 0
+        fi
         sc_down_text "$_scq" '' "$_scb" b ''
         return 0
     fi
@@ -290,7 +296,7 @@ sc_down_text() {
     if [ "$NT_RC_CYCLES" -le 0 ]; then
         # no failure counted yet: the first cycle or the first minutes after the start
         _schead="$NT_NAME: $_scw, the router is checking."
-        [ "$4:$5" != 1:lte ] || _schead="$NT_NAME: internet OK (4G backup mode). $_scw, the router is checking."
+        [ "$4:$5" != 1:lte ] || _schead="$NT_NAME: internet OK (4G, 2G backup mode). $_scw, the router is checking."
         _scfull='Self-repair starts if it lasts.'
         _scshort=$_scfull
     else
@@ -302,7 +308,7 @@ sc_down_text() {
         fi
         _schead="$NT_NAME: $_scw."
         case $4:$5 in
-            1:lte) _schead="$NT_NAME: internet OK (4G backup mode). $_scw." ;;
+            1:lte) _schead="$NT_NAME: internet OK (4G, 2G backup mode). $_scw." ;;
             1:3g) _schead="$NT_NAME: $_scw, internet slower." ;;
             1:*) _schead="$NT_NAME: $_scw, internet slow." ;;
         esac
@@ -319,7 +325,10 @@ sc_down_text() {
             _scfull="Self-repair step $_scstep of $_sclim, cause: $(sc_cause)."
         fi
     fi
-    [ "$4" != b ] || _schead="$NT_NAME: internet OK (backup Wi-Fi). $(sc_backup_down)."
+    # R131i: with a network the owner chose, the opening says so
+    _scch=
+    ! lw_link_backup_is_manual || _scch='Chosen in LuCI. '
+    [ "$4" != b ] || _schead="$NT_NAME: internet OK (backup Wi-Fi). $_scch$(sc_backup_down)."
     # the cause is the first thing to go when the text does not fit one SMS
     _scz="$_schead $_scfull${2:+ $2}"
     [ "${#_scz}" -le "$SC_LEN" ] || _scz="$_schead $_scshort${2:+ $2}"

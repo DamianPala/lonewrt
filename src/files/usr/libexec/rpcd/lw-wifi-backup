@@ -4,7 +4,9 @@ set -eu
 # R120: rpcd's exec transport delivers the request body on stdin.
 # R118e: `remove` of the network in use starts `lw-wifi-backup removed` detached, so the router leaves it
 # at once; the page never does that. R131: `now` runs the worker of the button; the page reads its outcome
-# through `read` (click) and needs write access to start it (R109c).
+# through `read` (click) and needs write access to start it (R109c). `now` takes {"confirm":true} (R131e):
+# without it a click with cellular online on LTE answers `lte` and the page asks. `back` (R131g) and `test`
+# (R131j) run the same worker; the words of the answers are the worker's (lw-wifi-backup-now).
 RUN=/var/run/lw-wifi-backup
 BK=${LW_WIFI_BACKUP:-/usr/sbin/lw-wifi-backup}
 NOW=${LW_WIFI_BACKUP_NOW:-/usr/sbin/lw-wifi-backup-now}
@@ -18,7 +20,9 @@ case "$#:${1-}:${2-}" in
     "remove": {"ssid_hex":"String"},
     "move": {"ssid_hex":"String", "direction":"String"},
     "scan": {},
-    "now": {}
+    "now": {"confirm":"Boolean"},
+    "back": {},
+    "test": {"ssid_hex":"String"}
 }
 JSON
         ;;
@@ -33,16 +37,31 @@ JSON
             setsid timeout -k 3 60 "$BK" removed </dev/null >/dev/null 2>&1 &
         fi
         ;;
-    2:call:now)
-        word=$("$NOW" 2>/dev/null </dev/null) || :
+    2:call:now | 2:call:back | 2:call:test)
+        body=$(cat)
+        case $2 in
+            now)
+                arg=
+                [ "$(printf '%s' "$body" | jsonfilter -e '@.confirm' 2>/dev/null || :)" != true ] || arg=confirm
+                word=$("$NOW" $arg 2>/dev/null </dev/null) || :
+                ;;
+            back) word=$("$NOW" back 2>/dev/null </dev/null) || : ;;
+            test)
+                id=$(printf '%s' "$body" | jsonfilter -e '@.ssid_hex' 2>/dev/null) || id=
+                case $id in
+                    '' | *[!0-9a-f]*) word=none ;;
+                    *) word=$("$NOW" test "$id" 2>/dev/null </dev/null) || : ;;
+                esac
+                ;;
+        esac
         case "$word" in
-            started) printf '%s\n' '{"ok":true,"result":"started"}' ;;
-            busy | lte | active) printf '{"ok":false,"error":"%s"}\n' "$word" ;;
+            started | left) printf '{"ok":true,"result":"%s"}\n' "$word" ;;
+            busy | lte | active | down | none | failed) printf '{"ok":false,"error":"%s"}\n' "$word" ;;
             *) printf '%s\n' '{"ok":false,"error":"error"}' ;;
         esac
         ;;
     *)
-        printf '%s\n' 'usage: lw-wifi-backup list | call read|add|remove|move|scan|now' >&2
+        printf '%s\n' 'usage: lw-wifi-backup list | call read|add|remove|move|scan|now|back|test' >&2
         exit 2
         ;;
 esac

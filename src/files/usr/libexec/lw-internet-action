@@ -14,8 +14,13 @@
 #         A file that exists but cannot be read, a status older than 15 min and a status that does not
 #         parse give row 1; no status in this boot, or an offline status with no failure (the first 10 min
 #         after a start, R17), gives row 2 (R110, R110a).
-#         `backup` is {"active":bool,"ssid_hex":"<name in hex>","since":time,"down":time} for the backup network in
-#         use (R128a); the page decodes the hex to literal text. `outage` has backup_carry (seconds) and backup_approx.
+#         `backup` is {"active":bool,"manual":bool,"ssid_hex":"<name in hex>","since":time,"down":time} for the
+#         backup network in use (R128a); the page decodes the hex to literal text. `manual` is true for a network
+#         the owner chose with 4G working (R131f); its `down` is time 0 while 4G works and the time 4G was found
+#         down otherwise (R131i). `lte_online` is true when the saved sample says cellular is online on LTE (LTE-only
+#         mode, or automatic mode with radio lte, R126), false with no usable sample: the buttons Test and Back to
+#         4G (R131g, R131j) and the words "4G works too" follow it. `outage` has backup_carry (seconds) and
+#         backup_approx.
 # A call the page never makes prints a usage line on stderr and exits 2.
 umask 077
 # the CGI environment's PATH is short; the tests put their stand-ins in front, so only add
@@ -112,7 +117,7 @@ EOF_STATE
 # load_status: R110a. S_OK is 1 for a status that parses, with S_TIME, S_RESULT, S_NET, S_FIRST and S_CPIN
 load_status() {
     S_OK=0 S_TIME='' S_RESULT='' S_NET='' S_RADIO='' S_FIRST='' S_CPIN=''
-    S_BK='' S_BK_SINCE='' S_BK_DOWN='' S_BK_DNTP=''
+    S_BK='' S_BK_SINCE='' S_BK_DOWN='' S_BK_DNTP='' S_BK_MANUAL=0
     while IFS='=' read -r k v; do
         case $k in
             time) [ -n "$S_TIME" ] || S_TIME=$v ;;
@@ -125,6 +130,7 @@ load_status() {
             backup_since) [ -n "$S_BK_SINCE" ] || S_BK_SINCE=$v ;;
             down_since) [ -n "$S_BK_DOWN" ] || S_BK_DOWN=$v ;;
             down_ntp) [ -n "$S_BK_DNTP" ] || S_BK_DNTP=$v ;;
+            backup_manual) [ "$v" != 1 ] || S_BK_MANUAL=1 ;;
         esac
     done <<EOF_STATUS
 $STATUS_TEXT
@@ -476,6 +482,12 @@ json_add_string now_local "$(local_of "$NOW")"
 json_add_boolean clock "$CLOCK"
 json_add_string network "$S_NET"
 json_add_string radio "${S_RADIO:-unknown}"
+# R126, R131g, R131j: cellular online on LTE by the saved sample
+LTE=0
+if [ "$S_OK" = 1 ] && [ "$ROW" != 1 ] && [ "$S_RESULT" = online ]; then
+    case $S_NET:$S_RADIO in LTE:* | EDGE:lte) LTE=1 ;; esac
+fi
+json_add_boolean lte_online "$LTE"
 if [ "$ROW" -ge 5 ] && [ "$ROW" -le 6 ]; then
     # R40b: an approximate start is dated from the cycles when the clock is set, as History and the bot do
     [ -z "$S_FIRST" ] || S_FIRST=$(lw_link_display_start "$S_FIRST" "$((1 - FA))" "$F_CYCLES")
@@ -511,12 +523,19 @@ json_close_object
 json_add_object backup
 if [ "$S_OK" = 1 ] && [ -n "$S_BK" ]; then
     json_add_boolean active 1
+    json_add_boolean manual "$S_BK_MANUAL"
     json_add_string ssid_hex "$S_BK"
     add_time since "$S_BK_SINCE" "$((1 - CLOCK))"
-    # R40b: a time noted before NTP is dated from the cycles, as row 5/6 and the bot do
-    add_time down "$(lw_link_display_start "$S_BK_DOWN" "$S_BK_DNTP" "$F_CYCLES")" "$((1 - S_BK_DNTP))"
+    if lw_link_number "$S_BK_DOWN" && [ "$S_BK_DOWN" -gt 0 ]; then
+        # R40b: a time noted before NTP is dated from the cycles, as row 5/6 and the bot do
+        add_time down "$(lw_link_display_start "$S_BK_DOWN" "$S_BK_DNTP" "$F_CYCLES")" "$((1 - S_BK_DNTP))"
+    else
+        # R131i: manual use with 4G working has no time 4G went down
+        add_time down 0 0
+    fi
 else
     json_add_boolean active 0
+    json_add_boolean manual 0
     json_add_string ssid_hex ''
     add_time since 0 0
     add_time down 0 0

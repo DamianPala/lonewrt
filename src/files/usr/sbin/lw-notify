@@ -281,7 +281,14 @@ nt_verdict() {
     # R127c: a backup network in use carries the internet; the pings of the image go through cellular
     # only (R124a), so the repair's status decides here
     if _bkn=$(nt_backup_name); then
-        printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(nt_t st.backup.what "$(nt_backup_down)")"
+        # R131i: a network the owner chose says so instead of the line about 4G returning by itself
+        if ! lw_link_backup_is_manual; then
+            printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(nt_t st.backup.what "$(nt_backup_down)")"
+        elif lw_link_lte_online; then
+            printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(nt_t st.manual.up)"
+        else
+            printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(nt_t st.manual.down "$(nt_backup_down)")"
+        fi
         return 0
     fi
     if nt_online; then

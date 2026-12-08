@@ -57,7 +57,7 @@ lw_expect_eq "$(sent)" $((n + 1)) "only the backup message while in use, radio l
 edge_status lte
 passes 3
 lw_expect_eq "$(sent)" $((n + 2)) "the 4G backup message after leaving"
-expect_last 'Internet works (4G in backup mode)'
+expect_last 'Internet works (4G in 2G backup mode)'
 
 # the switch off: no 2G message before or after
 rm -f /etc/lw-notify/outage-sent

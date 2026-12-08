@@ -151,7 +151,7 @@ pass
 expect_last '✅ 2G backup'
 
 # R40c and R110b: the same alert says which radio is carrying the link.
-for pair in 'lte|Internet works (4G in backup mode)' '3g|Internet works, but slower (3G backup)'; do
+for pair in 'lte|Internet works (4G in 2G backup mode)' '3g|Internet works, but slower (3G backup)'; do
     wall_set '2026-11-07 19:00'
     [ "${pair%%|*}" != 3g ] || wall_set '2026-11-07 20:00'
     start=$(cat "$T/wall")

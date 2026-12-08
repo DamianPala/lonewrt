@@ -296,11 +296,14 @@ rm "$b/wrong-pin-path"
 echo apdown >"$b/case"
 printf '%s\n' '{"ssid_hex":"5361766564"}' | /usr/libexec/lw-wifi-backup-action remove >/dev/null
 lw_expect_eq "$(cat "$run/remove-requested")" 5361766564
+# R131g: a Back to 4G whose leave failed is over once any leave succeeds (here the removal's)
+: >"$run/back-requested"
 
 "$ctl" leave >>"$b/stdout"
 lw_expect_eq "$(outcome)" 'Worked last time'
 grep -qx 'up radio0' "$b/wifi" || lw_fail 'AP fallback was not run'
 [ ! -e "$run/remove-requested" ] || lw_fail 'removal marker was not consumed'
+[ ! -e "$run/back-requested" ] || lw_fail 'a pending Back to 4G outlived the leave'
 clean
 (
     flock -n 9
@@ -314,6 +317,83 @@ mv "$run" "$T/pre-cut"
 "$ctl" boot-clean >>"$b/stdout"
 clean
 grep -q 'rule del.*table 184' "$b/ip" || lw_fail 'promotion rule not removed'
+
+# R131j: `test` tries the one network under R122 and R122a, records the outcome and leaves in every case:
+# nothing in use, no backup default, the station gone, the list's words only
+testrun() {
+    echo "$1" >"$b/case"
+    rm -f "$b/wifi" "$T/wifi-scan/calls"
+    rc=0
+    "$ctl" test 5361766564 "${3:-60}" >>"$b/stdout" 2>>"$b/stderr" || rc=$?
+    lw_expect_eq "$rc" 0 "test $1: exit"
+    lw_expect_eq "$(outcome)" "$2" "test $1: outcome"
+    lw_expect_eq "$("$ctl" status)" '' "test $1: nothing in use"
+    clean
+}
+cp "$b/scan" "$T/wifi-scan/1"
+testrun good 'Test passed'
+lw_expect_eq "$(cat "$T/wifi-scan/calls")" 1 "test: one scan"
+[ ! -e "$run/hotplug-active" ] || lw_fail 'a test left the backup marked in use'
+testrun wrong 'Wrong password'
+testrun offline 'No internet'
+testrun overlap 'Same address range as this router'
+printf '%s\n' "$empty" >"$T/wifi-scan/1"
+testrun absent 'Not in range'
+cp "$b/scan" "$T/wifi-scan/1"
+# a network that is not in the list is no test
+rc=0
+"$ctl" test 4f74686572 60 >/dev/null 2>&1 || rc=$?
+lw_expect_eq "$rc" 4 "test: a network that is not saved"
+# a network in use refuses it (the page does not offer it; the lifecycle does not trust the page)
+scenario good 'In use' 90 0
+rc=0
+"$ctl" test 5361766564 60 >/dev/null 2>&1 || rc=$?
+lw_expect_eq "$rc" 5 "test: while a network is in use"
+lw_expect_eq "$("$ctl" status)" 5361766564 "test: the network in use stays"
+"$ctl" leave >/dev/null
+clean
+# the hostile seconds are refused
+rc=0
+"$ctl" test 5361766564 9999 >/dev/null 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || lw_fail "test: 9999 s accepted"
+# R124, D426: a join and a leave ask odhcpd to reload the LAN's IPv6 (withdrawn while a backup network is in
+# use); a test joins nothing for the LAN and asks for nothing; the mark of the call stays until it worked
+export LW_LAN6_INIT=/fw/tests/linkwatch/stubs/lan6-init
+# lan6_calls N: the count of reloads, once it is N (the call is detached, so it is waited for)
+lan6_calls() {
+    _i=0
+    while [ "$(grep -c 'reload lan6' "$T/lan6-calls" || :)" -lt "$1" ] && [ "$_i" -lt 8 ]; do
+        sleep 1
+        _i=$((_i + 1))
+    done
+    sleep 1
+    grep -c 'reload lan6' "$T/lan6-calls" || :
+}
+: >"$T/lan6-calls"
+testrun good 'Test passed'
+lw_expect_eq "$(lan6_calls 0)" 0 "test: no reload of the LAN's IPv6"
+scenario good 'In use' 90 0
+lw_expect_eq "$(lan6_calls 1)" 1 "join: one reload"
+"$ctl" leave >/dev/null
+lw_expect_eq "$(lan6_calls 2)" 2 "leave: one reload"
+lw_expect_eq "$(lan6_calls 2)" 2 "leave: settled"
+[ ! -e "$run/lan6-owed" ] || lw_fail "the mark stays after a reload that worked"
+touch "$T/lan6-fail"
+scenario good 'In use' 90 0
+lw_expect_eq "$(lan6_calls 3)" 3 "join: a reload that fails"
+[ -e "$run/lan6-owed" ] || lw_fail "no mark after a failed reload"
+rm -f "$T/lan6-fail"
+"$ctl" leave >/dev/null
+lw_expect_eq "$(lan6_calls 4)" 4 "leave: the reload after the failed one"
+[ ! -e "$run/lan6-owed" ] || lw_fail "the leave's reload did not clear the mark"
+clean
+# the lock: a taken lifecycle lock is busy
+(
+    flock -n 9
+    rc=0
+    busy=$("$ctl" test 5361766564 60) || rc=$?
+    lw_expect_eq "$rc|$busy" "3|busy" "test: lock taken"
+) 9>"$run/lifecycle.lock"
 (
     flock -n 9
     rc=0

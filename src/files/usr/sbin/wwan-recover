@@ -110,11 +110,12 @@ save_state() {
 
 # Per-boot state in /tmp (lost at reboot on purpose, R24): watchdog baseline, EDGE entry this
 # boot, cycles on EDGE since entry, LTE probe cycles (empty = no probe), the run of online LTE cycles
-# in automatic mode that ends a backup network (R126), and the sample of the IPv6
-# counters of the last cycle in a session with an IPv6 call (R77d, traffic.sh; empty = none, and then
+# in automatic mode that ends a backup network (R126), the failed checks in a row of a network in manual
+# use (R131f: the second one leaves it) with the `since` of the network they count for, and the sample of
+# the IPv6 counters of the last cycle in a session with an IPv6 call (R77d, traffic.sh; empty = none, and then
 # not in the file). R22c needs the probe origin in RAM to preserve the limit class across cycles.
 load_run() {
-    wd_ino='' wd_base=0 wd_seen=0 edge_boot=0 edge_cycles=0 probe='' probe_auto_lte=0 tr='' bk_ok=0
+    wd_ino='' wd_base=0 wd_seen=0 edge_boot=0 edge_cycles=0 probe='' probe_auto_lte=0 tr='' bk_ok=0 bk_mfail=0 bk_mnet=''
     [ -f "$RUN" ] || return 0
     while IFS='=' read -r k v; do
         case $k in
@@ -127,6 +128,8 @@ load_run() {
             probe_auto_lte) [ "$v" = 1 ] && probe_auto_lte=1 ;;
             tr) tr=$v ;;
             bk_ok) is_num "$v" && bk_ok=$v ;;
+            bk_mfail) is_num "$v" && bk_mfail=$v ;;
+            bk_mnet) is_num "$v" && bk_mnet=$v ;;
         esac
     done <"$RUN"
 }
@@ -139,6 +142,7 @@ save_run() {
         [ "$probe_auto_lte" = 0 ] || printf 'probe_auto_lte=1\n'
         [ -z "$tr" ] || printf 'tr=%s\n' "$tr"
         [ "$bk_ok" = 0 ] || printf 'bk_ok=%s\n' "$bk_ok"
+        [ "$bk_mfail" = 0 ] || printf 'bk_mfail=%s\nbk_mnet=%s\n' "$bk_mfail" "$bk_mnet"
     } | lw_write_atomic "$RUN"
 }
 
@@ -602,6 +606,9 @@ bk_left() {
 
 # bk_leave WHY: leaves the backup network if one is in use.
 bk_leave() {
+    # R131f: the return rule does not apply to a network the owner chose; only the owner, a restart, the
+    # list and the network's own failure end it (bk_manual_step)
+    ! lw_link_backup_manual || return 0
     # a leave that failed keeps the withdrawal mark, which hides the network from lw_wifi_backup_active
     [ -n "$(lw_wifi_backup_active)" ] || [ -e "$BK_RUN/withdrawing" ] || return 0
     if dry; then
@@ -647,6 +654,97 @@ bk_check() {
     return 0
 }
 
+bk_lte_online() { [ "$online" = 1 ] && { [ "$mode" = lte ] || [ "$radio" = lte ]; }; }
+
+# R131f, R131i: in manual use the record says since when 4G is down, and nothing while 4G works; the first
+# cycle of a failure (cycles is 1) also starts the carry total of that failure (lw_link_backup_down), and
+# no later cycle of it does, whatever 4G does meanwhile.
+bk_manual_down() {
+    _bk_dn=$(lw_link_get down "$LW_LINK_BACKUP")
+    _bk_new=0
+    [ "$cycles" -ne 1 ] || _bk_new=1
+    if bk_lte_online; then
+        [ -z "$_bk_dn" ] && [ "$_bk_new" = 0 ] || lw_link_backup_down '' '' "$_bk_new" || :
+        return 0
+    fi
+    [ -z "$_bk_dn" ] || [ "$_bk_new" = 1 ] || return 0
+    if [ "$cycles" -gt 0 ]; then
+        rr_first
+        lw_link_backup_down "$rr_start" "$rr_ntp" "$_bk_new" || :
+    else
+        _bk_ntp=0
+        if lw_link_clock_ok; then _bk_ntp=1; fi
+        lw_link_backup_down "$rr_now" "$_bk_ntp" || :
+    fi
+}
+
+# R131g: the owner asked to leave and the leave did not end (or was cut): tried again at every cycle until
+# it succeeds; the network stays in manual use meanwhile. The marker goes when it did.
+bk_manual_leave() {
+    say "leaving backup Wi-Fi: Back to 4G, tried again"
+    _bk_rc=0
+    "$BK" leave >/dev/null 2>&1 || _bk_rc=$?
+    case $_bk_rc in
+        0) rm -f "$BK_RUN/back-requested" ;;
+        *) say "backup Wi-Fi: leave ended with exit $_bk_rc, tried again next cycle" ;;
+    esac
+}
+
+# R131f: the check of a network in manual use, at every cycle, also with 4G online. A lost connection leaves
+# it at once; a failed check of R122a at the second cycle in a row (bk_mfail holds the first).
+# Sets _bk_skip when the network was left because it stopped working.
+bk_manual_step() {
+    _bk_skip=''
+    if dry; then
+        say "would check that the backup Wi-Fi in manual use still works"
+        return 0
+    fi
+    bk_manual_down
+    if [ -e "$BK_RUN/back-requested" ] || [ -e "$BK_RUN/withdrawing" ]; then
+        bk_manual_leave
+        return 0
+    fi
+    [ "$(bk_left)" -ge 30 ] || return 0
+    # a count of failed checks belongs to the network it was counted for: another use starts from none
+    _bk_net=$(lw_link_get since "$LW_LINK_BACKUP")
+    [ "$_bk_net" = "$bk_mnet" ] || bk_mfail=0
+    bk_mnet=$_bk_net
+    _bk_rc=0
+    if [ "$bk_mfail" = 0 ]; then
+        _bk_skip=$("$BK" check hold 2>/dev/null) || _bk_rc=$?
+    else
+        _bk_skip=$("$BK" check 2>/dev/null) || _bk_rc=$?
+    fi
+    case $_bk_rc in
+        0 | 3 | 4)
+            _bk_skip=''
+            [ "$_bk_rc" != 0 ] || bk_mfail=0
+            ;;
+        6)
+            _bk_skip=''
+            bk_mfail=1
+            say "backup Wi-Fi in manual use failed its check, kept until the next cycle"
+            ;;
+        1)
+            bk_mfail=0
+            say "backup Wi-Fi in manual use stopped working, left it"
+            # R131h: with 4G working the bot tells the owner; in a failure R127's message follows the join
+            ! bk_lte_online || lw_link_manual_stopped "$_bk_skip" || :
+            ;;
+        *)
+            _bk_skip=''
+            say "backup Wi-Fi: check ended with exit $_bk_rc"
+            ;;
+    esac
+}
+
+# R131f: before the failure's record closes, what a network in manual use carried up to its end is in the
+# carry total (R127b); an automatic one is folded by its leave.
+bk_fold_manual() {
+    dry && return 0
+    ! lw_link_backup_manual || lw_link_backup_fold || :
+}
+
 bk_began() {
     rr_first
     lw_link_backup_start "$(lw_wifi_backup_active)" "$rr_start" "$rr_ntp" || :
@@ -690,10 +788,19 @@ bk_forget() {
 bk_after() {
     [ "$rebooted" = 0 ] || return 0
     bk_removed
-    if [ "$online" = 1 ] && { [ "$mode" = lte ] || [ "$radio" = lte ]; }; then
+    _bk_skip=''
+    if lw_link_backup_manual; then
+        bk_manual_step
+        if lw_link_backup_manual; then return 0; fi
+        # R131f: it stopped working. In a failure the try rule goes on and a network joined then is in
+        # automatic use; with 4G online there is nothing to try
+        if [ -n "$_bk_skip" ] && ! bk_lte_online && [ "$cycles" -ge 2 ]; then bk_try; fi
         return 0
     fi
-    _bk_skip=''
+    bk_mfail=0
+    if bk_lte_online; then
+        return 0
+    fi
     if [ -n "$(lw_wifi_backup_active)" ]; then
         bk_check || :
         [ -n "$_bk_skip" ] && [ "$cycles" -ge 2 ] && bk_try
@@ -711,11 +818,17 @@ cycle() {
         if [ -z "$probe" ]; then
             # R126: before the outage record is closed, so its carry total is whole
             bk_leave "4G online in LTE-only mode"
-            if [ "$cycles" -gt 0 ]; then end_failure ""; else bk_forget; fi
+            if [ "$cycles" -gt 0 ]; then
+                bk_fold_manual
+                end_failure ""
+            else
+                bk_forget
+            fi
             return 0
         fi
         if zsnt_lte; then
             bk_leave "4G online in LTE-only mode"
+            bk_fold_manual
             end_failure ", LTE probe confirmed by AT+ZSNT?"
             return 0
         fi
@@ -801,5 +914,12 @@ fi
 # run does it when the watcher could not, last, so it changes no decision and no timing of the ladder.
 if [ -e "${LW_LAN6_PENDING:-/var/run/lw-odhcpd/pending}" ] && ! dry; then
     timeout -k 2 30 "${LW_LAN6_INIT:-/etc/init.d/odhcpd}" reload lan6 >/dev/null 2>&1 || :
+fi
+# R124, D426: the lifecycle asked odhcpd for the LAN's IPv6 after a join or a leave of a backup network and
+# the call did not end (it leaves a mark): the cycle asks again, so the LAN's IPv6 follows within one cycle.
+if [ -e "$BK_RUN/lan6-owed" ] && ! dry; then
+    if timeout -k 2 30 "${LW_LAN6_INIT:-/etc/init.d/odhcpd}" reload lan6 >/dev/null 2>&1; then
+        rm -f "$BK_RUN/lan6-owed"
+    fi
 fi
 exit 0

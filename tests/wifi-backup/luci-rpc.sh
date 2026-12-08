@@ -26,7 +26,7 @@ wait_for() {
 
 # the method table: the five calls of B1 and the button
 "$plugin" list >"$T/list"
-for m in read add remove move scan now; do
+for m in read add remove move scan now back test; do
     grep -q "\"$m\"" "$T/list" || lw_fail "the plugin does not list $m"
 done
 rc=0
@@ -124,4 +124,72 @@ printf '{"state":"done","result":"<b>x</b>","at":1}\n' >"$run/click.json"
 lw_expect_eq "$(call read '{}' | jsonfilter -e '@.click.result')" "" "an unknown result is dropped"
 printf 'not json' >"$run/click.json"
 lw_expect_eq "$(call read '{}' | jsonfilter -e '@.click.state')" none "a click file that does not parse is no click"
+# R131e: `now` passes the owner's confirmation to the worker and nothing else of the request
+printf '#!/bin/sh\necho "$*" >"%s/args"\necho started\n' "$T" >"$worker"
+chmod +x "$worker"
+LW_WIFI_BACKUP_NOW=$worker call now '{"confirm":true}' >"$T/now-confirm"
+lw_expect_eq "$(cat "$T/args")" confirm "now: confirm true is passed on"
+lw_expect_eq "$(jsonfilter -i "$T/now-confirm" -e '@.result')" started "now: confirmed, started"
+for body in '{}' '{"confirm":false}' '{"confirm":"yes"}' '{"confirm":"true; reboot"}' 'not json'; do
+    LW_WIFI_BACKUP_NOW=$worker call now "$body" >/dev/null
+    lw_expect_eq "$(cat "$T/args")" "" "now: no confirmation from $body"
+done
+
+# R131g: `back` runs the worker's `back`; `left` is ok, a refusal word is the error
+for word in left busy none down failed started; do
+    printf '#!/bin/sh\necho "$*" >"%s/args"\necho %s\n' "$T" "$word" >"$worker"
+    LW_WIFI_BACKUP_NOW=$worker call back '{}' >"$T/back-$word"
+    lw_expect_eq "$(cat "$T/args")" back "back: the worker's argument"
+    case $word in
+        left | started) lw_expect_eq "$(jsonfilter -i "$T/back-$word" -e '@.ok')|$(jsonfilter -i "$T/back-$word" -e '@.result')" "true|$word" "back: $word" ;;
+        *) lw_expect_eq "$(jsonfilter -i "$T/back-$word" -e '@.ok')|$(jsonfilter -i "$T/back-$word" -e '@.error')" "false|$word" "back: $word" ;;
+    esac
+done
+
+# R131j: `test` passes the id to the worker, and only a hex id
+for word in started busy lte active down none; do
+    printf '#!/bin/sh\necho "$*" >"%s/args"\necho %s\n' "$T" "$word" >"$worker"
+    LW_WIFI_BACKUP_NOW=$worker call test '{"ssid_hex":"4f74686572"}' >"$T/test-$word"
+    lw_expect_eq "$(cat "$T/args")" "test 4f74686572" "test: the worker's arguments"
+    case $word in
+        started) lw_expect_eq "$(jsonfilter -i "$T/test-$word" -e '@.ok')|$(jsonfilter -i "$T/test-$word" -e '@.result')" "true|started" "test: started" ;;
+        *) lw_expect_eq "$(jsonfilter -i "$T/test-$word" -e '@.ok')|$(jsonfilter -i "$T/test-$word" -e '@.error')" "false|$word" "test: $word" ;;
+    esac
+done
+: >"$T/args"
+for body in '{}' '{"ssid_hex":""}' '{"ssid_hex":"XYZ"}' '{"ssid_hex":"a b"}' '{"ssid_hex":"4f;reboot"}'; do
+    LW_WIFI_BACKUP_NOW=$worker call test "$body" >"$T/test-bad"
+    lw_expect_eq "$(jsonfilter -i "$T/test-bad" -e '@.error')" none "test: no network from $body"
+done
+lw_expect_eq "$(cat "$T/args")" "" "test: the worker was not run for a bad id"
+
+# R131g, R131j, R118c: read says what is in use, whether it is manual, whether a leave or a test runs, and
+# the last outcome of each, only from the known words
+rm -f "$run/click.json" "$run/back.json" "$run/test.json" /tmp/lw-link.backup
+printf '{"ssid_hex":"5361766564","security":"open"}\n' | /usr/libexec/lw-wifi-backup-action add >/dev/null
+printf '%s\n' '{"trying":false,"active":"5361766564","outcomes":{"5361766564":"In use"}}' >"$run/outcomes.json"
+call read '{}' >"$T/read-idle"
+lw_expect_eq "$(jsonfilter -i "$T/read-idle" -e '@.active')|$(jsonfilter -i "$T/read-idle" -e '@.in_use')|$(jsonfilter -i "$T/read-idle" -e '@.manual')|$(jsonfilter -i "$T/read-idle" -e '@.leaving')" \
+    "5361766564||false|false" "read: automatic or no record"
+lw_expect_eq "$(jsonfilter -i "$T/read-idle" -e '@.back.state')|$(jsonfilter -i "$T/read-idle" -e '@.test.state')" "none|none" "read: no jobs"
+. /usr/lib/lw/common.sh
+. /usr/lib/lw/link-records.sh
+lw_link_backup_start 5361766564 '' '' manual
+call read '{}' >"$T/read-manual"
+lw_expect_eq "$(jsonfilter -i "$T/read-manual" -e '@.in_use')|$(jsonfilter -i "$T/read-manual" -e '@.manual')" "5361766564|true" "read: manual use"
+touch "$run/back-requested"
+call read '{}' >"$T/read-leaving"
+lw_expect_eq "$(jsonfilter -i "$T/read-leaving" -e '@.leaving')|$(jsonfilter -i "$T/read-leaving" -e '@.active')" "true|" "read: a leave under way"
+rm -f "$run/back-requested"
+printf '{"state":"done","result":"failed","at":1800000005,"ssid_hex":"5361766564","x":"secret"}\n' >"$run/back.json"
+printf '{"state":"done","result":"passed","at":1800000006,"ssid_hex":"4f74686572"}\n' >"$run/test.json"
+call read '{}' >"$T/read-jobs"
+lw_expect_eq "$(jsonfilter -i "$T/read-jobs" -e '@.back.result')|$(jsonfilter -i "$T/read-jobs" -e '@.back.at')" "failed|1800000005" "read: back's outcome"
+lw_expect_eq "$(jsonfilter -i "$T/read-jobs" -e '@.test.result')|$(jsonfilter -i "$T/read-jobs" -e '@.test.ssid_hex')|$(jsonfilter -i "$T/read-jobs" -e '@.test.state')" \
+    "passed|4f74686572|done" "read: test's outcome"
+lw_expect_no_grep "$T/read-jobs" secret
+printf '{"state":"done","result":"<b>x</b>","ssid_hex":"<b>","at":1}\n' >"$run/test.json"
+call read '{}' >"$T/read-bad"
+lw_expect_eq "$(jsonfilter -i "$T/read-bad" -e '@.test.result')|$(jsonfilter -i "$T/read-bad" -e '@.test.ssid_hex')" "|" "read: unknown words and a bad id are dropped"
+rm -f "$run/back.json" "$run/test.json" /tmp/lw-link.backup
 echo ok

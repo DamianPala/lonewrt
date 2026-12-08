@@ -40,7 +40,7 @@ lw_expect_eq "$(reply help)" "Home 2-b commands: status, reboot" "HELP"
 lw_expect_eq "$(reply 'what is this')" "Home 2-b commands: status, reboot" "other text"
 lw_net down down
 rec_state 7 2 hang
-case $(reply status) in 'Home 2-b: internet DOWN since '*'. Self-repair step 3 of 6, cause: modem not responding. No backup yet.'*) ;; *) lw_fail "down: $(sms_body "$(sms_out)")" ;; esac
+case $(reply status) in 'Home 2-b: internet DOWN since '*'. Self-repair step 3 of 6, cause: modem not responding. No 2G backup yet.'*) ;; *) lw_fail "down: $(sms_body "$(sms_out)")" ;; esac
 rm -f /etc/wwan-recover.state
 lw_net up down
 lw_expect_eq "$(reply REBOOT "$(smsc_ts -3600)")" \

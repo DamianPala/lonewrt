@@ -4,6 +4,13 @@
 LW_LAN6_CONFIG=/var/run/lw-odhcpd
 # R74f: where lw-linkwatch notes that the IPv6 call of the session is gone in the modem
 LW_LAN6_LOST=${LW_LAN6_LOST:-/var/run/lw-linkwatch/v6lost}
+# R124, D426: where lw-wifi-backup marks a backup network in use
+LW_LAN6_BACKUP=${LW_LAN6_BACKUP:-/var/run/lw-wifi-backup}
+
+# lan6_backup_in_use: a backup network carries the internet (promoted, and not being left). Builtins only.
+lan6_backup_in_use() {
+    [ -e "$LW_LAN6_BACKUP/hotplug-active" ] && [ ! -e "$LW_LAN6_BACKUP/withdrawing" ]
+}
 
 lan6_status() {
     timeout -k 1 1 ifstatus "$1" 2>/dev/null
@@ -84,7 +91,8 @@ lan6_call_lost() {
 
 # lan6_dns: the LAN's address for the RDNSS option when the session serves IPv6 (0). 1 is a confirmed
 # absence of service (wwan down, no IPv6 call, the watcher's flag, no usable prefix or route). 2 is
-# unknown: a session status could not be read or a route lookup timed out (R74c).
+# unknown: a session status could not be read or a route lookup timed out (R74c). A backup network in use
+# (R124, D426) is a confirmed absence too: the LAN goes through it over IPv4 only.
 lan6_dns() {
     local wan lan wan_dev cid pdh up child_rc=0 wan_rc=0
     wan=$(lan6_status wwan) || return 2
@@ -93,6 +101,9 @@ lan6_dns() {
     cid=$(lan6_json "$wan" '@.data.cid_6')
     pdh=$(lan6_json "$wan" '@.data.pdh_6')
     case "$cid:${pdh#-}" in :*|*:|*[!0-9:]*) return 1 ;; esac
+    # R124, D426: the LAN's devices go through the backup network over IPv4 only, so the IPv6 of the cellular
+    # session is withdrawn as for a lost session while it is in use; it resumes at the leave
+    ! lan6_backup_in_use || return 1
     if [ -r "$LW_LAN6_LOST" ]; then
         ! lan6_call_lost "$cid" "$pdh" "$(lan6_json "$wan" '@.uptime')" || return 1
     fi
