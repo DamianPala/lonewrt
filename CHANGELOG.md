@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.1] - 2026-12-08
+
+### Added
+
+- **Use backup Wi-Fi now** also works while 4G works, for when 4G is up but weak: after a question it moves the router to the first saved network that works and keeps it until you click **Back to 4G**, the router restarts, you remove that network or it stops working, after which 4G takes over by itself. **Back to 4G** is off while 4G is down. The bot sends its own message, and `/status`, the SMS status reply, the Overview **Internet** box and **Status › Internet** say the network was chosen in LuCI and whether 4G works too
+- A **Test** button beside each saved backup network joins it once and says whether it works (`Test passed`, a wrong password, no internet), then leaves it. The router's 2.4 GHz Wi-Fi goes off for up to 30 s meanwhile. It is there while 4G works and no backup network is in use
+- The scan on **Network › Backup Wi-Fi** shows LuCI's own signal icon and the signal in dBm, as **Network › Wireless** does, instead of the words Good, Fair and Weak
+
+### Changed
+
+- While backup Wi-Fi carries the internet, the speed test runs over it instead of refusing, uses about 330 MB of that network's data, and its result names the network
+- While backup Wi-Fi carries the internet, the router stops giving the LAN IPv6 over 4G, so devices that prefer IPv6 do not stay on the 4G you moved away from. It comes back after the return to 4G
+- The bot, the SMS replies and LuCI call the modem's fallback mode **2G backup** (or **3G backup** on a 3G radio) and a backup network **backup Wi-Fi**, so the two are not mixed up. The SMS status reads `(4G, 2G backup mode)`
+
 ## [0.12.0] - 2026-12-08
 
 ### Added
@@ -236,6 +250,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.12.1]: https://github.com/DamianPala/lonewrt/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/DamianPala/lonewrt/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/DamianPala/lonewrt/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/DamianPala/lonewrt/compare/v0.9.0...v0.10.0
