@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.12.0] - 2026-12-08
+
+### Added
+
+- Backup Wi-Fi: on the new page **Network › Backup Wi-Fi** you save up to 5 Wi-Fi networks the router may use while 4G does not work, picked from a scan of the 2.4 GHz band or typed by name, with their password and in your order. After about 10 minutes of a 4G failure the router joins the first saved network that gives internet, as a client on its 2.4 GHz radio, and the LAN devices, the bot, Tailscale and WireGuard use it over IPv4. The repair of 4G goes on as before, restarts included, and the router leaves the backup network by itself once 4G works again (it stays while the fallback mode gives only 2G or 3G). The LAN gets no IPv6 through a backup network. Hidden networks and business (WPA-Enterprise) networks cannot be used. The owner of a backup network can see what your devices send unencrypted, so save only networks you trust. With an empty list nothing changes
+- A **Use backup Wi-Fi now** button on the Backup Wi-Fi page and on **Status › Internet** joins a saved network at once while 4G is down, without waiting for the repair, and shows within 3 minutes which network is in use or why each one failed
+- The bot sends one message when a backup network starts carrying the internet (its name and since when 4G is down), and the "internet back" message says how long it carried it. `/status`, the SMS status reply, the Overview **Internet** box and **Status › Internet** say when the internet runs through backup Wi-Fi
+
+### Changed
+
+- While a backup network is in use, the router's 2.4 GHz Wi-Fi moves to that network's channel at 20 MHz width and its devices may reconnect once. The 2.4 GHz Wi-Fi goes off for up to 30 s while the router tries a network, and after it loses one until it gives that network up. The 5 GHz Wi-Fi does not change. After every start the 2.4 GHz Wi-Fi is back on its own channel
+- The passwords of backup networks stay on the router in a file only root can read, and a flash that keeps settings keeps the list. No page, log, chat message, SMS reply or support bundle shows a saved password
+- While backup Wi-Fi carries the internet, the speed test refuses to run, because it measures 4G, and the 2G message is not sent
+- Wi-Fi steering now asks a device to look for a better connection only when its signal is weaker than -75 dBm (before: -65 dBm), unless your profile sets `WIFI_ROAM_START_DBM`. With one router, the old value sent laptops between its two bands every few minutes, each move a short drop
+
+### Fixed
+
+- When the fallback mode gets LTE and the internet works, the repair no longer restarts the router at its next step, which only took down a working link. It tries LTE-only mode again every 6 hours, also before the restart limit. The bot, `/status`, LuCI, the SMS status reply and the speed test name the radio (LTE, 3G or 2G) instead of calling every fallback slow 2G
+- The SMS status reply in the fallback mode starts with whether the internet works, and says "no backup" instead of "2G backup off"
+
 ## [0.11.0] - 2026-12-06
 
 ### Added
@@ -216,6 +236,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.12.0]: https://github.com/DamianPala/lonewrt/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/DamianPala/lonewrt/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/DamianPala/lonewrt/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/DamianPala/lonewrt/compare/v0.8.0...v0.9.0
