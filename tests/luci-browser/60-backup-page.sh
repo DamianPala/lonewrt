@@ -39,7 +39,7 @@ expect "button classes: Up and Down action, Remove negative" "$(js "var r = docu
 expect "the page reads the list, the state and nothing else when it opens" "$(js 'window.lwbCalls.map(function(c) { return c.split(" ")[0]; }).join()')" "read"
 expect "it polls, at least once a minute" "$(js 'window.lwiPolls.length + "|" + (window.lwiPolls[0].s <= 60)')" "1|true"
 expect "the outcome In use is marked, and the verdict of the router is not drawn without the state" "$(has '[data-lw=lead] [data-lw=verdict]')" false
-expect "the description says the order" "$(q "$PAGE [data-lw=descr]")" "Wi-Fi networks this router may use for internet while 4G does not work. When 4G stops working, the router tries them in the order below within about 10 minutes, uses the first that gives internet, and returns to 4G by itself when 4G works again."
+expect "the description says the order" "$(q "$PAGE [data-lw=descr]")" "Wi-Fi networks this router may use for internet while 4G does not work. When 4G stops working, the router tries them in the order below within about 10 minutes, uses the first that gives internet, and returns to 4G by itself when 4G works again. While 4G works but is weak, Use backup Wi-Fi now moves the router to one of them until you click Back to 4G."
 
 # --- an empty list ---------------------------------------------------------------------------------------------------------------------
 mount '{}'
@@ -188,8 +188,8 @@ expect "an empty scan: the sentence, no table, Scan again" "$(has "$PAGE [data-l
 js "window.lwbR.scanReply = { ok: true, networks: [lwbS('Cafe-Guest', 'Good', 'open'), lwbS('Office-2G', 'Fair', 'psk-sae'), lwbS('Campus-Secure', 'Fair', 'enterprise'), lwbS('Old-Router', 'Weak', 'wep'), lwbS('Garage-AP', 'Weak', 'sae'), lwbS('Odd-One', 'Fair', 'unsupported')] }; window.lwbR.scanReply.networks[1].saved = true; true" >/dev/null
 click "$PAGE [data-lw=scan]"
 wait_for "document.querySelector('$PAGE [data-lw=scan-table]') !== null" || fail "no scan table"
-scanrows() { js "[].map.call(document.querySelectorAll('$PAGE [data-lw=scanrow]'), function(r) { return [r.querySelector('[data-lw=name]').textContent, r.children[1].textContent, r.children[2].textContent, r.children[3].textContent.trim()].join('/'); }).join('|')"; }
-expect "the networks in the router's order with signal in words, security and the action" "$(scanrows)" "Cafe-Guest/Good/Open/Add|Office-2G/Fair/WPA2/WPA3/Saved|Campus-Secure/Fair/Enterprise/|Old-Router/Weak/WEP/|Garage-AP/Weak/WPA3/Add|Odd-One/Fair/Not supported/"
+scanrows() { js "[].map.call(document.querySelectorAll('$PAGE [data-lw=scanrow]'), function(r) { return [r.querySelector('[data-lw=name]').textContent, r.children[1].textContent.replace(/\\s+/g, ' ').trim(), r.children[2].textContent, r.children[3].textContent.trim()].join('/'); }).join('|')"; }
+expect "the networks in the router's order with the dBm (R118c), security and the action" "$(scanrows)" "Cafe-Guest/-55 dBm/Open/Add|Office-2G/-72 dBm/WPA2/WPA3/Saved|Campus-Secure/-72 dBm/Enterprise/|Old-Router/-85 dBm/WEP/|Garage-AP/-85 dBm/WPA3/Add|Odd-One/-72 dBm/Not supported/"
 expect "the notes sit under the names: open warning, enterprise, old security, weak, other" "$(js "[].map.call(document.querySelectorAll('$PAGE [data-lw=scanrow]'), function(r) { return [].map.call(r.querySelectorAll('.lwb-open, .lwb-note'), function(n) { return n.textContent; }).join(' + '); }).join('|')")" "Open network: anyone nearby can read and change what is sent unencrypted.||This network asks each person for their own login (Enterprise). Backup Wi-Fi can use only open networks and networks with one shared password.|This network uses old security (WEP or WPA) that backup Wi-Fi does not support. + Too weak right now: the router skips networks this weak until the signal is stronger.|Too weak right now: the router skips networks this weak until the signal is stronger.|This network uses a kind of security that backup Wi-Fi does not support."
 expect "Scan again stands above the table, with its status" "$(js "var b = document.querySelector('$PAGE [data-lw=scan]'), t = document.querySelector('$PAGE [data-lw=scan-table]'); b.textContent + '|' + !!(b.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)")" "Scan again|true"
 
@@ -219,7 +219,7 @@ wait_for "!document.body.classList.contains('modal-overlay-active')" || fail "th
 expect "the router got the name, a security type of the scan and the password, both as hex" "$(js "window.lwbR.log.filter(function(l) { return /^add/.test(l); }).pop() === 'add ' + lwbHex('Garage-AP') + ' sae ' + lwbHex('Synthetic-Canary!')")" true
 expect "the list shows it, with Password saved, and Saved is beside Scan" "$(rows)|$(js "document.querySelector('$PAGE [data-lw=row]:last-child .lwb-pwc').textContent")|$(js "document.querySelector('$SCANST').textContent")" "Office-2G|Garage-AP|Password saved|Saved"
 expect "the page holds no password: not in its markup, not in a field, not in a note" "$(js "document.documentElement.outerHTML.indexOf('Synthetic-Canary') < 0 && [].every.call(document.querySelectorAll('input'), function(i) { return i.value.indexOf('Synthetic') < 0; }) && window.lwNotes.join().indexOf('Synthetic') < 0")" true
-expect "the row of the scan turned into Saved" "$(scanrows | tr '|' '\n' | grep '^Garage-AP')" "Garage-AP/Weak/WPA3/Saved"
+expect "the row of the scan turned into Saved" "$(scanrows | tr '|' '\n' | grep '^Garage-AP')" "Garage-AP/-85 dBm/WPA3/Saved"
 H_CAFE=$(hexof Cafe-Guest)
 click "$PAGE [data-k=scanadd-$H_CAFE]"
 expect "an open network: the warning and no password field" "$(mtext)|$(has '#modal_overlay [data-lw=m-pw]')" "Add a backup network Network: Cafe-Guest Open network: anyone nearby can read and change what is sent unencrypted. Cancel Add network|false"
@@ -279,5 +279,35 @@ expect "a sixth network: the sentence of the full list, no field marked invalid"
 click "$PAGE [data-lw=scan]"
 wait_for "document.querySelector('$PAGE [data-lw=scan-table]') !== null" || fail "no scan table"
 expect "with 5 saved the scan offers no Add and says why" "$(has "$PAGE [data-lw=scanadd]")|$(q "$PAGE [data-lw=full]")" "false|The list is full: up to 5 networks. Remove one before you add another."
+
+# --- the signal of a scan row: LuCI's icon and the dBm beside it (R118c, D424) --------------------------------------------------------------------------
+# the quality is dBm + 110 held between 0 and 70; as Network > Wireless computes it, the percent is floor(100 / 70 * quality) and the icon
+# changes at 25, 50 and 75 %: quality 18, 35 and 53 are the first of their step
+EDGES='-120:000-000 -110:000-000 -109:000-025 -93:000-025 -92:025-050 -76:025-050 -75:050-075 -58:050-075 -57:075-100 -40:075-100 -30:075-100'
+NETS=''
+for e in $EDGES; do NETS="$NETS, lwbS('S${e%%:*}', ${e%%:*}, 'psk')"; done
+mount "{ list: [lwbN('Office-2G', 'psk')], scanReply: { ok: true, networks: [${NETS#, }] } }"
+click "$PAGE [data-lw=scan]"
+wait_for "document.querySelector('$PAGE [data-lw=scan-table]') !== null" || fail "no scan table"
+for e in $EDGES; do
+    dbm=${e%%:*}
+    want=${e##*:}
+    expect "$dbm dBm: the icon of the step ($want) and the text" "$(js "var r = document.querySelector('$PAGE [data-lw=scanrow][data-ssid=\"' + lwbHex('S$dbm') + '\"] [data-lw=badge]'); [r.querySelector('img').getAttribute('src') === L.resource('icons/signal-$want.svg'), r.textContent.replace(/\\s+/g, ' ').trim()].join('|')")" "true|$dbm dBm"
+done
+expect "the markup is LuCI's: a div.ifacebadge with the image, then the value; the image has no alt text and the badge a title" "$(js "var b = document.querySelector('$PAGE [data-lw=badge]'); [b.tagName, b.classList.contains('ifacebadge'), b.children[0].tagName, b.children[1].tagName, b.children[0].getAttribute('alt'), b.getAttribute('title')].join()")" "DIV,true,IMG,SPAN,,Signal -120 dBm"
+expect "the dBm is written with a no-break space, as LuCI writes it" "$(js "document.querySelector('$PAGE [data-lw=badge] span').textContent.indexOf('-120\\u00a0dBm') > 0")" true
+expect "the words Good, Fair and Weak are gone from the page" "$(js "/\\b(Good|Fair|Weak)\\b/.test(document.querySelector('$PAGE [data-lw=scansec]').textContent)")" false
+expect "the column still has its header, and the dBm text is not a lone string child (R89a)" "$(js "[].map.call(document.querySelectorAll('$PAGE [data-lw=scan-table] th'), function(h) { return h.textContent; }).join()")" "Network,Signal,Security,"
+# R118c: the note stands under every network weaker than -80 dBm, and not under -80 itself
+js "window.lwbR.scanReply = { ok: true, networks: [lwbS('Edge-80', -80, 'psk'), lwbS('Edge-81', -81, 'psk'), lwbS('Strong', -50, 'open')] }; true" >/dev/null
+click "$PAGE [data-lw=scan]"
+wait_for "document.querySelector('$PAGE [data-lw=scan-table] [data-lw=scanrow] [data-lw=name]').textContent === 'Edge-80'" || fail "no second scan"
+expect "Too weak right now: under -81 and weaker only; Add stays (R118a)" "$(js "[].map.call(document.querySelectorAll('$PAGE [data-lw=scanrow]'), function(r) { var w = [].filter.call(r.querySelectorAll('.lwb-open'), function(n) { return n.textContent.indexOf('Too weak right now:') === 0; }); return r.querySelector('[data-lw=name]').textContent + ':' + w.length + ':' + (r.querySelector('[data-lw=scanadd]') !== null); }).join('|')")" "Edge-80:0:true|Edge-81:1:true|Strong:0:true"
+expect "its words" "$(js "document.querySelectorAll('$PAGE [data-lw=scanrow]')[1].querySelector('.lwb-open').textContent")" "Too weak right now: the router skips networks this weak until the signal is stronger."
+# a scan row that carries no dBm is no network the page can show
+js "window.lwbR.scanReply = { ok: true, networks: [{ ssid_hex: lwbHex('No-Dbm'), name: 'No-Dbm', signal: 'Good', security: 'psk', saved: false }, lwbS('Fine', -60, 'psk')] }; true" >/dev/null
+click "$PAGE [data-lw=scan]"
+wait_for "document.querySelector('$PAGE [data-lw=scan-table] [data-lw=scanrow] [data-lw=name]').textContent === 'Fine'" || fail "no third scan"
+expect "a row without a dBm is left out" "$(js "document.querySelectorAll('$PAGE [data-lw=scanrow]').length")" 1
 
 echo ok

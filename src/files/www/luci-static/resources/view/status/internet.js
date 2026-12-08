@@ -15,11 +15,12 @@
    and never rebuilds, and reads again with the page's own poll. English only (R91d). Every value from the
    router is shown as literal text (R89a): children are arrays or textContent, never a lone string.
 
-   Backup Wi-Fi (R128b, R131 to R131d): while a backup network carries the internet Connection says so, with
+   Backup Wi-Fi (R128b, R131 to R131i): while a backup network carries the internet Connection says so, with
    the link to Network > Backup Wi-Fi and the line that Network, Signal and Ping are for 4G, and History marks
-   the outage; otherwise, with a saved network and write access, the button `Use backup Wi-Fi now` of
-   lw/backup.js stands after the verdict, and the hint that there is nothing to do yet is left out while it
-   shows. A session without write access sees none of that but the state (R131d). */
+   the outage; with write access the block of lw/backup.js stands after the verdict: `Back to 4G` while a
+   network is in manual use, else, with a saved network and none in use, the button `Use backup Wi-Fi now`, and
+   the hint that there is nothing to do yet is left out while that shows. A session without write access sees
+   none of the buttons, only the state (R131d). */
 
 var POLL_S = 30;
 var CELLULAR = 'admin/modem/modemdata';
@@ -107,14 +108,15 @@ function slowCellText(s) {
 
 function connection(ctx) {
 	var cur = ctx.cur, failed = (cur.row === 1), base = failed ? ctx.good : cur;
-	var onBackup = lwi.backupActive(cur), button = (!onBackup && ctx.bk.visible());
-	var parts = lwi.verdict(cur, ctx.hrefs, { hushed: button });
+	var onBackup = lwi.backupActive(cur), button = ctx.bk.visible();
+	var parts = lwi.verdict(cur, ctx.hrefs, { hushed: button && !onBackup });
+	/* R131g: the block stands after the verdict: `Use backup Wi-Fi now`, or `Back to 4G` while a network is in manual use */
+	if (button)
+		parts.push(ctx.bk.node);
 	if (onBackup && ctx.bkReach)
 		parts.push(E('p', { 'class': 'lwi-hint', 'data-lw': 'manage' }, [
 			'Manage backup networks: ', E('a', { 'href': ctx.backupHref }, ['Network › Backup Wi-Fi'])
 		]));
-	if (button)
-		parts.push(ctx.bk.node);
 	if (failed)
 		parts.push(E('div', { 'class': 'lwi-btns' }, [
 			E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action important', 'data-lw': 'retry',
@@ -257,10 +259,13 @@ return view.extend({
 	/* R131: what the button needs of this page's reads. Read-only sessions get no button (R131d); a session
 	   that cannot read the list (no access to the group, no answer) gets none and no link either */
 	lwBackup: function(ctx) {
-		var l = ctx.bkList || { state: 'failed', networks: [], click: null };
+		var l = ctx.bkList || { state: 'failed', networks: [], click: null, leaving: false, back: null, test: null };
 		ctx.bkReach = l.state !== 'failed';
+		var on = lwi.backupActive(ctx.cur);
 		ctx.bk.update({ reach: ctx.bkReach, readable: l.state === 'ok', networks: l.networks, write: ctx.bkWrite,
-			active: lwi.backupActive(ctx.cur) || l.networks.some(function(n) { return n.outcome === 'In use'; }), click: l.click });
+			active: on || l.networks.some(function(n) { return n.outcome === 'In use'; }), click: l.click,
+			manual: on && ctx.cur.backup.manual === true, lte: ctx.cur.lte_online === true, leaving: l.leaving === true, back: l.back,
+			testing: !!l.test && l.test.state === 'running' });
 	},
 
 	/* a finished read: keep the last good values and repaint when something but the clock changed */

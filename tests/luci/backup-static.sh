@@ -49,7 +49,7 @@ lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write" | jsonfilter -e '@
 # the rest in write
 "$PLUGIN" list >"$T/plugin-list"
 declared=$(grep -ho "rpc.declare({ object: GROUP, method: '[a-z]*'" "$LIB" "$VIEW" | sed "s/.*method: '//; s/'//" | sort | tr '\n' ' ')
-lw_expect_eq "$declared" "add move now read remove scan " "the calls the shared file declares"
+lw_expect_eq "$declared" "add back move now read remove scan test " "the calls the shared file declares (B6 added back and test)"
 for m in $declared; do
     grep -q "\"$m\"" "$T/plugin-list" || lw_fail "the files call $m, the plugin does not list it"
     case $m in
@@ -114,13 +114,34 @@ for t in 'Saved' 'Password saved' 'No password' 'Remove this network?' 'Add a ba
     grep -qF -- "$t" "$VIEW" || grep -qF -- "${t//\'/\\\'}" "$VIEW" || lw_fail "the page lacks the text: $t"
 done
 # the button and its sentences (R131, R131a, R131c)
-for t in 'Use backup Wi-Fi now' '4G works now. Backup Wi-Fi is used only while 4G is down.' 'Already trying backup Wi-Fi.' \
+for t in 'Use backup Wi-Fi now' 'Already trying backup Wi-Fi.' \
     'Backup Wi-Fi could not be started. Try again in a minute.' 'Checking 4G…' \
     'Trying backup networks. This can take up to 3 minutes. This page updates by itself.' \
     'No result yet. Reload this page in a minute.' 'None of the saved networks works right now.' \
     'Tries the saved networks now, in the order below, instead of waiting up to 10 minutes.' "Devices on this router\\'s 2.4 GHz Wi-Fi may briefly disconnect."; do
     grep -qF -- "$t" "$LIB" || lw_fail "the shared file lacks the text: $t"
 done
+# R131e to R131i: the question, Back to 4G and their sentences, word for word
+for t in 'Back to 4G' 'Leaving backup Wi-Fi…' 'Back on 4G.' 'Leaving backup Wi-Fi failed. The router tries again within 5 minutes.' \
+    '4G is down now. Back to 4G works once 4G is back.' 'Use backup Wi-Fi anyway?' \
+    '4G works now. The router uses the first saved network that works and stays on it until you click Back to 4G, the router restarts or that network stops working. Devices on its 2.4 GHz Wi-Fi reconnect.' \
+    "Leaves the backup network now; the internet goes through 4G again. Devices on this router\\'s 2.4 GHz Wi-Fi may briefly disconnect."; do
+    grep -qF -- "$t" "$LIB" || lw_fail "the shared file lacks the text: $t"
+done
+! grep -qF 'Backup Wi-Fi is used only while 4G is down' "$LIB" "$VIEW" || lw_fail "the refusal of R131 for 4G working is back: the page asks now (R131e)"
+grep -q "^'require ui';" "$LIB" || lw_fail "the shared file does not use LuCI's dialog for the question"
+grep -q "params: \[ 'confirm' \]" "$LIB" || lw_fail "now does not pass confirm"
+grep -q "write(rpcNow, \[true\])" "$LIB" || lw_fail "the second button does not call now with confirm"
+grep -q "write(rpcNow, \[\])" "$LIB" || lw_fail "the click does not call now without confirm"
+# R131j: Test and its sentences; R118c: the signal as LuCI's icon and the dBm
+for t in 'Test this network?' "The router\\'s 2.4 GHz Wi-Fi goes off for up to 30 s and again briefly when the test ends, and its devices reconnect." \
+    '4G is down now. Use backup Wi-Fi now tries and keeps a working network.' 'Testing ' '. This takes up to 1 minute. This page updates by itself.' \
+    'Test passed' 'icons/signal-' ' dBm'; do
+    grep -qF -- "$t" "$VIEW" || grep -qF -- "$t" "$LIB" || lw_fail "the page lacks the text: $t"
+done
+! grep -qE "'(Good|Fair|Weak)'" "$VIEW" || lw_fail "the page still names the signal in words (R118c)"
+# R131k: the word `backup` stands alone in no text of the page, only as `backup Wi-Fi` or `backup network(s)`
+! grep -hoE "'[^']* backup[^A-Za-z.-][^']*'" "$VIEW" "$LIB" "$ILIB" "$INT" | grep -vE "backup (Wi-Fi|networks?)|2G backup|3G backup" | grep -q . || lw_fail "a text has the bare word backup (R131k)"
 lw_expect_eq "$(grep -c "var LIMIT_MS = 180000;" "$LIB")" 1 "the wait ends after 3 minutes (R131)"
 # R128, R128b: the row, the link, the line about 4G, the History mark, and the widget row stays in the shared reader
 for t in 'Internet works (backup Wi-Fi)' 'The router returns to 4G by itself.' ' down since '; do

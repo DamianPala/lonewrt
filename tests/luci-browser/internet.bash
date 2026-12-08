@@ -101,6 +101,8 @@ var rpc = { declare: function(spec) {
   if (spec.object === 'lw-wifi-backup') return function() {
     var args = [].slice.call(arguments), r = window.lwbRep[spec.method];
     window.lwbCalls.push(spec.method + ' ' + JSON.stringify(args));
+    /* rpc.js takes LuCI's limit for a call when the call is made: lwbLimits has it, as "method limit" */
+    (window.lwbLimits = window.lwbLimits || []).push(spec.method + ' ' + L.env.rpctimeout);
     function answer() {
       if (r === undefined || r === 'reject') return Promise.reject(new Error('refused'));
       if (typeof r === 'function') return Promise.resolve(r.apply(null, args));
@@ -180,8 +182,8 @@ var baseclass = { extend: function(o) { return o; } };
 var view = baseclass;
 var lwi = new Function('baseclass', 'fs', 'E', document.getElementById('lib-src').textContent)(baseclass, fs, E);
 var lwb = new Function('baseclass', 'fs', 'rpc', 'lwi', 'E', document.getElementById('bal-src').textContent)(baseclass, fs, rpc, lwi, E);
-var lws = new Function('baseclass', 'fs', 'rpc', 'E', document.getElementById('spd-src').textContent)(baseclass, fs, rpc, E);
-var lwbk = new Function('baseclass', 'rpc', 'E', document.getElementById('bk-src').textContent)(baseclass, rpc, E);
+var lws = new Function('baseclass', 'fs', 'rpc', 'lwi', 'E', document.getElementById('spd-src').textContent)(baseclass, fs, rpc, lwi, E);
+var lwbk = new Function('baseclass', 'rpc', 'ui', 'E', document.getElementById('bk-src').textContent)(baseclass, rpc, ui, E);
 var viewMake = new Function('view', 'dom', 'poll', 'lwi', 'lwb', 'lws', 'lwbk', 'E', document.getElementById('view-src').textContent);
 var bkViewMake = new Function('view', 'dom', 'poll', 'ui', 'lwi', 'lwbk', 'E', document.getElementById('bkpage-src').textContent);
 var widgetMake = new Function('baseclass', 'lwi', 'E', document.getElementById('widget-src').textContent);
@@ -226,7 +228,7 @@ window.lwiWidgetTick = function() {
 };
 /* a state reply as the program gives it (row 1 to 7 of R110); `o` overrides top-level keys */
 window.lwiBase = function(row, o) {
-  return Object.assign({ ok: true, code: 'state', row: row, now: 1800000000, now_local: '2027-01-15 08:00', clock: true,
+  var r = Object.assign({ ok: true, code: 'state', row: row, now: 1800000000, now_local: '2027-01-15 08:00', clock: true,
     network: 'LTE', since: { at: 0, local: '', approx: false }, sim_pin: false,
     check: { at: 1799999800, local: '2027-01-15 07:56', approx: false },
     net: '4G+', bands: 'B3+B1', signal: 'good', rsrp: '-95', sinr: '12', ping: '41',
@@ -235,6 +237,9 @@ window.lwiBase = function(row, o) {
     restart: { start: { at: 1799990000, local: '2027-01-15 05:13', approx: false }, uptime: 9999, cause: 'power', who: '' },
     firmware: { version: '0.10.0', profile: 'mine', built: '2026-12-04', openwrt: '25.12.6', tailscale_image: false, tailscale: '' }
   }, o || {});
+  /* R126, R131g: cellular online on LTE (the program's `lte_online`): row 7, or the EDGE row with radio lte; the test sets it otherwise */
+  if (r.lte_online === undefined) r.lte_online = (row === 7 || (row === 4 && r.radio === 'lte'));
+  return r;
 };
 /* the state of lw-balance-action (L2): `o` overrides keys */
 window.lwbBase = function(o) {
@@ -255,10 +260,12 @@ window.lwiSince = function(local, approx) { return { at: 1799999000, local: loca
 
 /* ---- the router of the group lw-wifi-backup, as far as the page can tell ----
    lwbHex(name): the hex of a name's UTF-8 bytes; lwbN(name, kind, outcome): a network of the list ('psk' or 'open');
-   lwbFake({list, ...}) installs answers for read, add, remove, move, scan and now that keep a list as the router
-   does (up to 5, no repeated name, the order of move), and returns the state `R`, which the test changes:
-   R.click (the click's file), R.trying, R.scanReply (an object or 'reject'), R.nowReply, R.failWrites (the next n
-   writes answer write-failed), R.unreadable (read answers list-unreadable), R.log (every write, by name and fields) */
+   lwbFake({list, ...}) installs answers for read, add, remove, move, scan, now, back and test that keep a list as the
+   router does (up to 5, no repeated name, the order of move), and returns the state `R`, which the test changes:
+   R.click (the click's file), R.trying, R.scanReply (an object or 'reject'), R.nowReply (a click) and
+   R.nowConfirmReply (a click with `confirm`), R.backReply, R.testReply, R.manual, R.leaving, R.back and R.testJob (the
+   records of `read`), R.failWrites (the next n writes answer write-failed), R.unreadable (read answers
+   list-unreadable), R.log (every write, by name and fields) */
 window.lwbHex = function(s) { return [].map.call(new TextEncoder().encode(s), function(b) { return (b < 16 ? '0' : '') + b.toString(16); }).join(''); };
 window.lwbName = function(h) { var b = new Uint8Array(h.length / 2); for (var i = 0; i < b.length; i++) b[i] = parseInt(h.substr(i * 2, 2), 16); return new TextDecoder().decode(b); };
 window.lwbN = function(name, kind, outcome) {
@@ -266,11 +273,14 @@ window.lwbN = function(name, kind, outcome) {
 };
 window.lwbFake = function(init) {
   var R = Object.assign({ list: [], click: { state: 'none', result: '', at: 0 }, trying: false, scanReply: 'reject', nowReply: { ok: true, result: 'started' },
+    nowConfirmReply: { ok: true, result: 'started' }, backReply: { ok: true, result: 'left' }, testReply: { ok: true, result: 'started' },
+    manual: false, leaving: false, back: { state: 'none', result: '', ssid_hex: '', at: 0 }, testJob: { state: 'none', result: '', ssid_hex: '', at: 0 },
     failWrites: 0, unreadable: false, log: [] }, init || {});
   function wfail() { if (R.failWrites > 0) { R.failWrites--; return true; } return false; }
   window.lwbRep.read = function() {
     if (R.unreadable) return { ok: false, error: 'list-unreadable' };
-    return { ok: true, readable: true, trying: R.trying, click: R.click, networks: JSON.parse(JSON.stringify(R.list)) };
+    return { ok: true, readable: true, trying: R.trying, click: R.click, networks: JSON.parse(JSON.stringify(R.list)),
+      manual: R.manual, leaving: R.leaving, back: R.back, test: R.testJob };
   };
   window.lwbRep.add = function(h, sec, pwh) {
     R.log.push('add ' + h + ' ' + sec + ' ' + pwh);
@@ -294,12 +304,19 @@ window.lwbFake = function(init) {
     return { ok: true };
   };
   window.lwbRep.scan = function() { R.log.push('scan'); if (R.scanReply === 'reject') return Promise.reject(new Error('refused')); return JSON.parse(JSON.stringify(R.scanReply)); };
-  window.lwbRep.now = function() { R.log.push('now'); return JSON.parse(JSON.stringify(R.nowReply)); };
+  window.lwbRep.now = function(confirm) { R.log.push(confirm ? 'now confirm' : 'now'); return JSON.parse(JSON.stringify(confirm ? R.nowConfirmReply : R.nowReply)); };
+  window.lwbRep.back = function() { R.log.push('back'); return JSON.parse(JSON.stringify(R.backReply)); };
+  window.lwbRep.test = function(h) { R.log.push('test ' + h); return JSON.parse(JSON.stringify(R.testReply)); };
   window.lwbR = R;
   return true;
 };
-/* a network of a scan's reply */
-window.lwbS = function(name, signal, security) { return { ssid_hex: window.lwbHex(name), name: name, signal: signal, security: security, saved: false }; };
+/* a network of a scan's reply: SIGNAL is the dBm, or one of the words the router still sends beside it (Good -55,
+   Fair -72, Weak -85); the quality is iwinfo's dBm + 110 held between 0 and 70 */
+window.lwbS = function(name, signal, security) {
+  var dbm = typeof signal === 'number' ? signal : ({ Good: -55, Fair: -72, Weak: -85 })[signal];
+  return { ssid_hex: window.lwbHex(name), name: name, dbm: dbm, quality: Math.max(0, Math.min(70, dbm + 110)),
+    signal: dbm >= -65 ? 'Good' : dbm >= -80 ? 'Fair' : 'Weak', security: security, saved: false };
+};
 </script>
 EOF
 } >"$SCRATCH/page.html"

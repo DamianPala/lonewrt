@@ -123,7 +123,7 @@ for t in "Not checked yet" "Check balance" "Waiting for your operator\\'s SMS…
     grep -qF -- "$t" "$BAL_JS" || lw_fail "lw/balance.js lacks the text: $t"
 done
 for t in "Speed test unavailable right now." "A speed test is already running." "Testing… This takes about 1 minute." \
-    "Speed test unavailable on 2G." "The speed test measures 4G, and 4G is down now." "Reconnect to the internet to run a speed test." "Available once the first check is done." \
+    "Speed test unavailable on 2G." "Reconnect to the internet to run a speed test." "Available once the first check is done." \
     "The test uses about 330 MB of mobile data and takes about 1 minute." "Run speed test" "Previous today at " \
     ": download " " Mbit/s · upload " " · jitter " " · server " " · used about " "'fast'" "'OK'" "'slow'" "'very slow'" \
     "Speed test failed: it did not finish in time." "Speed test failed: no speedtest.net server answered." \
@@ -131,6 +131,12 @@ for t in "Speed test unavailable right now." "A speed test is already running." 
     "The internet itself works, try again later." "The internet itself works (ping "; do
     grep -qF -- "$t" "$SPD_JS" || lw_fail "lw/speedtest.js lacks the text: $t"
 done
+# R129: over a backup network the note names it, and the result row says where the test went; the old refusal is gone
+for t in "The test runs over backup Wi-Fi " ", uses about 330 MB of its data and takes about 1 minute." "Through:" "backup Wi-Fi "; do
+    grep -qF -- "$t" "$SPD_JS" || lw_fail "lw/speedtest.js lacks the text: $t"
+done
+! grep -qF "The speed test measures 4G" "$SPD_JS" || lw_fail "lw/speedtest.js still refuses a test over backup Wi-Fi (R129)"
+! grep -qE "backup:" "$SPD_JS" || lw_fail "lw/speedtest.js still has the refusal code backup"
 # the cost sentence stands above the button in the layout
 cost=$(grep -n "data-lw': 'cost'" "$SPD_JS" | head -n 1 | cut -d: -f1)
 run=$(grep -n "data-lw': 'run'" "$SPD_JS" | head -n 1 | cut -d: -f1)

@@ -2,10 +2,12 @@
 'require baseclass';
 'require fs';
 'require rpc';
+'require lw.internet as lwi';
 
 /* The Speed test section of Status > Internet (SPEC R114 to R114b, R41 to R41d, R109c to R109e, R89a, D395,
    D401). Everything it reads or does goes through /usr/libexec/lw-speedtest-action, called with
-   fs.exec_direct: `state` (read) and `start` (write). English only (R91d). Every value from the router is
+   fs.exec_direct: `state` (read) and `start` (write). While a backup network is in use the test is not refused: it
+   measures that network and says so (R129, D425). English only (R91d). Every value from the router is
    shown as literal text (R89a): children are arrays, never a lone string.
 
    The start returns at once and the test runs on the router to its end, also when this page is closed; the
@@ -23,13 +25,16 @@ var FAST_S = 5;
 var TXT = {
 	unreadable: 'Speed test unavailable right now.',
 	running: 'A speed test is already running.',
-	backup: 'The speed test measures 4G, and 4G is down now.',
 	testing: 'Testing… This takes about 1 minute.',
 	edge: 'Speed test unavailable on 2G.',
 	edge_3g: 'Speed test unavailable on 3G.',
 	failure: 'Reconnect to the internet to run a speed test.',
 	noSignal: 'Available once the first check is done.',
 	cost: 'The test uses about 330 MB of mobile data and takes about 1 minute.',
+	/* R129: in place of the note of R114, with the network between the two parts */
+	overHead: 'The test runs over backup Wi-Fi ',
+	overTail: ', uses about 330 MB of its data and takes about 1 minute.',
+	through: 'Through:',
 	run: 'Run speed test',
 	readOnly: 'This account can only look at this page. Running a speed test needs write access.',
 	failTime: 'Speed test failed: it did not finish in time.',
@@ -42,7 +47,6 @@ var TXT = {
 var REFUSAL = {
 	unreadable: TXT.unreadable,
 	running: TXT.running,
-	backup: TXT.backup,
 	edge: TXT.edge,
 	edge_3g: TXT.edge_3g,
 	failure: TXT.failure,
@@ -97,6 +101,11 @@ function verdict(mbit) {
 	return (mbit >= 50) ? 'fast' : (mbit >= 10) ? 'OK' : (mbit >= 2) ? 'slow' : 'very slow';
 }
 
+/* R129: the network a test went through, or one in use now, from the hex the router gives; empty for none */
+function networkOf(hex) {
+	return (typeof hex === 'string' && hex !== '') ? lwi.ssid(hex) : '';
+}
+
 function row(k, v) {
 	return E('tr', { 'class': 'tr' }, [E('td', { 'class': 'td left lwi-k' }, [k]), E('td', { 'class': 'td left lwi-v' }, [v])]);
 }
@@ -112,10 +121,14 @@ function okBlock(r) {
 	line += ' · server ' + (server || 'unknown') + (server && km !== null ? ', ' + km + ' km' : '');
 	if (mb !== null)
 		line += ' · used about ' + mb + ' MB';
-	out.push(E('table', { 'class': 'table', 'data-lw': 'result' }, [
+	var through = networkOf(r.through_hex), rows = [
 		row('Download', dl !== null ? dl + ' Mbit/s · ' + verdict(dl) : 'unknown'),
 		row('Upload', ul !== null ? ul + ' Mbit/s' : 'unknown')
-	]));
+	];
+	/* R129: the first row names the backup Wi-Fi the test went through; no data used then (not wwan0's) */
+	if (through)
+		rows.unshift(row(TXT.through, E('span', { 'data-lw': 'through' }, ['backup Wi-Fi ', E('bdi', {}, [through])])));
+	out.push(E('table', { 'class': 'table', 'data-lw': 'result' }, rows));
 	out.push(E('p', { 'class': 'lwi-hint', 'data-lw': 'detail' }, [line]));
 	if (r.prev && typeof r.prev === 'object' && /^\d\d:\d\d$/.test(str(r.prev.at)) && whole(r.prev.download) !== null &&
 		whole(r.prev.upload) !== null)
@@ -173,7 +186,9 @@ return baseclass.extend({
 				} else if (ro) {
 					parts.push(E('p', { 'class': 'lwi-hint', 'data-lw': 'readonly' }, [TXT.readOnly]));
 				} else {
-					parts.push(E('p', { 'class': 'lwi-descr', 'data-lw': 'cost' }, [TXT.cost]));
+					var over = networkOf(s.backup_hex);
+					parts.push(E('p', { 'class': 'lwi-descr', 'data-lw': 'cost' },
+						over ? [TXT.overHead, E('bdi', {}, [over]), TXT.overTail] : [TXT.cost]));
 					parts.push(E('div', { 'class': 'lwi-btns' }, [
 						E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action important', 'data-lw': 'run',
 							'disabled': c.busy ? '' : null, 'click': c.click }, [TXT.run])

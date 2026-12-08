@@ -30,7 +30,9 @@ js "var real = Date.now; window.lwNow = 1800000000000; Date.now = function() { r
 # --- when the button shows (R131, R131d) ---------------------------------------------------------------------------------------------------------
 mount "{ list: [lwbN('Office-2G', 'psk', 'Worked last time')] }"
 expect "the page shows the button and its hint above the list, 4G working" "$(q "$BLOCK $BTN")|$(js "document.querySelector('$BTN').className")" "Use backup Wi-Fi now|btn cbi-button cbi-button-action important"
-expect "the hint of the page" "$(q "$BLOCK [data-lw=usenow-hint]")" "Tries the saved networks now, in the order below, instead of waiting up to 10 minutes. Devices on this router's 2.4 GHz Wi-Fi may briefly disconnect."
+expect "the hint of the page while 4G works: that this asks first (R131e)" "$(q "$BLOCK [data-lw=usenow-hint]")" "4G works, so this asks first. It moves the router to the first saved network that works, in the order below, until you click Back to 4G. Devices on this router's 2.4 GHz Wi-Fi may briefly disconnect."
+mount "{ list: [lwbN('Office-2G', 'psk', 'Worked last time')] }" "lwiBase(6, { since: lwiSince('2027-01-15 07:43') })"
+expect "the hint of the page while 4G is down" "$(q "$BLOCK [data-lw=usenow-hint]")" "Tries the saved networks now, in the order below, instead of waiting up to 10 minutes. Devices on this router's 2.4 GHz Wi-Fi may briefly disconnect."
 expect "the button stands above the saved networks" "$(js "var b = document.querySelector('$BTN'), l = document.querySelector('$PAGE [data-lw=saved]'); !!(b.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING)")" true
 expect "the status region is in the page from the start, empty" "$(js "var e = document.querySelector('$BLOCK $STATUS'); e.getAttribute('role') + '|' + e.textContent")" "status|"
 expect "no click yet, no call of it" "$(js 'window.lwbR.log.length')" 0
@@ -56,7 +58,6 @@ refuse() { # WORD EXPECTED
     expect "refusal $1" "$(st)" "$2"
     expect "refusal $1: no polling, the button usable again" "$(polls)|$(js "document.querySelector('$BTN').classList.contains('spinning')")" "30|false"
 }
-refuse lte "4G works now. Backup Wi-Fi is used only while 4G is down."
 refuse busy "Already trying backup Wi-Fi."
 refuse active "Backup Wi-Fi is in use already."
 refuse error "Backup Wi-Fi could not be started. Try again in a minute."

@@ -121,12 +121,17 @@ return baseclass.extend({
 		if (this.backupActive(d)) {
 			/* R128: above the SIM row, the EDGE row and the start-up row, so a SIM fault or the first 10 min
 			   after a start do not hide that the internet works */
-			var down = this.downSince(d);
+			var down = this.downSince(d), tail;
+			if (d.backup.manual === true)
+				/* R131i: chosen by hand; 4G works too, or is down since a time (no time known, no guess) */
+				tail = d.lte_online === true ? 'Chosen in LuCI. 4G works too.' :
+					'Chosen in LuCI. ' + (down ? '4G down since ' + down + '.' : '4G is down now.');
+			else
+				tail = (down ? '4G down since ' + down + '. ' : '') + 'The router returns to 4G by itself.';
 			return [
 				E('p', { 'class': 'lwi-verdict lwi-warn', 'data-lw': 'verdict', 'data-row': 'backup' }, ['Internet works (backup Wi-Fi)']),
 				E('p', { 'class': 'lwi-descr', 'data-lw': 'descr' }, [
-					'Through ', E('bdi', { 'data-lw': 'backup-name' }, [ssidText(d.backup.ssid_hex)]), '. ' +
-					(down ? '4G down since ' + down + '. ' : '') + 'The router returns to 4G by itself.'
+					'Through ', E('bdi', { 'data-lw': 'backup-name' }, [ssidText(d.backup.ssid_hex)]), '. ' + tail
 				])
 			];
 		}

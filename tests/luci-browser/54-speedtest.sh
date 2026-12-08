@@ -104,7 +104,7 @@ case_of() { # REASON TEXT
     expect "$1: no button, no cost" "$(btn)|$(has "$SEC [data-lw=cost]")" "none|false"
 }
 case_of unreadable "Speed test unavailable right now."
-case_of backup "The speed test measures 4G, and 4G is down now."
+case_of backup "Speed test unavailable right now."
 case_of edge "Speed test unavailable on 2G."
 case_of edge_3g "Speed test unavailable on 3G."
 case_of failure "Reconnect to the internet to run a speed test."
@@ -182,6 +182,63 @@ expect "an answer that is not a plain true is no" "$(btn)" none
 mount 'lwsBase()' "window.lwiAccess = { 'lw-balance': false }"
 expect "the other section's group does not decide this one" "$(btn)" enabled
 js 'window.lwiAccess = {}; true' >/dev/null
+
+# --- over backup Wi-Fi (R129, D425): the router does not refuse; the page names the network ------------------------------------------------
+BKNOTE() { echo "The test runs over backup Wi-Fi $1, uses about 330 MB of its data and takes about 1 minute."; }
+mount "lwsBase({ backup_hex: lwbHex('Hotspot-Phone') })"
+expect "a network in use: R129's sentence in place of R114's, word for word" "$(q "$SEC [data-lw=cost]")|$(js "document.querySelectorAll('$SEC [data-lw=cost]').length")" "$(BKNOTE Hotspot-Phone)|1"
+expect "the button is there and the cost note of R114 is not" "$(btn)|$(js "document.querySelector('$SEC').textContent.indexOf('mobile data')")" "enabled|-1"
+expect "no word of the old refusal (the test measures 4G)" "$(js "document.querySelector('$SEC').textContent.indexOf('measures 4G')")" -1
+mount "lwsBase({ backup_hex: '' })"
+expect "no network in use: R114's note" "$(q "$SEC [data-lw=cost]")" "$COST"
+# the refusals of 2G, 3G and a failure do not apply: the router says available, the page shows the button
+mount "lwsBase({ available: true, reason: '', backup_hex: lwbHex('Hotspot-Phone') })"
+expect "available while in use (the router dropped the refusals of 2G, 3G and a failure)" "$(btn)|$(has "$SEC [data-lw=refusal]")" "enabled|false"
+# the click goes through: no refusal code of the old kind is left
+mount "lwsBase({ backup_hex: lwbHex('Hotspot-Phone') })" "$START = { ok: true, code: 'started' }"
+js "window.lwiRepHold = 'lw-speedtest-action start'; true" >/dev/null
+click
+wait_for "window.lwiCount('lw-speedtest-action start') === 1" || fail "the click over backup made no call"
+js "$STATE = $RUNNING; window.lwiRepRelease(); true" >/dev/null
+wait_for "document.querySelector('$SEC [data-lw=testing]') !== null" || fail "no wait after the start over backup"
+expect "a test over backup: the wait of R114" "$(q "$SEC [data-lw=testing]")" "Testing… This takes about 1 minute."
+# the result: the first row `Through: backup Wi-Fi <network>`, and no data used
+js "$STATE = lwsBase({ backup_hex: lwbHex('Hotspot-Phone'), result: lwsOk({ through_hex: lwbHex('Hotspot-Phone'), used_mb: null }) }); true" >/dev/null
+tick
+expect "the result names the network in its first row, then Download and Upload" "$(rows)" "Through:=backup Wi-Fi Hotspot-Phone|Download=62 Mbit/s · fast|Upload=18 Mbit/s"
+expect "the line under it has no data used (the bytes of wwan0 were not the road)" "$(q "$SEC [data-lw=detail]")" "Ping 38 ms · jitter 4 ms · server Example ISP, Exampletown, 12 km"
+expect "the row reads as the spec writes it" "$(js "document.querySelector(' [data-lw=result] .tr').innerText.replace(/\\s+/g, ' ').trim()")" "Through: backup Wi-Fi Hotspot-Phone"
+# a plain test of 4G afterwards: no row, the data used
+js "$STATE = lwsBase({ result: lwsOk({ through_hex: '' }) }); true" >/dev/null
+tick
+expect "a test of 4G: no Through row, and the data used again" "$(rows)|$(q "$SEC [data-lw=detail]" | grep -c 'used about 320 MB')" "Download=62 Mbit/s · fast|Upload=18 Mbit/s|1"
+# the result of a test over backup stays after the network was left: it says where the test went, the cost note is R114's again
+js "$STATE = lwsBase({ backup_hex: '', result: lwsOk({ through_hex: lwbHex('Hotspot-Phone'), used_mb: null }) }); true" >/dev/null
+tick
+expect "a network left: the old result still names it, the note is R114's" "$(rows | cut -d'|' -f1)|$(q "$SEC [data-lw=cost]")" "Through:=backup Wi-Fi Hotspot-Phone|$COST"
+# a result with no through field (an older router) is a plain result
+mount "lwsBase({ result: lwsOk({ used_mb: 320 }) })"
+expect "no through field: no row" "$(rows)" "Download=62 Mbit/s · fast|Upload=18 Mbit/s"
+# bytes that are not text show as the router's own list shows them
+mount "lwsBase({ backup_hex: 'ff01', result: lwsOk({ through_hex: 'ff01', used_mb: null }) })"
+expect "a name that is not UTF-8: [SSID <hex>], in the note and in the row" "$(q "$SEC [data-lw=cost]")|$(rows | cut -d'|' -f1)" "$(BKNOTE '[SSID ff01]')|Through:=backup Wi-Fi [SSID ff01]"
+# a hex that is no name is no network
+mount "lwsBase({ backup_hex: 'zz', result: lwsOk({ through_hex: 'not-hex' }) })"
+expect "a hex that is no hex: no network, no row" "$(q "$SEC [data-lw=cost]")|$(rows)" "$COST|Download=62 Mbit/s · fast|Upload=18 Mbit/s"
+# read-only: the result with its row, no note, no button
+mount "lwsBase({ backup_hex: lwbHex('Hotspot-Phone'), result: lwsOk({ through_hex: lwbHex('Hotspot-Phone'), used_mb: null }) })" 'window.lwiReadOnly = true'
+expect "read-only over backup: the result names the network, no button, no note" "$(rows | cut -d'|' -f1)|$(btn)|$(has "$SEC [data-lw=cost]")" "Through:=backup Wi-Fi Hotspot-Phone|none|false"
+js 'window.lwiReadOnly = false; true' >/dev/null
+# hostile names: the note, the row, as text
+js "window.EVIL_NET = '<img src=x onerror=lwiXss=2>'; window.QUOTE_NET = 'a<b>bold</b>&amp; \"q\" \\'x\\''; true" >/dev/null
+for name in EVIL_NET QUOTE_NET; do
+    mount "lwsBase({ backup_hex: lwbHex($name), result: lwsOk({ through_hex: lwbHex($name), used_mb: null }) })"
+    expect "$name: the note is literal text" "$(js "document.querySelector('$SEC [data-lw=cost]').textContent === 'The test runs over backup Wi-Fi ' + $name + ', uses about 330 MB of its data and takes about 1 minute.'")" true
+    expect "$name: the row is literal text" "$(js "document.querySelector('$SEC [data-lw=through]').textContent === 'backup Wi-Fi ' + $name")" true
+    expect "$name: no element came out" "$(js 'document.querySelectorAll(".lwi img, .lwi b, .lwi i").length')" 0
+done
+sleep 0.4
+expect "no script of a network name ran" "$(js 'window.lwiXss === undefined')" true
 
 # --- values from the router are text (R89a) -----------------------------------------------------------------------------------------------------
 EVIL='<img src=x onerror=window.lwiXss=1>'

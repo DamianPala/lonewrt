@@ -102,4 +102,77 @@ for width in 360 320; do
     mount_page "lwiBase(6, { since: lwiSince('2027-01-15 07:50'), backup: { active: true, ssid_hex: lwbHex('$WIDE_NAME'), since: lwiSince('2027-01-15 07:50'), down: lwiSince('2027-01-15 06:50') } })" "window.lwbFake({ list: [lwbN('$WIDE_NAME', 'psk', 'In use')] })"
     expect "$width px: Status > Internet with a long name in use fits" "$(js "$WIDE")" true
 done
+
+# --- the states of 0.12.1: Back to 4G, the note, Test, the badge and the two questions (R118c, R131e to R131j) -------------------------
+MAN() { echo "lwiBase($1, { lte_online: $2, backup: { active: true, manual: true, ssid_hex: lwbHex('$WIDE_NAME'), since: lwiSince('2027-01-15 07:50'), down: lwiSince('2027-01-15 06:50') } })"; }
+MLIST="{ list: [lwbN('$WIDE_NAME', 'psk', 'In use'), lwbN('Cafe-Guest', 'open')], manual: true }"
+ab set viewport 1400 900 >/dev/null
+mount "$MLIST" "$(MAN 7 true)"
+expect_stock_buttons "1400 px: Back to 4G, Remove (no Test while a network is in use)" "$PAGE button"
+expect "1400 px: Back to 4G is the one filled button of the lead" "$(js "[].map.call(document.querySelectorAll('$PAGE .important'), function(b) { return b.getAttribute('data-lw'); }).join()")" "back4g,add"
+mount "$MLIST" "$(MAN 6 false)"
+expect "1400 px: Back to 4G is disabled and its note stands in the same row, after the button" "$(js "var b = document.querySelector('$PAGE [data-lw=back4g]'), n = document.querySelector('$PAGE [data-lw=back4g-note]'); b.disabled + '|' + (b.parentNode === n.parentNode) + '|' + !!(b.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)")" "true|true|true"
+mount "$LIST" "lwiBase(6, { since: lwiSince('2027-01-15 07:43') })"
+expect "1400 px: with 4G down the note of Test stands above the list, outside the table" "$(js "var n = document.querySelector('$PAGE [data-lw=testnote]'); !!n && !n.closest('table')")" true
+mount "$LIST"
+click_scan
+expect "1400 px: the badge is LuCI's: its image is the theme's 32 px and the dBm sits beside it on one line" "$(js "var b = document.querySelector('$PAGE [data-lw=scanrow] [data-lw=badge]'), i = b.querySelector('img'), r = i.getBoundingClientRect(), t = b.querySelector('span').getBoundingClientRect(); [Math.round(r.width), Math.round(r.height), Math.abs((r.top + r.height / 2) - (t.top + t.height / 2)) < 10].join()")" "32,32,true"
+js "document.querySelector('$PAGE [data-lw=test]').click(); true" >/dev/null
+expect_stock_buttons "1400 px: the buttons of the question of Test" '#modal_overlay .modal button'
+expect "1400 px: in it, Test is the one filled button and Cancel is first" "$(js "var r = document.querySelector('#modal_overlay .modal .right'); [r.firstChild.textContent, r.lastChild.textContent, r.querySelectorAll('.important').length].join()")" "Cancel,Test,1"
+js 'ui.hideModal(); document.body.classList.remove("modal-overlay-active"); true' >/dev/null
+mount "$LIST" 
+js "window.lwbR.nowReply = { ok: false, error: 'lte' }; document.querySelector('$PAGE [data-lw=usenow]').click(); true" >/dev/null
+wait_for "document.body.classList.contains('modal-overlay-active')" || fail "no question of R131e"
+expect_stock_buttons "1400 px: the buttons of the question of R131e" '#modal_overlay .modal button'
+expect "1400 px: Use backup Wi-Fi is the one filled button of it" "$(js "var r = document.querySelector('#modal_overlay .modal .right'); [r.firstChild.textContent, r.lastChild.textContent, r.querySelectorAll('.important').length].join()")" "Cancel,Use backup Wi-Fi,1"
+js 'ui.hideModal(); document.body.classList.remove("modal-overlay-active"); true' >/dev/null
+for mode in light dark; do
+    dark=false
+    [ "$mode" = dark ] && dark=true
+    js "document.documentElement.setAttribute('data-darkmode', '$dark'); document.body.style.background = '$([ $dark = true ] && echo '#1b1b1b' || echo '#fff')'; document.body.style.color = '$([ $dark = true ] && echo '#ddd' || echo '#000')'; true" >/dev/null
+    mount "$MLIST" "$(MAN 6 false)"
+    js "document.querySelector('$PAGE [data-lw=usenow-status]').textContent = 'Leaving backup Wi-Fi…'; true" >/dev/null
+    for sel in "$PAGE [data-lw=back4g-note]" "$PAGE [data-lw=usenow-status]" "$PAGE [data-lw=usenow-hint]" "$PAGE [data-lw=outcome]"; do
+        ratio=$(contrast "$sel")
+        [ "$(js "$ratio >= 4.5")" = true ] || fail "$mode: the text of $sel has a contrast of $ratio, under 4.5"
+    done
+    mount "$LIST"
+    js "document.querySelector('$PAGE [data-lw=teststatus]').textContent = 'Testing Cafe-Guest. This takes up to 1 minute. This page updates by itself.'; true" >/dev/null
+    for sel in "$PAGE [data-lw=teststatus]" "$PAGE [data-lw=row]:nth-child(2) [data-lw=outcome]"; do
+        ratio=$(contrast "$sel")
+        [ "$(js "$ratio >= 4.5")" = true ] || fail "$mode: the text of $sel has a contrast of $ratio, under 4.5"
+    done
+    click_scan
+    ratio=$(contrast "$PAGE [data-lw=scanrow] [data-lw=badge] span")
+    [ "$(js "$ratio >= 4.5")" = true ] || fail "$mode: the dBm of the badge has a contrast of $ratio, under 4.5"
+done
+js "document.documentElement.setAttribute('data-darkmode', 'false'); document.body.style.background = ''; document.body.style.color = ''; true" >/dev/null
+for width in 360 320; do
+    ab set viewport "$width" 800 >/dev/null
+    mount "$MLIST" "$(MAN 7 true)"
+    expect "$width px: Back to 4G in manual use fits" "$(js "$WIDE")" true
+    expect_touch_buttons "$width px: Back to 4G and the other buttons are 44 pixels high" "$PAGE button"
+    expect "$width px: Back to 4G is as wide as its section" "$(js "var b = document.querySelector('$PAGE [data-lw=back4g]'), p = b.closest('.lwb-lead').getBoundingClientRect(); b.getBoundingClientRect().width >= p.width - 40")" true
+    mount "$MLIST" "$(MAN 6 false)"
+    expect "$width px: the note of the disabled button fits" "$(js "$WIDE")" true
+    mount "$LIST"
+    click_scan
+    expect "$width px: the list with Test buttons and the scan with badges fit" "$(js "$WIDE")" true
+    expect_touch_buttons "$width px: Up, Down, Test, Remove, Scan, Add are 44 pixels high" "$PAGE button"
+    expect "$width px: the badge keeps its dBm beside the icon" "$(js "var b = document.querySelector('$PAGE [data-lw=scanrow] [data-lw=badge]'), i = b.querySelector('img').getBoundingClientRect(), t = b.querySelector('span').getBoundingClientRect(); Math.abs((i.top + i.height / 2) - (t.top + t.height / 2)) < 10")" true
+    js "document.querySelector('$PAGE [data-lw=test]').click(); true" >/dev/null
+    expect_touch_buttons "$width px: the buttons of the question of Test are 44 pixels high" '#modal_overlay .modal button'
+    expect "$width px: the question of Test fits" "$(js 'var m = document.querySelector("#modal_overlay .modal").getBoundingClientRect(); m.left >= 0 && m.right <= window.innerWidth')" true
+    js 'ui.hideModal(); document.body.classList.remove("modal-overlay-active"); true' >/dev/null
+    mount "$LIST"
+    js "window.lwbR.nowReply = { ok: false, error: 'lte' }; document.querySelector('$PAGE [data-lw=usenow]').click(); true" >/dev/null
+    wait_for "document.body.classList.contains('modal-overlay-active')" || fail "no question of R131e at $width px"
+    expect_touch_buttons "$width px: the buttons of the question of R131e are 44 pixels high" '#modal_overlay .modal button'
+    expect "$width px: the question of R131e fits" "$(js 'var m = document.querySelector("#modal_overlay .modal").getBoundingClientRect(); m.left >= 0 && m.right <= window.innerWidth')" true
+    js 'ui.hideModal(); document.body.classList.remove("modal-overlay-active"); true' >/dev/null
+    mount_page "$(MAN 7 true)" "window.lwbFake($MLIST)"
+    expect "$width px: Status > Internet in manual use fits" "$(js "$WIDE")" true
+    expect_touch_buttons "$width px: Back to 4G on Status > Internet is 44 pixels high" "[data-lw=back4g]"
+done
 echo ok
