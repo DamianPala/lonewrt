@@ -202,12 +202,12 @@ wait_for "window.lwiCount('lw-speedtest-action start') === 1" || fail "the click
 js "$STATE = $RUNNING; window.lwiRepRelease(); true" >/dev/null
 wait_for "document.querySelector('$SEC [data-lw=testing]') !== null" || fail "no wait after the start over backup"
 expect "a test over backup: the wait of R114" "$(q "$SEC [data-lw=testing]")" "Testing… This takes about 1 minute."
-# the result: the first row `Through: backup Wi-Fi <network>`, and no data used
+# the result: the first row `Through` = `backup Wi-Fi <network>`, a LuCI label without the colon, and no data used
 js "$STATE = lwsBase({ backup_hex: lwbHex('Hotspot-Phone'), result: lwsOk({ through_hex: lwbHex('Hotspot-Phone'), used_mb: null }) }); true" >/dev/null
 tick
-expect "the result names the network in its first row, then Download and Upload" "$(rows)" "Through:=backup Wi-Fi Hotspot-Phone|Download=62 Mbit/s · fast|Upload=18 Mbit/s"
+expect "the result names the network in its first row, then Download and Upload" "$(rows)" "Through=backup Wi-Fi Hotspot-Phone|Download=62 Mbit/s · fast|Upload=18 Mbit/s"
 expect "the line under it has no data used (the bytes of wwan0 were not the road)" "$(q "$SEC [data-lw=detail]")" "Ping 38 ms · jitter 4 ms · server Example ISP, Exampletown, 12 km"
-expect "the row reads as the spec writes it" "$(js "document.querySelector(' [data-lw=result] .tr').innerText.replace(/\\s+/g, ' ').trim()")" "Through: backup Wi-Fi Hotspot-Phone"
+expect "the row reads as the spec writes it" "$(js "document.querySelector(' [data-lw=result] .tr').innerText.replace(/\\s+/g, ' ').trim()")" "Through backup Wi-Fi Hotspot-Phone"
 # a plain test of 4G afterwards: no row, the data used
 js "$STATE = lwsBase({ result: lwsOk({ through_hex: '' }) }); true" >/dev/null
 tick
@@ -215,19 +215,19 @@ expect "a test of 4G: no Through row, and the data used again" "$(rows)|$(q "$SE
 # the result of a test over backup stays after the network was left: it says where the test went, the cost note is R114's again
 js "$STATE = lwsBase({ backup_hex: '', result: lwsOk({ through_hex: lwbHex('Hotspot-Phone'), used_mb: null }) }); true" >/dev/null
 tick
-expect "a network left: the old result still names it, the note is R114's" "$(rows | cut -d'|' -f1)|$(q "$SEC [data-lw=cost]")" "Through:=backup Wi-Fi Hotspot-Phone|$COST"
+expect "a network left: the old result still names it, the note is R114's" "$(rows | cut -d'|' -f1)|$(q "$SEC [data-lw=cost]")" "Through=backup Wi-Fi Hotspot-Phone|$COST"
 # a result with no through field (an older router) is a plain result
 mount "lwsBase({ result: lwsOk({ used_mb: 320 }) })"
 expect "no through field: no row" "$(rows)" "Download=62 Mbit/s · fast|Upload=18 Mbit/s"
 # bytes that are not text show as the router's own list shows them
 mount "lwsBase({ backup_hex: 'ff01', result: lwsOk({ through_hex: 'ff01', used_mb: null }) })"
-expect "a name that is not UTF-8: [SSID <hex>], in the note and in the row" "$(q "$SEC [data-lw=cost]")|$(rows | cut -d'|' -f1)" "$(BKNOTE '[SSID ff01]')|Through:=backup Wi-Fi [SSID ff01]"
+expect "a name that is not UTF-8: [SSID <hex>], in the note and in the row" "$(q "$SEC [data-lw=cost]")|$(rows | cut -d'|' -f1)" "$(BKNOTE '[SSID ff01]')|Through=backup Wi-Fi [SSID ff01]"
 # a hex that is no name is no network
 mount "lwsBase({ backup_hex: 'zz', result: lwsOk({ through_hex: 'not-hex' }) })"
 expect "a hex that is no hex: no network, no row" "$(q "$SEC [data-lw=cost]")|$(rows)" "$COST|Download=62 Mbit/s · fast|Upload=18 Mbit/s"
 # read-only: the result with its row, no note, no button
 mount "lwsBase({ backup_hex: lwbHex('Hotspot-Phone'), result: lwsOk({ through_hex: lwbHex('Hotspot-Phone'), used_mb: null }) })" 'window.lwiReadOnly = true'
-expect "read-only over backup: the result names the network, no button, no note" "$(rows | cut -d'|' -f1)|$(btn)|$(has "$SEC [data-lw=cost]")" "Through:=backup Wi-Fi Hotspot-Phone|none|false"
+expect "read-only over backup: the result names the network, no button, no note" "$(rows | cut -d'|' -f1)|$(btn)|$(has "$SEC [data-lw=cost]")" "Through=backup Wi-Fi Hotspot-Phone|none|false"
 js 'window.lwiReadOnly = false; true' >/dev/null
 # hostile names: the note, the row, as text
 js "window.EVIL_NET = '<img src=x onerror=lwiXss=2>'; window.QUOTE_NET = 'a<b>bold</b>&amp; \"q\" \\'x\\''; true" >/dev/null

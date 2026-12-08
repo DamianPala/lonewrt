@@ -132,7 +132,7 @@ for t in "Speed test unavailable right now." "A speed test is already running." 
     grep -qF -- "$t" "$SPD_JS" || lw_fail "lw/speedtest.js lacks the text: $t"
 done
 # R129: over a backup network the note names it, and the result row says where the test went; the old refusal is gone
-for t in "The test runs over backup Wi-Fi " ", uses about 330 MB of its data and takes about 1 minute." "Through:" "backup Wi-Fi "; do
+for t in "The test runs over backup Wi-Fi " ", uses about 330 MB of its data and takes about 1 minute." "Through" "backup Wi-Fi "; do
     grep -qF -- "$t" "$SPD_JS" || lw_fail "lw/speedtest.js lacks the text: $t"
 done
 ! grep -qF "The speed test measures 4G" "$SPD_JS" || lw_fail "lw/speedtest.js still refuses a test over backup Wi-Fi (R129)"

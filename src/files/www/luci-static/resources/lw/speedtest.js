@@ -34,7 +34,7 @@ var TXT = {
 	/* R129: in place of the note of R114, with the network between the two parts */
 	overHead: 'The test runs over backup Wi-Fi ',
 	overTail: ', uses about 330 MB of its data and takes about 1 minute.',
-	through: 'Through:',
+	through: 'Through',
 	run: 'Run speed test',
 	readOnly: 'This account can only look at this page. Running a speed test needs write access.',
 	failTime: 'Speed test failed: it did not finish in time.',
