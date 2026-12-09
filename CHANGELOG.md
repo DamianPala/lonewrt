@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.2] - 2026-12-09
+
+### Added
+
+- An **Edit** button beside each saved backup network with a password changes that password without removing the network: it keeps its place in the list and shows `Not tried yet` until the next try. It is off while that network is in use or being tried
+
+### Fixed
+
+- A backup network you removed and added again no longer shows the result of its old try (for example `Could not connect` after a wrong password) before it is tried again
+- The **Hide** and **Show** labels above each section of **Status › Overview** show a hand pointer instead of a text cursor
+- On a phone screen, the **Back to 4G** row of the Backup Wi-Fi page no longer sticks out past the right edge
+
 ## [0.12.1] - 2026-12-08
 
 ### Added
@@ -250,6 +262,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.12.2]: https://github.com/DamianPala/lonewrt/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/DamianPala/lonewrt/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/DamianPala/lonewrt/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/DamianPala/lonewrt/compare/v0.10.0...v0.11.0
