@@ -9,8 +9,22 @@
    returns null, so a failed read shows row 1 and the next good one the right row, and the widget never
    disappears (R110a). English only (R91d). */
 
+/* R110c, D429: stock Overview draws the `Hide` and `Show` label of each section as a `span.label[data-clickable]` and the
+   theme gives a hand only to the clickable indicators of the header, so the pointer there is the text cursor. This one
+   rule gives the labels the hand and changes nothing else of them. It goes into the page's head from `oneshot`, which
+   Overview calls after the first render also when the person has hidden this widget, so the rule does not depend on
+   this widget's own content being shown. */
+var CURSOR_RULE = '.cbi-title span.label[data-clickable] { cursor: pointer }';
+
+function addCursorRule() {
+	if (!document.querySelector('style[data-lw="overview-cursor"]'))
+		document.head.appendChild(E('style', { 'data-lw': 'overview-cursor' }, [CURSOR_RULE]));
+}
+
 return baseclass.extend({
 	title: 'Internet',
+
+	oneshot: addCursorRule,
 
 	load: function() {
 		return lwi.read();

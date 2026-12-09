@@ -77,6 +77,10 @@ grep -q "title: 'Internet'" "$WIDGET" || lw_fail "the widget has no title"
 grep -q "View connection details" "$WIDGET" || lw_fail "the widget lacks its link"
 grep -q "L.url('admin/status/internet')" "$WIDGET" || lw_fail "the link goes elsewhere than Status > Internet"
 ! grep -qE 'return null|return;' "$WIDGET" || lw_fail "the widget can return nothing (R110a)"
+# R110c, D429: the one rule that gives Overview's Hide and Show labels a hand comes from the include, through `oneshot`
+# (which Overview calls also when this widget is hidden), and touches nothing but the cursor
+grep -q "^var CURSOR_RULE = '.cbi-title span.label\[data-clickable\] { cursor: pointer }';" "$WIDGET" || lw_fail "the widget lacks the one cursor rule (R110c)"
+grep -q "oneshot: addCursorRule" "$WIDGET" || lw_fail "the cursor rule is not added through oneshot (R110c)"
 grep -q '\.catch(' "$LIB" || lw_fail "the reader can reject (R110a)"
 
 # the texts of R110 and R111 word for word
