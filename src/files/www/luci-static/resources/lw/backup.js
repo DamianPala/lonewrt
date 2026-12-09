@@ -62,8 +62,9 @@ var CSS = [
 	'.lwbk p { margin: 0 }',
 	'.lwbk .lwbk-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px }',
 	'.lwbk .lwbk-status, .lwbk .lwbk-note { overflow-wrap: anywhere }',
-	/* an empty live region still takes one flex gap and would push the note 10 px further right */
-	'.lwbk .lwbk-status:empty { margin-right: -10px }',
+	/* an empty live region still takes one flex gap and would push the note 10 px further right; pulling it left
+	   (not the note) keeps it inside a 360 px screen when the button fills the line */
+	'.lwbk .lwbk-status:empty { margin-left: -10px }',
 	'.lwbk .lwbk-hint { font-size: 12px; opacity: .85; overflow-wrap: anywhere }',
 	'.lwbk .lwbk-out { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px }',
 	'.lwbk .lwbk-out:empty { display: none }',

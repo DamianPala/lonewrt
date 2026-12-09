@@ -124,6 +124,9 @@ expect "4G down: R131i's line with the time" "$(q "$PAGE [data-lw=lead] [data-lw
 expect "Back to 4G is disabled and the note stands beside it, in the row of the button" "$(js "var b = document.querySelector('$BACK'); b.disabled + '|' + b.parentNode.querySelector('$NOTE').textContent")" "true|4G is down now. Back to 4G works once 4G is back."
 expect "the note starts one gap (10 px) after the button, as every status text of the row (the empty live region takes no gap)" "$(js "var b = document.querySelector('$BACK').getBoundingClientRect(), n = document.querySelector('$BLOCK $NOTE').getBoundingClientRect(); b.top === n.top || Math.abs(b.top - n.top) < b.height ? Math.round(n.left - b.right) : 'wrapped'")" 10
 expect "the hint is gone while nothing can be done" "$(js "document.querySelector('$BLOCK $HINT').hidden")|$(q "$BLOCK $HINT")" "true|"
+ab set viewport 360 800 >/dev/null
+expect "at 360 px the button fills its line and nothing of the row, its empty live region included, is wider than the screen (R109b)" "$(js "var w = window.innerWidth; [].filter.call(document.querySelectorAll('$BLOCK *'), function(e) { return e.getBoundingClientRect().right > w + 1; }).length")" 0
+ab set viewport 1280 900 >/dev/null
 click "$BACK"
 js 'true' >/dev/null
 expect "a click on the disabled button calls nothing" "$(js "window.lwbCalls.filter(function(c) { return /^back/.test(c); }).length")|$(st)" "0|"
