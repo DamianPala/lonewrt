@@ -3,7 +3,8 @@
 # runs only [0-9][0-9]-*.sh). With the real cascade.css of the rootfs, light and dark, at 1400 px and 360 px: the page
 # with the scan (dBm and icon), while it tries, in manual use (4G works, 4G down, leaving, left, a failed leave), the questions of
 # Use backup Wi-Fi now and of Test, the Test buttons (4G works, 4G down, running, passed), the dialog of Remove (also of the network
-# in manual use), Status > Internet (a network in use, manual use, the question, the speed test over backup Wi-Fi), Overview.
+# in manual use), the dialog of Edit (R118f: empty, with a typed password shown, refused as in use), the rows with their five buttons,
+# Status > Internet (a network in use, manual use, the question, the speed test over backup Wi-Fi), Overview.
 # Usage: shots-backup.sh OUTDIR
 LWT_NAME=bk-shots
 # shellcheck source=tests/luci-browser/internet.bash
@@ -36,6 +37,7 @@ js "window.lwNow = 1800000000000; Date.now = function() { return window.lwNow; }
 shot() { ab screenshot --full "$OUT/$1-$mode-$width.png" >/dev/null; }
 click() { js "document.querySelector('$1').click(); true" >/dev/null; }
 modal_up() { wait_for "document.body.classList.contains('modal-overlay-active')" || fail "no dialog"; }
+type_in() { js "var e = document.querySelector('$1'); e.value = $2; e.dispatchEvent(new Event('input', { bubbles: true })); true" >/dev/null; }
 modal_down() { js 'ui.hideModal(); document.body.classList.remove("modal-overlay-active"); true' >/dev/null; }
 for width in 1400 360; do
     ab set viewport "$width" 900 >/dev/null
@@ -78,6 +80,22 @@ for width in 1400 360; do
         js 'window.lwiTick()' >/dev/null
         wait_for 'window.lwiTicked === true' || fail "tick"
         shot page-tested
+        # Edit (R118f): the dialog empty, with a password shown, and refused because the network is in use
+        mount_backup 'lwiBase(7)' "window.lwbFake($LIST)"
+        click "[data-k=edit-$H_OFFICE]"
+        modal_up
+        shot edit-modal
+        type_in '#modal_overlay [data-lw=m-pw]' "'Synthetic-Canary!'"
+        click '#lwb-mshow'
+        shot edit-modal-typed
+        js "window.lwbR.editError = 'in-use'; true" >/dev/null
+        click '#modal_overlay [data-lw=msave]'
+        wait_for "document.querySelector('#modal_overlay [data-lw=merr]') !== null" || fail "no refusal in the Edit dialog"
+        shot edit-modal-refused
+        modal_down
+        # a saved row with Edit disabled (in use) beside rows with Edit
+        mount_backup "$(MAN true)" "window.lwbFake({ list: [lwbN('Office-2G', 'psk', 'Wrong password'), lwbN('Cafe-Guest', 'open', 'Not in range'), lwbN('Hotspot-Phone', 'psk', 'In use')], manual: true })"
+        shot page-edit-off-in-use
         # Remove
         mount_backup 'lwiBase(7)' "window.lwbFake($LIST)"
         click '[data-lw=remove]'

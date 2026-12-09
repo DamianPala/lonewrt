@@ -265,7 +265,7 @@ window.lwiSince = function(local, approx) { return { at: 1799999000, local: loca
    R.click (the click's file), R.trying, R.scanReply (an object or 'reject'), R.nowReply (a click) and
    R.nowConfirmReply (a click with `confirm`), R.backReply, R.testReply, R.manual, R.leaving, R.back and R.testJob (the
    records of `read`), R.failWrites (the next n writes answer write-failed), R.unreadable (read answers
-   list-unreadable), R.log (every write, by name and fields) */
+   list-unreadable), R.log (every write, by name and fields), R.editError (the word the next `edit` refuses with) */
 window.lwbHex = function(s) { return [].map.call(new TextEncoder().encode(s), function(b) { return (b < 16 ? '0' : '') + b.toString(16); }).join(''); };
 window.lwbName = function(h) { var b = new Uint8Array(h.length / 2); for (var i = 0; i < b.length; i++) b[i] = parseInt(h.substr(i * 2, 2), 16); return new TextDecoder().decode(b); };
 window.lwbN = function(name, kind, outcome) {
@@ -288,6 +288,19 @@ window.lwbFake = function(init) {
     if (R.list.length >= 5) return { ok: false, error: 'list-full' };
     if (R.list.some(function(n) { return n.ssid_hex === h; })) return { ok: false, error: 'duplicate-name' };
     R.list.push({ name: window.lwbName(h), ssid_hex: h, security: sec, password: sec === 'open' ? 'none' : 'saved', outcome: 'Not tried yet' });
+    return { ok: true };
+  };
+  /* R118f: the password of a network with a password changes in its place and its outcome goes back to Not tried yet; the
+     refusals are the router's words: R.editError makes the next edit answer that word, as does a name that is gone
+     (not-found) or an open network (open-network) */
+  window.lwbRep.edit = function(h, pwh) {
+    R.log.push('edit ' + h + ' ' + pwh);
+    if (wfail()) return { ok: false, error: 'write-failed' };
+    if (R.editError) { var w = R.editError; R.editError = null; return { ok: false, error: w }; }
+    var n = R.list.filter(function(x) { return x.ssid_hex === h; })[0];
+    if (!n) return { ok: false, error: 'not-found' };
+    if (n.password === 'none') return { ok: false, error: 'open-network' };
+    n.outcome = 'Not tried yet';
     return { ok: true };
   };
   window.lwbRep.remove = function(h) {

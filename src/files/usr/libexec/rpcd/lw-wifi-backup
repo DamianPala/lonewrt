@@ -7,6 +7,8 @@ set -eu
 # through `read` (click) and needs write access to start it (R109c). `now` takes {"confirm":true} (R131e):
 # without it a click with cellular online on LTE answers `lte` and the page asks. `back` (R131g) and `test`
 # (R131j) run the same worker; the words of the answers are the worker's (lw-wifi-backup-now).
+# R118f: `edit` changes the password of a saved network in its place; like `add` it takes the password as hex,
+# and the engine refuses it for an open network, one in use or being tried.
 RUN=/var/run/lw-wifi-backup
 BK=${LW_WIFI_BACKUP:-/usr/sbin/lw-wifi-backup}
 NOW=${LW_WIFI_BACKUP_NOW:-/usr/sbin/lw-wifi-backup-now}
@@ -17,6 +19,7 @@ case "$#:${1-}:${2-}" in
 {
     "read": {},
     "add": {"ssid_hex":"String", "security":"String", "password_hex":"String"},
+    "edit": {"ssid_hex":"String", "password_hex":"String"},
     "remove": {"ssid_hex":"String"},
     "move": {"ssid_hex":"String", "direction":"String"},
     "scan": {},
@@ -26,7 +29,7 @@ case "$#:${1-}:${2-}" in
 }
 JSON
         ;;
-    2:call:read|2:call:add|2:call:move|2:call:scan)
+    2:call:read|2:call:add|2:call:edit|2:call:move|2:call:scan)
         exec /usr/libexec/lw-wifi-backup-action "$2"
         ;;
     2:call:remove)
@@ -61,7 +64,7 @@ JSON
         esac
         ;;
     *)
-        printf '%s\n' 'usage: lw-wifi-backup list | call read|add|remove|move|scan|now|back|test' >&2
+        printf '%s\n' 'usage: lw-wifi-backup list | call read|add|edit|remove|move|scan|now|back|test' >&2
         exit 2
         ;;
 esac

@@ -30,15 +30,27 @@ JSON
 cp "$T/wifi-scan/1" "$b/scan"
 canary="MadeUp-'Key\\Test"
 hex=$(printf '%s' "$canary" | hexdump -ve '1/1 "%02x"')
+# R120, R118f: the network is saved with a first password and changed through the page's edit call to the one
+# the rest of the test tries with; the first one must be nowhere after the change
+canary_old="First-MadeUp-Key-0"
+old_hex=$(printf '%s' "$canary_old" | hexdump -ve '1/1 "%02x"')
 save_network() {
     printf '{"ssid_hex":"5361766564","security":"psk","password_hex":"%s"}\n' "$hex" |
         /usr/libexec/lw-wifi-backup-action add >/dev/null
+}
+save_network_then_edit() {
+    printf '{"ssid_hex":"5361766564","security":"psk","password_hex":"%s"}\n' "$old_hex" |
+        /usr/libexec/lw-wifi-backup-action add >/dev/null
+    printf '{"ssid_hex":"5361766564","password_hex":"%s"}\n' "$hex" |
+        /usr/libexec/lw-wifi-backup-action edit >"$T/page-edit"
+    lw_expect_eq "$(jsonfilter -i "$T/page-edit" -e '@.ok')" true "the edit call"
+    /usr/libexec/lw-wifi-backup-action read >"$T/page-read"
 }
 ctl=/usr/sbin/lw-wifi-backup
 run=/var/run/lw-wifi-backup
 lw_expect_eq "$("$ctl" boot-clean)" ''
 [ ! -e "$run" ] || lw_fail 'empty boot created lifecycle state'
-save_network
+save_network_then_edit
 outcome() { jsonfilter -i "$run/outcomes.json" -e '@.outcomes["5361766564"]'; }
 read_outcome() {
     /usr/libexec/lw-wifi-backup-action read | jsonfilter -e '@.networks[0].outcome'
@@ -260,6 +272,17 @@ cp "$b/scan" "$T/wifi-scan/1"
 scenario wrong 'Wrong password'
 lw_expect_eq "$(cat "$b/during")" 'Trying now'
 clean
+# R122a, D430: the worker publishes the outcome under the token of the password it read, so the page shows it
+# until the password is changed, and an edit (here to the same text, which is still a change) takes it away
+lw_expect_eq "$(read_outcome)" 'Wrong password' "the worker's outcome shows on the page"
+printf '{"ssid_hex":"5361766564","password_hex":"%s"}\n' "$hex" | /usr/libexec/lw-wifi-backup-action edit >/dev/null
+lw_expect_eq "$(read_outcome)" 'Not tried yet' "an edit takes the outcome away"
+# the worker passes the token it read with the password: an edit saved during the try hides the old password's outcome
+touch "$b/edit-during"
+scenario wrong 'Wrong password'
+rm -f "$b/edit-during"
+clean
+lw_expect_eq "$(read_outcome)" 'Not tried yet' "the outcome of a try that read the password before an edit"
 lw_uptime_set 1000
 scenario timeout 'Could not connect'
 [ "$(cut -d. -f1 "$LW_UPTIME_FILE")" -le 1030 ] || lw_fail 'try exceeded 30 s'
@@ -300,7 +323,9 @@ lw_expect_eq "$(cat "$run/remove-requested")" 5361766564
 : >"$run/back-requested"
 
 "$ctl" leave >>"$b/stdout"
-lw_expect_eq "$(outcome)" 'Worked last time'
+# the removed network's leave ends its use, and its name leaves the record with it
+lw_expect_eq "$(jsonfilter -i "$run/outcomes.json" -e '@.active')" ''
+lw_expect_eq "$(outcome)" ''
 grep -qx 'up radio0' "$b/wifi" || lw_fail 'AP fallback was not run'
 [ ! -e "$run/remove-requested" ] || lw_fail 'removal marker was not consumed'
 [ ! -e "$run/back-requested" ] || lw_fail 'a pending Back to 4G outlived the leave'
@@ -403,4 +428,25 @@ clean
 ) 9>"$run/lifecycle.lock"
 ! grep -rF -- "$canary" "$b" "$T/syslog" "$run" /var/run /etc/config/wireless ||
     lw_fail 'password leaked'
+# R120, R118f: the first password is nowhere after the change: not in the list, the logs, the run directory, the UCI
+# files, the answers of the page, nor in the support bundle; the current one is not in the page's answers or the bundle
+for answer in page-edit page-read; do
+    lw_expect_no_grep "$T/$answer" "$canary_old"
+    lw_expect_no_grep "$T/$answer" "$canary"
+done
+/usr/libexec/lw-wifi-backup-action read >"$T/page-read-end"
+lw_expect_no_grep "$T/page-read-end" "$canary"
+lw_expect_no_grep "$T/page-read-end" "$canary_old"
+! grep -rqF -- "$canary_old" "$b" "$T" /var/run /etc /tmp /root 2>/dev/null || lw_fail 'the first password is still somewhere after the change'
+# the support bundle (R116b) built from the log the run wrote
+cp "$T/syslog" "$T/syslog.run"
+. /fw/tests/luci/loghistory.inc
+lh_world
+sed -n 's/^\([0-9]*\) \(lw-[a-z-]*\): /Sat Dec  5 10:30:00 2026 daemon.notice \2: /p' "$T/syslog.run" >"$L"
+grep -q 'lw-wifi-backup' "$L" || lw_fail 'no line of the backup run went into the log of the bundle test'
+"$ACT" bundle >"$T/bundle.gz" 2>"$T/bundle.err" || lw_fail "the support bundle was not built: $(cat "$T/bundle.err")"
+mkdir -p "$T/bundle"
+zcat "$T/bundle.gz" | tar -xf - -C "$T/bundle"
+! grep -rqF -- "$canary_old" "$T/bundle" || lw_fail 'the first password is in the support bundle'
+! grep -rqF -- "$canary" "$T/bundle" || lw_fail 'the password is in the support bundle'
 echo ok

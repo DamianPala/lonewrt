@@ -38,6 +38,8 @@ WB_TS_PREF=5092
 WB_WG_PORT_FILE=$WB_RUN/wg-port-active.nft
 WB_DIRTY=0
 WB_TRYING_ID=
+# R122a, D430: the token of the entry's password this try read; its outcome is published under it
+WB_TOKEN=
 WB_SKIP=
 # R131j: the one network of a test; empty for the tries of a cycle and of a click
 WB_ONLY=
@@ -49,6 +51,13 @@ wb_engine() {
 
 wb_field() {
     jsonfilter -i "$WB_RUN/$1" -e "$2" 2>/dev/null
+}
+
+# R122a, D430: the token the record holds for a network, so what is published about it later (a leave, a
+# failed check) keeps the token of the try that was made with its password
+wb_token_of() {
+    [ -n "$1" ] || return 0
+    wb_field outcomes.json "@.tokens[\"$1\"]"
 }
 
 wb_left() {
@@ -147,9 +156,10 @@ wb_retire_station() {
 }
 
 wb_leave() {
-    local phase="$1" until="$2" active rc=0
+    local phase="$1" until="$2" active token rc=0
     WB_CHECK_END=$until
     active=$(wb_field outcomes.json '@.active')
+    token=$(wb_token_of "$active")
     touch "$WB_RUN/withdrawing" && rm -f "$WB_RUN/hotplug-active" || return 1
     printf '%s\n' 'Removing backup routes and restoring DNS'
     wb_drop_rules
@@ -172,7 +182,7 @@ wb_leave() {
         rm -f "$WB_RUN/outcomes.json" "$WB_RUN/outcomes.json.new" "$WB_RUN/ap"
         lw_wifi_backup_cleanup || return 1
     elif [ -n "$active" ]; then
-        wb_engine publish "$active" 'Worked last time' || return 1
+        wb_engine publish "$active" 'Worked last time' "$token" || return 1
     fi
     # R131g: with no network left, a Back to 4G still pending (its own leave failed) is over too
     rm -f "$WB_RUN/remove-requested" "$WB_RUN/withdrawing" "$WB_RUN/back-requested"
@@ -376,7 +386,7 @@ wb_promote() {
 # R118e: a removal concurrent with association must either be seen here or mark an active SSID.
 wb_mark_active() (
     wb_step 1 flock -x 8 || exit 1
-    wb_engine publish "$1" 'In use' && : >"$WB_RUN/hotplug-active"
+    wb_engine publish "$1" 'In use' "$2" && : >"$WB_RUN/hotplug-active"
 ) 8>>"$WB_RUN/list.lock"
 
 # R124, D426: the LAN's IPv6 over cellular follows the backup network (lan6.sh): odhcpd is asked after each
@@ -398,17 +408,19 @@ wb_try_one() {
     WB_OUTCOME='Could not connect'
     WB_DIRTY=1
     WB_TRYING_ID=$id
+    WB_TOKEN=
     wb_engine publish "$id" 'Trying now' || return 2
     printf 'Joining saved network %s on radio0\n' "$id"
     marker="backup attempt $$ $(lw_uptime) $id"
     logger -t lw-wifi-backup -p daemon.notice "$marker"
-    if wb_engine network-on && wb_engine station-on "$id" &&
+    # station-on reads the entry's password and token in one step, and says the token (R122a, D430)
+    if wb_engine network-on && WB_TOKEN=$(wb_engine station-on "$id") &&
         wb_step 3 wifi reload >/dev/null 2>&1 && wb_lease "$marker" && wb_check; then
         if [ -n "$WB_ONLY" ]; then
             # R131j: a test keeps nothing: it passed, and the leave below ends it
             WB_OUTCOME='Test passed'
         elif wb_promote; then
-            wb_mark_active "$id" || return 2
+            wb_mark_active "$id" "$WB_TOKEN" || return 2
             WB_DIRTY=0
             printf '%s\n' 'In use'
             return 0
@@ -419,7 +431,7 @@ wb_try_one() {
     wb_leave failed "$((end - 1))" || rc=2
     WB_CHECK_END=$end
     WB_DIRTY=0
-    wb_step 1 ucode /usr/share/lw/wifi-backup.uc publish "$id" "$WB_OUTCOME" 2>/dev/null || return 2
+    wb_step 1 ucode /usr/share/lw/wifi-backup.uc publish "$id" "$WB_OUTCOME" "$WB_TOKEN" 2>/dev/null || return 2
     printf '%s\n' "$WB_OUTCOME"
     [ "$rc" = 0 ] && return 1
     return 2
@@ -515,8 +527,9 @@ wb_check_active() {
 
 # wb_check_cmd: check, and leave a network that does not work, so the cycle can try the others.
 wb_check_cmd() {
-    local active rc=0
+    local active token rc=0
     active=$(lw_wifi_backup_active)
+    token=$(wb_token_of "$active")
     WB_CHECK_END=$(($(lw_uptime) + 20))
     wb_check_active || rc=$?
     [ "$rc" = 1 ] || return "$rc"
@@ -524,7 +537,7 @@ wb_check_cmd() {
     if [ "$1" = hold ] && [ "$WB_LOST" = 0 ]; then return 6; fi
     wb_leave leave "$(($(lw_uptime) + 8))" >/dev/null || return 2
     WB_CHECK_END=$(($(lw_uptime) + 3))
-    wb_engine publish "$active" "$WB_OUTCOME" || return 2
+    wb_engine publish "$active" "$WB_OUTCOME" "$token" || return 2
     printf '%s\n' "$active"
     return 1
 }
@@ -570,7 +583,7 @@ wb_exit() {
         wb_leave failed "$((WB_OUTCOME_END - 1))" || :
         WB_CHECK_END=$WB_OUTCOME_END
         wb_step 1 ucode /usr/share/lw/wifi-backup.uc publish "$WB_TRYING_ID" \
-            'Could not connect' 2>/dev/null || :
+            'Could not connect' "$WB_TOKEN" 2>/dev/null || :
     fi
     rm -f "$WB_RUN/list" "$WB_RUN/scan" "$WB_RUN/lease"
 }

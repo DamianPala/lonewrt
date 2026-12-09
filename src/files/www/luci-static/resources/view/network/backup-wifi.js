@@ -6,13 +6,13 @@
 'require lw.internet as lwi';
 'require lw.backup as lwbk';
 
-/* Network > Backup Wi-Fi (SPEC R118 to R118e, R131 to R131k, R122a, R109 to R109e, R89a, D401, D410 to D427).
-   The list of up to 5 backup networks with a `Test` button for each (R131j), a scan of the 2.4 GHz band whose
+/* Network > Backup Wi-Fi (SPEC R118 to R118f, R131 to R131k, R122a, R109 to R109e, R89a, D401, D410 to D431).
+   The list of up to 5 backup networks with a `Test` (R131j) and, beside a saved password, an `Edit` button (R118f), a scan of the 2.4 GHz band whose
    signal shows as LuCI's own icon and the dBm (R118c), adding by name, the button `Use backup Wi-Fi now` or,
    in manual use, `Back to 4G` (lw/backup.js) and, while a backup network carries the internet, the verdict
    of the Overview widget (lw/internet.js). Every change is saved at once, without a Save button (R118): the page asks the
    router, which saves it, and then reads the list again. The page never receives a password, and sends one
-   only in `add` (R118, R120). A session without write access sees the list and the outcomes, no button, no
+   only in `add` and `edit` (R118, R118f, R120). A session without write access sees the list and the outcomes, no button, no
    scan and no form (R118e, R131d). The page reads again every POLL_S seconds while open; it ends its poll
    with the view. English only (R91d). Every value from the router is shown as literal text (R89a):
    children are arrays or text nodes, never a lone string. Dialogs are ui.showModal(..., 'lwb-modal'), with
@@ -52,6 +52,13 @@ var CSS = [
 	'.lwb .lwb-acts .btn + .btn { margin-left: 4px }',
 	/* room for LuCI's spinner, so the row buttons do not shift while a test runs */
 	'.lwb .lwb-acts .btn[data-lw="test"] { min-width: 74px }',
+	/* R118f: a row with no Edit keeps its place, so Up, Down and Test stand under those of the other rows */
+	'.lwb .lwb-acts .btn[data-lw="edit"] { min-width: 54px }',
+	'.lwb .lwb-acts .lwb-slot { display: inline-block; width: 54px; margin: 0 4px }',
+	/* five row buttons leave the 940 px table too little for Last try: keep its short words on one line */
+	'@media (min-width: 1000px) { .lwb .lwb-list [data-lw="outcome"] { display: inline-block; min-width: 8em } .lwb .lwb-list .th { white-space: nowrap } }',
+	/* between the stacked cards and a wide table the five buttons would push the table past the screen */
+	'@media (min-width: 601px) and (max-width: 700px) { .lwb .lwb-list .lwb-acts { white-space: normal } }',
 	'.lwb .lwb-name, .lwb-modal .lwb-name { font-weight: 600; overflow-wrap: anywhere; unicode-bidi: isolate }',
 	'.lwb .lwb-open, .lwb-modal .lwb-open { display: block; font-size: 12px; color: #8a5a00; overflow-wrap: anywhere }',
 	'.lwb .lwb-note { display: block; font-size: 12px; overflow-wrap: anywhere }',
@@ -86,11 +93,12 @@ var CSS = [
 	'.lwb .lwb-acts { display: flex !important; flex-wrap: wrap; gap: 6px; padding-top: 6px !important; width: auto }',
 	'.lwb .lwb-acts:empty { display: none !important }',
 	'.lwb .lwb-acts .btn { flex: 1 1 60px; min-height: 44px; margin: 0 !important; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center }',
-	'.lwb .lwb-acts .btn[data-lw="test"] { min-width: 0 }',
+	'.lwb .lwb-acts .btn[data-lw="test"], .lwb .lwb-acts .btn[data-lw="edit"] { min-width: 0 }',
+	'.lwb .lwb-acts .lwb-slot { display: none }',
 	'.lwb .lwb-offset { margin-left: 0 }',
 	'.lwb .lwb-show, .lwb-modal .lwb-show { min-height: 44px }',
 	'.lwb .lwb-form .cbi-value, .lwb-modal .cbi-value { display: block }',
-	'.lwb .lwb-form .cbi-value-title, .lwb-modal .cbi-value-title { display: block; text-align: left; padding: 0 0 4px; font-weight: 700 }',
+	'.lwb .lwb-form .cbi-value-title, .lwb-modal .cbi-value label.cbi-value-title { display: block; text-align: left; padding: 0 0 4px; font-weight: 700 }',
 	'.lwb .lwb-form .cbi-value-field, .lwb-modal .cbi-value-field { margin-left: 0 }',
 	'.lwb .lwb-form input[type="text"], .lwb .lwb-form input[type="password"], .lwb-modal input[type="text"], .lwb-modal input[type="password"] { width: 100% }',
 	'.lwb-modal > .right { display: flex; gap: 8px }',
@@ -115,7 +123,11 @@ var T = {
 	testBody: 'The router\'s 2.4 GHz Wi-Fi goes off for up to 30 s and again briefly when the test ends, and its devices reconnect.',
 	testHint: ' Test joins a network once, says whether it works, and leaves it.',
 	/* R131g: removing the network in manual use while 4G works */
-	removeManual: 'The router uses this network now and leaves it at once; the internet goes back to 4G.'
+	removeManual: 'The router uses this network now and leaves it at once; the internet goes back to 4G.',
+	/* R118f */
+	editTitle: 'Change password',
+	editInUse: 'This network is in use or being tried now. Change its password later.',
+	editGone: 'This network is no longer in the list.'
 };
 
 /* ours, where the spec asks for "a sentence that names the reason" (R118a) or leaves a state open; the
@@ -153,6 +165,16 @@ var ADD_ERROR = {
 	'list-unreadable': T.unreadable
 };
 
+/* the words of `edit`'s refusals (R118f): the password rule of `add`, plus the two states of the network. A word that is
+   not here (an open network, a failed save) reads as a failed save */
+var EDIT_ERROR = {
+	'password-length': MSG.pwlen,
+	'password-characters': MSG.pwchr,
+	'list-unreadable': T.unreadable,
+	'in-use': T.editInUse,
+	'not-found': T.editGone
+};
+
 /* which field of the form a refusal of `add` belongs to; the others (a full list, a failed save) belong to none */
 var FIELD_OF = { 'empty-name': 'name', 'long-name': 'name', 'invalid-name': 'name', 'duplicate-name': 'name',
 	'password-length': 'pw', 'password-characters': 'pw' };
@@ -175,10 +197,16 @@ function validate(ctx, hex, pw) {
 		return ['name', MSG.long];
 	if (nets.some(function(n) { return n.ssid_hex === hex; }))
 		return ['name', MSG.dup];
-	if (pw && !/^[\x20-\x7e]*$/.test(pw))
-		return ['pw', MSG.pwchr];
-	if (pw && (pw.length < 8 || pw.length > 63))
-		return ['pw', MSG.pwlen];
+	var bad = pw ? pwCheck(pw) : null;
+	return bad ? ['pw', bad] : null;
+}
+
+/* R118a: the password rule of `add` and `edit`: printable ASCII first, then 8 to 63 characters; a sentence or null */
+function pwCheck(pw) {
+	if (!/^[\x20-\x7e]*$/.test(pw))
+		return MSG.pwchr;
+	if (pw.length < 8 || pw.length > 63)
+		return MSG.pwlen;
 	return null;
 }
 
@@ -227,6 +255,14 @@ function rowButtons(ctx, n, i) {
 		out.push(btn('cbi-button cbi-button-action' + (mine ? ' spinning' : ''), 'test-' + n.ssid_hex, 'Test', { 'aria-label': 'Test ' + n.name, 'data-lw': 'test',
 			'disabled': testOff(ctx) ? '' : null, 'click': function() { return askTest(ctx, n); } }));
 	}
+	if (n.password === 'none') {
+		out.push(E('span', { 'class': 'lwb-slot', 'aria-hidden': 'true' }));
+	} else {
+		/* R118f: off while the network is in use or being tried, by the list's outcome or by this page's own test of it */
+		var tried = n.outcome === 'In use' || n.outcome === 'Trying now' || (testBusy(ctx) && ctx.test.hex === n.ssid_hex);
+		out.push(btn('cbi-button cbi-button-action', 'edit-' + n.ssid_hex, 'Edit', { 'aria-label': 'Edit ' + n.name, 'data-lw': 'edit',
+			'disabled': (tried || busy) ? '' : null, 'click': function() { return askEdit(ctx, n); } }));
+	}
 	out.push(btn('cbi-button cbi-button-negative', 'remove-' + n.ssid_hex, 'Remove', { 'aria-label': 'Remove ' + n.name, 'data-lw': 'remove',
 		'disabled': busy ? '' : null, 'click': function() { return askRemove(ctx, n); } }));
 	return out;
@@ -264,7 +300,7 @@ function listSection(ctx) {
 		body = shown([(tests && lteOf(ctx) === false) ? E('p', { 'data-lw': 'testnote' }, [T.testDown]) : null,
 			E('div', {}, shown([ctx.write ? ctx.st.test : null, E('table', { 'class': 'table lwb-list', 'data-lw': 'list' }, [E('tr', { 'class': 'tr table-titles' }, head)].concat(rows)), ctx.st.list])),
 			E('p', { 'class': 'lwb-hint' }, ['The router tries the networks from the top.' +
-				(ctx.write ? ' Up to 5 networks. To change a password, remove the network and add it again.' + (tests ? T.testHint : '') : '')])]);
+				(ctx.write ? ' Up to 5 networks. To change a password, click Edit.' + (tests ? T.testHint : '') : '')])]);
 	}
 	return E('div', { 'class': 'cbi-section lwb-sec', 'data-lw': 'saved' }, [E('h3', { 'tabindex': '-1', 'data-k': 'h-list' }, ['Saved networks'])].concat(body));
 }
@@ -683,9 +719,29 @@ function askRemove(ctx, n) {
 		alone: ctx.list.networks.length === 1, back: 'remove-' + n.ssid_hex, err: null });
 }
 
+/* R118f: the dialog of `Edit`; the title is static (R89a), the name is text, the password field starts empty */
+function askEdit(ctx, n) {
+	if (ctx.pending)
+		return;
+	openModal(ctx, { kind: 'edit', name: n.name, hex: n.ssid_hex, pw: '', show: false, back: 'edit-' + n.ssid_hex, err: null });
+}
+
 function askScanAdd(ctx, n) {
 	openModal(ctx, { kind: 'add', name: n.name, hex: n.ssid_hex, security: n.security, open: n.security === 'open', pw: '', show: false,
 		back: 'scanadd-' + n.ssid_hex, err: null });
+}
+
+/* the password field of the dialogs of `Add` and `Edit`, with its rule and `Show password`; Enter does what the primary button does */
+function pwRow(ctx, m, submit) {
+	return E('div', { 'class': 'cbi-value' }, [E('label', { 'class': 'cbi-value-title', 'for': 'lwb-mpw' }, ['Password']), E('div', { 'class': 'cbi-value-field' }, [
+		E('input', { 'type': m.show ? 'text' : 'password', 'id': 'lwb-mpw', 'data-k': 'm-pw', 'data-lw': 'm-pw', 'autocomplete': 'new-password', 'value': m.pw || '',
+			'class': 'cbi-input-password' + (m.errPw ? ' cbi-input-invalid' : ''), 'aria-invalid': m.errPw ? 'true' : null, 'aria-describedby': m.errPw ? 'lwb-merr' : null,
+			'input': function(ev) { m.pw = ev.target.value; },
+			'keydown': function(ev) { if (ev.key === 'Enter') { ev.preventDefault(); submit(ctx); } } }),
+		E('div', { 'class': 'cbi-value-description' }, ['8 to 63 characters.']),
+		E('label', { 'class': 'lwb-show' }, [E('input', { 'type': 'checkbox', 'id': 'lwb-mshow', 'data-k': 'm-show', 'checked': m.show ? '' : null,
+			'change': function(ev) { m.show = ev.target.checked; m.focus = 'm-show'; drawModal(ctx); } }), ' Show password'])
+	])]);
 }
 
 function modalBody(ctx, m) {
@@ -710,17 +766,15 @@ function modalBody(ctx, m) {
 				btn('cbi-button cbi-button-negative important' + busy, 'mremove', 'Remove', { 'disabled': dis, 'click': function() { return doRemove(ctx); } })])]))
 		};
 	}
+	if (m.kind === 'edit')
+		return {
+			title: T.editTitle,
+			children: shown([E('p', {}, ['Network: ', E('span', { 'class': 'lwb-name', 'data-lw': 'mname' }, [m.name])]), pwRow(ctx, m, doEdit), err,
+				E('div', { 'class': 'right' }, [cancel, ' ',
+					btn('cbi-button cbi-button-action important' + busy, 'msave', 'Save', { 'disabled': dis, 'click': function() { return doEdit(ctx); } })])])
+		};
 	var head = m.typed ? [E('p', {}, ['You left the password empty.'])] : [];
-	var pw = m.open ? E('p', { 'class': 'lwb-open' }, [T.openWarn]) :
-		E('div', { 'class': 'cbi-value' }, [E('label', { 'class': 'cbi-value-title', 'for': 'lwb-mpw' }, ['Password']), E('div', { 'class': 'cbi-value-field' }, [
-			E('input', { 'type': m.show ? 'text' : 'password', 'id': 'lwb-mpw', 'data-k': 'm-pw', 'data-lw': 'm-pw', 'autocomplete': 'new-password', 'value': m.pw || '',
-				'class': 'cbi-input-password' + (m.errPw ? ' cbi-input-invalid' : ''), 'aria-invalid': m.errPw ? 'true' : null, 'aria-describedby': m.errPw ? 'lwb-merr' : null,
-				'input': function(ev) { m.pw = ev.target.value; },
-				'keydown': function(ev) { if (ev.key === 'Enter') { ev.preventDefault(); doAdd(ctx); } } }),
-			E('div', { 'class': 'cbi-value-description' }, ['8 to 63 characters.']),
-			E('label', { 'class': 'lwb-show' }, [E('input', { 'type': 'checkbox', 'id': 'lwb-mshow', 'data-k': 'm-show', 'checked': m.show ? '' : null,
-				'change': function(ev) { m.show = ev.target.checked; m.focus = 'm-show'; drawModal(ctx); } }), ' Show password'])
-		])]);
+	var pw = m.open ? E('p', { 'class': 'lwb-open' }, [T.openWarn]) : pwRow(ctx, m, doAdd);
 	return {
 		title: m.typed ? 'Add without a password?' : 'Add a backup network',
 		children: shown(head.concat([E('p', {}, ['Network: ', E('span', { 'class': 'lwb-name', 'data-lw': 'mname' }, [m.name])]), pw, err,
@@ -771,8 +825,12 @@ function closeModal(ctx, hide) {
 		ui.hideModal();
 	if (ctx.dlg)
 		dom.content(ctx.dlg, []);
+	/* a network that left the list meanwhile takes its button with it, and a refused Edit disables it:
+	   the heading is the next stop */
 	var el = ctx.root.querySelector('[data-k="' + m.back + '"]');
-	if (el && !el.disabled)
+	if (!el || el.disabled)
+		el = ctx.root.querySelector('[data-k="h-list"]');
+	if (el)
 		el.focus();
 }
 
@@ -858,6 +916,54 @@ function doAdd(ctx) {
 			ctx.focus = typed ? 'f-name' : (nx && l.networks.length < MAX_LIST) ? 'scanadd-' + nx.ssid_hex : 'scan';
 			apply(ctx, true);
 			showSaved(ctx, typed ? 'add' : 'scan');
+		});
+	});
+}
+
+/* R118f: `Save`. A refusal of the router keeps the dialog, says why in its error line and empties the password field;
+   a failed save keeps what was typed (R118e). The typed password is not kept anywhere once the dialog is closed (R120) */
+function doEdit(ctx) {
+	var m = ctx.modal;
+	if (!m || m.busy)
+		return Promise.resolve();
+	m.err = null;
+	m.errPw = false;
+	var bad = m.pw ? pwCheck(m.pw) : MSG.pwlen;
+	if (bad) {
+		m.err = bad;
+		m.errPw = true;
+		m.focus = 'm-pw';
+		drawModal(ctx);
+		return Promise.resolve();
+	}
+	m.busy = true;
+	m.focus = 'msave';
+	clearSaved(ctx);
+	drawModal(ctx);
+	return lwbk.edit(m.hex, m.pw).then(function(r) {
+		m.busy = false;
+		if (!alive(ctx))
+			return;
+		if (!r.ok) {
+			m.err = EDIT_ERROR[r.error] || MSG.write;
+			m.errPw = (r.error === 'password-length' || r.error === 'password-characters');
+			if (EDIT_ERROR[r.error])
+				m.pw = '';
+			m.focus = m.errPw ? 'm-pw' : (EDIT_ERROR[r.error] ? 'mcancel' : 'msave');
+			drawModal(ctx);
+			/* the list behind the dialog is out of date when the network is gone or taken */
+			return (r.error === 'in-use' || r.error === 'not-found') ? reload(ctx) : undefined;
+		}
+		m.pw = '';
+		ctx.modal = null;
+		hideDialog(ctx);
+		return lwbk.read().then(function(l) {
+			if (!alive(ctx))
+				return;
+			ctx.list = l;
+			ctx.focus = 'edit-' + m.hex;
+			apply(ctx, true);
+			showSaved(ctx, 'list');
 		});
 	});
 }

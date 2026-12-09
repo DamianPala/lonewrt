@@ -7,6 +7,11 @@ case ${0##*/} in
         if uci -q get wireless.lwbackup >/dev/null; then
             jsonfilter -i /var/run/lw-wifi-backup/outcomes.json -e '@.outcomes["5361766564"]' \
                 >"$fixture/during"
+            # R122a, D430: an edit's save that lands after the worker read the password (the edit passed its
+            # check before `Trying now`): the entry gets a new token, as `edit` gives it
+            [ ! -e "$fixture/edit-during" ] || ucode -e 'import * as fs from "fs";
+                const l = json(fs.readfile(ARGV[0])); l[0].token = "00000000000000aa";
+                fs.writefile(ARGV[0], sprintf("%J\n", l));' /etc/lw-wifi-backup/networks.json
             uci -q get wireless.lwbackup.key >/var/run/wpa-supplicant-lwbackup0.conf
             cp /var/run/wpa-supplicant-lwbackup0.conf /var/run/wpa-supplicant-lwbackup0.conf.prev
         elif [ -e "$fixture/hang-cleanup" ]; then

@@ -24,9 +24,9 @@ wait_for() {
     done
 }
 
-# the method table: the five calls of B1 and the button
+# the method table: the calls of B1 (with `edit`, R118f) and the button
 "$plugin" list >"$T/list"
-for m in read add remove move scan now back test; do
+for m in read add edit remove move scan now back test; do
     grep -q "\"$m\"" "$T/list" || lw_fail "the plugin does not list $m"
 done
 rc=0

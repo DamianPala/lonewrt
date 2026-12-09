@@ -9,9 +9,9 @@ set -eu
 # list.lock and checks the marker against the active SSID and committed list
 # (the SSID must be absent) before acting; it consumes the marker under that lock.
 #
-# add/remove/move receive JSON on stdin only (the rpcd request body).
-# ssid_hex identifies a network. add takes security and password_hex;
-# move takes direction "up" or "down". read/scan take no fields.
+# add/edit/remove/move receive JSON on stdin only (the rpcd request body).
+# ssid_hex identifies a network. add takes security and password_hex; edit (R118f) takes password_hex and
+# keeps the entry's place and security; move takes direction "up" or "down". read/scan take no fields.
 
 case "$#:${1:-}" in
     1:*|2:scan|2:scan-saved|2:scan-round) ;;
@@ -58,11 +58,11 @@ case "$1" in
         case "${2:-}" in ''|0*|*[!0-9]*|???) exit 2 ;; esac
         lw_wifi_backup_limit "$2" /usr/bin/ucode "$engine" scan-round
         ;;
-    add|remove|move)
+    add|edit|remove|move)
         locked "$1" 2>/dev/null || printf '%s\n' '{"ok":false,"error":"write-failed"}'
         ;;
     *)
-        printf '%s\n' 'usage: lw-wifi-backup-action read|add|remove|move|scan|scan-saved|cleanup' >&2
+        printf '%s\n' 'usage: lw-wifi-backup-action read|add|edit|remove|move|scan|scan-saved|cleanup' >&2
         exit 2
         ;;
 esac

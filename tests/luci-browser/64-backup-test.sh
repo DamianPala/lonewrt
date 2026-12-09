@@ -35,7 +35,7 @@ js "window.lwNow = 1800000000000; Date.now = function() { return window.lwNow; }
 
 # --- the button in each row (R131j) -----------------------------------------------------------------------------------------------
 mount "$LIST"
-expect "every row has Up, Down, Test, Remove in that order" "$(js "[].map.call(document.querySelectorAll('$PAGE [data-lw=row]'), function(r) { return [].map.call(r.querySelectorAll('button'), function(b) { return b.textContent; }).join(); }).join('|')")" "Up,Down,Test,Remove|Up,Down,Test,Remove|Up,Down,Test,Remove"
+expect "every row has Up, Down, Test, Edit (only beside a saved password, R118f), Remove in that order" "$(js "[].map.call(document.querySelectorAll('$PAGE [data-lw=row]'), function(r) { return [].map.call(r.querySelectorAll('button'), function(b) { return b.textContent; }).join(); }).join('|')")" "Up,Down,Test,Edit,Remove|Up,Down,Test,Remove|Up,Down,Test,Edit,Remove"
 expect "the button is named by its network, and has LuCI's classes (not the filled one)" "$(js "var b = document.querySelector('$PAGE [data-k=test-$H_OFFICE]'); b.getAttribute('aria-label') + '|' + b.className")" "Test Office-2G|btn cbi-button cbi-button-action"
 expect "4G works: the buttons are usable, no note above the list; the line of progress is there, empty, as a status region" "$(tbtn $H_OFFICE)|$(has "$NOTE")|$(js "var e = document.querySelector('$TS'); e.getAttribute('role') + '|' + e.textContent")" "on|false|status|"
 expect "the hint of the page says what Test does" "$(js "document.querySelector('\ .lwb-hint').textContent.indexOf('Test joins a network once, says whether it works, and leaves it.') >= 0")" true

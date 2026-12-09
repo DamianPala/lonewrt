@@ -11,6 +11,6 @@ from pathlib import Path
 acl = json.loads(Path("src/files/usr/share/rpcd/acl.d/lw-wifi-backup.json").read_text())
 group = acl["lw-wifi-backup"]
 assert group["read"] == {"ubus": {"lw-wifi-backup": ["read"]}}
-assert group["write"] == {"ubus": {"lw-wifi-backup": ["add", "remove", "move", "scan", "now", "back", "test"]}}
+assert group["write"] == {"ubus": {"lw-wifi-backup": ["add", "remove", "move", "edit", "scan", "now", "back", "test"]}}
 PY
 echo ok

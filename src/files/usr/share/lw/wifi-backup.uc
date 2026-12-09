@@ -8,6 +8,11 @@ const run = '/var/run/lw-wifi-backup/';
 const staged = db + '.new';
 const marker = run + 'remove-requested';
 const security_types = ['open', 'psk', 'sae', 'psk-sae'];
+// R122a, D430: an outcome belongs to the list entry. The entry's token is new at `add` and at `edit`; an entry
+// saved before tokens existed counts as `legacy`. `gone` marks an outcome of a name that was not in the list.
+const legacy_token = 'legacy';
+const gone_token = 'gone';
+const token_pattern = /^([0-9a-f]{16}|legacy|gone)$/;
 const outcomes = [
     'In use', 'Trying now', 'Worked last time', 'Not tried yet', 'Not in range',
     'Too weak', 'Wrong password', 'Could not connect', 'Same address range as this router',
@@ -60,6 +65,18 @@ function security_error(security) {
     }
 }
 
+function entry_token(entry) {
+    return entry?.token ?? legacy_token;
+}
+
+// 8 bytes from the kernel's generator; null when it cannot be read, so the write is refused
+function new_token() {
+    const file = fs.open('/dev/urandom', 'r');
+    const bytes = file?.read(8);
+    file?.close();
+    return length(bytes) == 8 ? hexenc(bytes) : null;
+}
+
 function load_list() {
     const raw = fs.readfile(db, 4096);
     if (raw == null) {
@@ -80,7 +97,8 @@ function load_list() {
             name_error(entry.ssid_hex) || seen[entry.ssid_hex] ||
             !(entry.security in security_types) || type(entry.password) != 'string' ||
             password_error(entry.security, entry.password) ||
-            (entry.security == 'open' && entry.password != ''))
+            (entry.security == 'open' && entry.password != '') ||
+            ('token' in entry && !match(entry.token, /^[0-9a-f]{16}$/)))
             return null;
         seen[entry.ssid_hex] = true;
     }
@@ -140,17 +158,28 @@ function in_use_record() {
     return type(id) == 'string' && !name_error(id) ? { id, manual: record.manual == '1' } : { id: '', manual: false };
 }
 
+// R122a, D430: the outcome of the entry's own try. `In use` and `Trying now` say what the router does now, so
+// they show whatever the token; a record without a token was not written by `publish` and shows.
+function shown_outcome(state, entry) {
+    const id = entry.ssid_hex, outcome = state.outcomes?.[id];
+    if (!(outcome in outcomes))
+        return 'Not tried yet';
+    const stored = state.tokens?.[id];
+    if (outcome in ['In use', 'Trying now'] || stored == null || stored == entry_token(entry))
+        return outcome;
+    return 'Not tried yet';
+}
+
 function read_list(list) {
     const state = runtime();
     const record = in_use_record();
     const leaving = !!fs.lstat(run + 'withdrawing') || !!fs.lstat(run + 'back-requested');
     const networks = [];
     for (let entry in list ?? []) {
-        const outcome = state.outcomes?.[entry.ssid_hex];
         push(networks, {
             name: display_name(entry.ssid_hex), ssid_hex: entry.ssid_hex,
             security: entry.security, password: entry.security == 'open' ? 'none' : 'saved',
-            outcome: outcome in outcomes ? outcome : 'Not tried yet'
+            outcome: shown_outcome(state, entry)
         });
     }
     return {
@@ -214,6 +243,18 @@ function save(list, removed) {
     return { ok: true };
 }
 
+// R118a: the password of a request, as the hex the page sends; {password} or a refusal
+function request_password(request, security) {
+    const encoded = 'password_hex' in request ? request.password_hex : '';
+    if (type(encoded) != 'string' || length(encoded) > 126)
+        return failure('password-length');
+    if (!valid_hex(encoded))
+        return failure('password-characters');
+    const password = hexdec(encoded);
+    const bad_password = password_error(security, password);
+    return bad_password ? failure(bad_password) : { password };
+}
+
 function add(list, request, id) {
     if (length(list) >= 5)
         return failure('list-full');
@@ -225,21 +266,47 @@ function add(list, request, id) {
             return failure('duplicate-name');
 
     const security = request.security;
-    const encoded = 'password_hex' in request ? request.password_hex : '';
-    if (type(encoded) != 'string' || length(encoded) > 126)
-        return failure('password-length');
-    if (!valid_hex(encoded))
-        return failure('password-characters');
-    const password = hexdec(encoded);
-    const bad_password = password_error(security, password);
-    if (bad_password)
-        return failure(bad_password);
+    const parsed = request_password(request, security);
+    if (parsed.error)
+        return parsed;
+    const password = parsed.password;
     if (!(security in security_types))
         return failure(security_error(security));
     if (security == 'open' && password != '')
         return failure('unexpected-password');
-    push(list, { ssid_hex: id, security, password });
+    const token = new_token();
+    if (!token)
+        return failure('write-failed');
+    push(list, { ssid_hex: id, security, password, token });
     return save(list);
+}
+
+// R118f: the network is in use or a try has taken it: the page's Edit is off then, and the router refuses.
+// A try that starts after this check is still harmless: it reads the password and the token of the entry in
+// one step (station-on), so an outcome it publishes carries the token of the password it used (D430).
+function in_use_or_tried(id) {
+    const state = runtime();
+    if (state.active == id || state.outcomes?.[id] in ['In use', 'Trying now'] || in_use_record().id == id)
+        return true;
+    const test = job_state('test.json', ['passed', 'failed', 'error']);
+    return test.state == 'running' && test.ssid_hex == id;
+}
+
+// R118f: a new password for an entry with a password; its place and security stay, its token is new
+function edit(entry, request) {
+    if (entry.security == 'open')
+        return failure('open-network');
+    if (in_use_or_tried(entry.ssid_hex))
+        return failure('in-use');
+    const parsed = request_password(request, entry.security);
+    if (parsed.error)
+        return parsed;
+    const token = new_token();
+    if (!token)
+        return failure('write-failed');
+    entry.password = parsed.password;
+    entry.token = token;
+    return true;
 }
 
 function mutate(action, list) {
@@ -261,6 +328,10 @@ function mutate(action, list) {
     if (action == 'remove') {
         splice(list, position, 1);
         return save(list, id);
+    }
+    if (action == 'edit') {
+        const edited = edit(list[position], request);
+        return edited === true ? save(list) : edited;
     }
     if (!(request.direction in ['up', 'down']))
         return failure('invalid-direction');
@@ -369,6 +440,10 @@ function owned_section(uci, config, name, kind, options) {
     return true;
 }
 
+// The token of the entry whose password station() put into the station: the worker publishes the try's outcome
+// with it (R122a, D430). It comes from the same read as the password.
+let used_token;
+
 // D420: libuci handles arbitrary SSID bytes and quoting without a key in argv or a UCI batch.
 function station(add, id) {
     const uci = cursor(null, run + 'uci');
@@ -385,6 +460,7 @@ function station(add, id) {
     }
 
     const entry = filter(load_list() ?? [], row => row.ssid_hex == id)[0];
+    used_token = entry_token(entry);
     const band = uci.get('wireless', radio, 'band');
     if (!entry || band != '2g' || uci.get('wireless', radio, 'disabled') == '1' ||
         uci.get('wireless', section))
@@ -462,15 +538,22 @@ function dns_switch(action) {
         uci.set('dhcp', options.instance, 'localuse', '1') && uci.commit('dhcp');
 }
 
-function publish(id, outcome) {
+// R122a, D430: `token` is the one the worker took with the password of its try. Without it the outcome is the
+// current entry's (a range or signal result, a failure before any password was read); a name that is not in the
+// list gets one that no entry has.
+function publish(id, outcome, token) {
     if ((id != '-' && name_error(id)) || (outcome != '-' && !(outcome in outcomes)))
         return false;
     const state = runtime();
     state.outcomes ??= {};
+    state.tokens ??= {};
     state.active ??= null;
     state.trying = outcome == 'Trying now';
-    if (id != '-')
+    if (id != '-') {
+        const entry = filter(load_list() ?? [], row => row.ssid_hex == id)[0];
         state.outcomes[id] = outcome;
+        state.tokens[id] = match(token, token_pattern) ? token : (entry ? entry_token(entry) : gone_token);
+    }
     if (outcome == 'In use') {
         if (!length(filter(load_list() ?? [], row => row.ssid_hex == id)))
             return false;
@@ -478,6 +561,14 @@ function publish(id, outcome) {
     }
     if (outcome == 'Worked last time')
         state.active = null;
+    // runtime() reads at most 4096 bytes, so names that left the list must not pile up there.
+    const saved = load_list();
+    if (saved != null)
+        for (let key in keys(state.outcomes))
+            if (key != state.active && !length(filter(saved, row => row.ssid_hex == key))) {
+                delete state.outcomes[key];
+                delete state.tokens[key];
+            }
     const path = run + 'outcomes.json';
     fs.unlink(path + '.new');
     return stage(path + '.new', sprintf('%J\n', state)) && fs.rename(path + '.new', path);
@@ -490,6 +581,8 @@ case 'station-on':
 case 'station-off':
     const changed = station(action == 'station-on', ARGV[1]);
     fs.unlink(run + 'uci/wireless');
+    if (changed && action == 'station-on')
+        print(used_token, '\n');
     exit(changed ? 0 : 1);
 case 'network-on':
 case 'network-off':
@@ -507,7 +600,7 @@ case 'dns-restore':
 case 'dns-done':
     exit(dns_switch(action) ? 0 : 1);
 case 'publish':
-    exit(publish(ARGV[1], ARGV[2]) ? 0 : 1);
+    exit(publish(ARGV[1], ARGV[2], ARGV[3]) ? 0 : 1);
 }
 
 if (action == 'scan-round') {

@@ -53,4 +53,20 @@ for output in rpc-add rpc-read rpcd ubusd syslog; do
     lw_expect_no_grep "$T/$output" 'Synthetic-Canary!'
     lw_expect_no_grep "$T/$output" "$canary_hex"
 done
+
+# R118f, R118e: `edit` changes the password through rpcd as `add` saved it, hex only; the page's answers hold neither
+second_hex=$(printf '%s' 'Second-Synthetic-9' | hexdump -ve '1/1 "%02x"')
+printf '{"ssid_hex":"%s","password_hex":"%s"}\n' "$ssid" "$second_hex" | ubus_request edit >"$T/rpc-edit"
+lw_expect_eq "$(jsonfilter -i "$T/rpc-edit" -e '@.ok')" true
+lw_expect_eq "$(jsonfilter -i /etc/lw-wifi-backup/networks.json -e '@[0].password')" 'Second-Synthetic-9'
+lw_expect_eq "$(jsonfilter -i /etc/lw-wifi-backup/networks.json -e '@[0].security')" sae "the security stays"
+printf '{"ssid_hex":"%s","password_hex":"%s"}\n' "$ssid" "$(printf short | hexdump -ve '1/1 "%02x"')" | ubus_request edit >"$T/rpc-edit-bad"
+lw_expect_eq "$(jsonfilter -i "$T/rpc-edit-bad" -e '@.error')" password-length
+printf '%s\n' '{}' | ubus_request read >"$T/rpc-read2"
+for output in rpc-edit rpc-edit-bad rpc-read2 rpcd ubusd syslog; do
+    lw_expect_no_grep "$T/$output" 'Synthetic-Canary!'
+    lw_expect_no_grep "$T/$output" 'Second-Synthetic-9'
+    lw_expect_no_grep "$T/$output" "$second_hex"
+done
+lw_expect_no_grep /etc/lw-wifi-backup/networks.json 'Synthetic-Canary!'
 echo ok

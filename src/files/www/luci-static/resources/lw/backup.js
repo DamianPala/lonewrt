@@ -5,8 +5,8 @@
 
 /* What the page Network > Backup Wi-Fi and Status > Internet share (SPEC R118 to R118e, R131 to R131k, R109a,
    R109c, R109d, D401, D422, D423). Everything goes through the rpcd plugin `lw-wifi-backup` (B1, B6), called
-   with rpc.declare: `read` (read) and `add`, `remove`, `move`, `scan`, `now`, `back`, `test` (write). The page
-   never gets a saved password and sends one only in `add` (R118, R120), as hex. The block of R131 and R131g,
+   with rpc.declare: `read` (read) and `add`, `remove`, `move`, `edit`, `scan`, `now`, `back`, `test` (write). The page
+   never gets a saved password and sends one only in `add` and `edit` (R118, R118f, R120), as hex. The block of R131 and R131g,
    the button `Use backup Wi-Fi now` (with the question of R131e) or, while a network is in manual use, the
    button `Back to 4G`, is drawn here once for both views, and so is the dialog both views ask with. English
    only (R91d). Every value from the router is shown as literal text (R89a): children are arrays, never a lone
@@ -97,6 +97,7 @@ function str(v) { return (typeof v === 'string') ? v : ''; }
 
 var rpcRead = rpc.declare({ object: GROUP, method: 'read', expect: { '': {} }, reject: true });
 var rpcAdd = rpc.declare({ object: GROUP, method: 'add', params: [ 'ssid_hex', 'security', 'password_hex' ], expect: { '': {} }, reject: true });
+var rpcEdit = rpc.declare({ object: GROUP, method: 'edit', params: [ 'ssid_hex', 'password_hex' ], expect: { '': {} }, reject: true });
 var rpcRemove = rpc.declare({ object: GROUP, method: 'remove', params: [ 'ssid_hex' ], expect: { '': {} }, reject: true });
 var rpcMove = rpc.declare({ object: GROUP, method: 'move', params: [ 'ssid_hex', 'direction' ], expect: { '': {} }, reject: true });
 var rpcScan = rpc.declare({ object: GROUP, method: 'scan', expect: { '': {} }, reject: true });
@@ -403,6 +404,7 @@ return baseclass.extend({
 	dialog: dialog,
 	signalIcon: signalIcon,
 	add: function(ssidHex, security, password) { return write(rpcAdd, [ssidHex, security, hexOf(password)]); },
+	edit: function(ssidHex, password) { return write(rpcEdit, [ssidHex, hexOf(password)]); },
 	remove: function(ssidHex) { return write(rpcRemove, [ssidHex]); },
 	move: function(ssidHex, direction) { return write(rpcMove, [ssidHex, direction]); },
 	/* R131j: `started`, or a refusal word (`busy`, `active`, `down`, `none`); a call that fails is `write-failed` */

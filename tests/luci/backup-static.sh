@@ -1,7 +1,7 @@
-# The files of the page Network > Backup Wi-Fi and of the button `Use backup Wi-Fi now` (SPEC R118 to R118e, R131 to
+# The files of the page Network > Backup Wi-Fi and of the button `Use backup Wi-Fi now` (SPEC R118 to R118f, R131 to
 # R131d, R128, R128b, R109a, R109c, R109d, R89a, R91d, D401) read as text: the JSON files parse, the menu puts the
 # page after Wireless behind the ACL group of the rpcd plugin, the group's read part holds `read` and its write part
-# `add`, `remove`, `move`, `scan` and `now` with nothing else and no exec line, every call the two files make
+# `add`, `remove`, `move`, `edit`, `scan`, `now`, `back` and `test` with nothing else and no exec line, every call the two files make
 # through rpc.declare is one the plugin lists and the ACL puts on the right side, the plugin answers all six, the
 # files are English, keep nothing in the browser, build no markup from a string, carry no inline style and no
 # address, and say the texts of the spec word for word. The plugin's behaviour is tests/wifi-backup/.
@@ -39,7 +39,7 @@ lw_expect_eq "$(jsonfilter -i "$MENU" -e '@[*]' | wc -l | tr -d ' ')" 1 "one men
 # the ACL: ubus only, exact method names; reads in read, everything that changes something in write (runbook 13.2)
 [ -n "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].description")" ] || lw_fail "the ACL file has no group $GROUP"
 lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].read.ubus['$GROUP'][*]" | tr '\n' ' ')" "read " "read: the one method that only reads"
-lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write.ubus['$GROUP'][*]" | tr '\n' ' ')" "add remove move scan now back test " "write: the methods that change something or start something"
+lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write.ubus['$GROUP'][*]" | tr '\n' ' ')" "add remove move edit scan now back test " "write: the methods that change something or start something (edit is a write, R118f)"
 lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].read" | jsonfilter -e '@[*]' | wc -l | tr -d ' ')" 1 "read has the ubus part only"
 lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write" | jsonfilter -e '@[*]' | wc -l | tr -d ' ')" 1 "write has the ubus part only"
 ! grep -qE '"(file|cgi-io|uci)"' "$ACL" || lw_fail "the ACL grants a file, an exec or uci (the page talks to the plugin only)"
@@ -49,7 +49,7 @@ lw_expect_eq "$(jsonfilter -i "$ACL" -e "@[\"$GROUP\"].write" | jsonfilter -e '@
 # the rest in write
 "$PLUGIN" list >"$T/plugin-list"
 declared=$(grep -ho "rpc.declare({ object: GROUP, method: '[a-z]*'" "$LIB" "$VIEW" | sed "s/.*method: '//; s/'//" | sort | tr '\n' ' ')
-lw_expect_eq "$declared" "add back move now read remove scan test " "the calls the shared file declares (B6 added back and test)"
+lw_expect_eq "$declared" "add back edit move now read remove scan test " "the calls the shared file declares (B6 added back and test, B8 edit)"
 for m in $declared; do
     grep -q "\"$m\"" "$T/plugin-list" || lw_fail "the files call $m, the plugin does not list it"
     case $m in
@@ -58,6 +58,7 @@ for m in $declared; do
     esac
     jsonfilter -i "$ACL" -e "@[\"$GROUP\"].$side.ubus['$GROUP'][*]" | grep -qx "$m" || lw_fail "$m is not in the $side part of the ACL"
 done
+grep -q "lwbk\.edit(" "$VIEW" || lw_fail "the page does not call edit through lw/backup.js (R118f)"
 ! grep -qE 'rpc\.declare' "$VIEW" "$INT" "$WIDGET" || lw_fail "a view declares a call of its own, not through lw/backup.js"
 grep -q "object: 'session'" "$LIB" || lw_fail "the write check (R131d) is gone"
 grep -q "params: \[ 'scope', 'object', 'function' \]" "$LIB" || lw_fail "the session call has other arguments"
@@ -84,8 +85,10 @@ for js in "$VIEW" "$LIB"; do
     ! grep -qE '@[A-Z][A-Z0-9_]*@' "$js" || lw_fail "a build placeholder in $js"
 done
 ! grep -qE '@[A-Z][A-Z0-9_]*@' "$ACL" "$MENU" "$PLUGIN" || lw_fail "a build placeholder in the page files"
-# a password never travels as text through the page's own variables: only hex goes to the router (R118, R120)
+# a password never travels as text through the page's own variables: only hex goes to the router (R118, R118f, R120)
 grep -q "password_hex" "$LIB" || lw_fail "the password is not sent as hex"
+grep -q "params: \[ 'ssid_hex', 'password_hex' \]" "$LIB" || lw_fail "edit does not take the name and the password as hex (R118f)"
+grep -q "write(rpcEdit, \[ssidHex, hexOf(password)\])" "$LIB" || lw_fail "edit does not send its password as hex (R118f)"
 ! grep -hE "\.password\b" "$VIEW" "$LIB" | grep -vE "password (===|!==) 'none'" | grep -q . || lw_fail "the page uses a value of the router's password field other than the marker none (R118, R120)"
 
 # the page: a view with no footer, one poll that goes with the view, English texts word for word (R118 to R118e)
@@ -103,6 +106,8 @@ for t in 'Saved' 'Password saved' 'No password' 'Remove this network?' 'Add a ba
     'This network is already in the list.' 'The password must have 8 to 63 characters.' \
     'Open network: anyone nearby can read and change what is sent unencrypted.' \
     'This account can only look at this page. Changing backup Wi-Fi needs write access.' \
+    'Change password' 'This network is in use or being tried now. Change its password later.' \
+    'This network is no longer in the list.' 'To change a password, click Edit.' "'Edit'" "'Save'" \
     'Scanning' 'Scan failed. Try again.' 'No 2.4 GHz networks found.' 'Scan again' 'Add network' 'Show password' \
     "This name is too long. Use at most 32 standard letters or digits (accented letters and emoji take more space)." \
     "The password can use only plain English letters (A-Z, a-z), digits (0-9), spaces and common symbols such as ! @ # \$ % (no accented letters, € or emoji)." \
@@ -128,6 +133,7 @@ for t in 'Back to 4G' 'Leaving backup Wi-Fi…' 'Back on 4G.' 'Leaving backup Wi
     "Leaves the backup network now; the internet goes through 4G again. Devices on this router\\'s 2.4 GHz Wi-Fi may briefly disconnect."; do
     grep -qF -- "$t" "$LIB" || lw_fail "the shared file lacks the text: $t"
 done
+! grep -qF 'remove the network and add it again' "$VIEW" || lw_fail "the page still tells the owner to remove and add again to change a password (R118f)"
 ! grep -qF 'Backup Wi-Fi is used only while 4G is down' "$LIB" "$VIEW" || lw_fail "the refusal of R131 for 4G working is back: the page asks now (R131e)"
 grep -q "^'require ui';" "$LIB" || lw_fail "the shared file does not use LuCI's dialog for the question"
 grep -q "params: \[ 'confirm' \]" "$LIB" || lw_fail "now does not pass confirm"

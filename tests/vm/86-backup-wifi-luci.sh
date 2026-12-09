@@ -2,7 +2,7 @@
 # The page Network > Backup Wi-Fi and the button `Use backup Wi-Fi now` (R118 to R118e, R131 to R131d, R128b, R109c,
 # D401) on the generic image with the real LuCI, rpcd and uhttpd: the files are in the image; the menu node shows
 # for a session with the group and not for one without it; through real sessions the plugin's `read` answers a
-# read-only session and refuses `add`, `remove`, `move`, `scan` and `now` for it (the router itself says no), and a
+# read-only session and refuses `add`, `remove`, `move`, `edit`, `scan` and `now` for it (the router itself says no), and a
 # session with no group or no session gets nothing; a network added by its typed name through the write session is in
 # the list, with `password: saved` and never the password itself, anywhere in what the plugin or the page returns.
 # With agent-browser the read-only session opens the page (the list, the read-only sentence, no button, no form)
@@ -84,9 +84,10 @@ NAME_HEX=$(printf '%s' 'Spare-Net' | od -An -tx1 | tr -d ' \n')
 R=$(ubus_call "$SID_RO" read '{}')
 check "read-only session: read is answered (code 0, readable, no networks yet)" bash -c "[ \"\$(printf '%s' '$R' | jq -r '[.result[0], .result[1].ok, .result[1].readable, (.result[1].networks | length)] | join(\" \")')\" = '0 true true 0' ]"
 check "read-only session: read carries the click's state and nothing from the worker's file" bash -c "[ \"\$(printf '%s' '$R' | jq -r '.result[1].click.state')\" = none ]"
-for m in add remove move scan now; do
+for m in add remove move edit scan now; do
     case $m in
         add) body="{\"ssid_hex\":\"$NAME_HEX\",\"security\":\"psk-sae\",\"password_hex\":\"$CANARY_HEX\"}" ;;
+        edit) body="{\"ssid_hex\":\"$NAME_HEX\",\"password_hex\":\"$CANARY_HEX\"}" ;;
         remove | move) body="{\"ssid_hex\":\"$NAME_HEX\",\"direction\":\"up\"}" ;;
         *) body='{}' ;;
     esac
