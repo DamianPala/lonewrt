@@ -204,3 +204,12 @@
 | D397 | Device names editable in the Presence list, the same names as the bot's (R117) | one name per device in the chat and in LuCI; an owner without the bot had no way to name a device | 2026-12-05 (owner) |
 | D399 | After a sign-out in LuCI the bot sends the same expired message with a new link as after a removal in the admin page (R115f, R68a) | the owner learns of the change in the chat, and no new message or dictionary key is needed | 2026-12-05 (owner) |
 | D413 | A button reset and a flash without kept settings empty the list of backup networks (R119) | they start without kept state, as with presence (R83c) | 2026-12-07 (owner) |
+| D449 | A required profile key turns remote SIM control on apart from SMS control (R132a) | a profile with SMS admins for `status` and `reboot` should not take commands that spend credit and stop the internet without saying so; superseded by D457 | 2026-12-10 owner |
+| D459 | A USSD choice of any length, with an optional leading `+` (R132) | a menu may ask for a phone number or a voucher code, and the one SMS a command must fit in already limits it | 2026-12-10 delegated |
+| D442 | A longer text of remote SIM control in up to 3 SMS (R133d) | one SMS would cut a long menu in the middle | 2026-12-10 owner |
+| D450 | A command that arrives during a walk gets a `busy` reply instead of running (R135e) | (not recorded) | 2026-12-10 owner |
+| D451 | A command in several SMS parts gets a reply (R132e) | SMS commands in parts are not run, and the owner would otherwise get silence | 2026-12-10 owner |
+| D453 | Remote SIM control works the same with any operator (R139) | the owner's requirement: the feature must work with different operators | 2026-12-10 owner |
+| D454 | A text in another alphabet goes as UCS2, not as ASCII (R133f) | in ASCII a forwarded SMS or a menu in Cyrillic, Greek or Arabic would arrive as `?` | 2026-12-10 owner |
+| D458 | The replies to `sms` and `ussd` also go to the chat (R132h) | after a purchase, also one made with a forged admin number, the chat shows what the router answered and not only what was asked | 2026-12-10 owner; the form delegated; withdrawn by the owner the same day, as the chat already gets the commands and the operator's SMS |
+| D464 | `sms` and `ussd` run only with room left for the operator's answer (R137e) | the answer to a purchase must not be lost to the daily limit | 2026-12-10 owner |
