@@ -1,6 +1,6 @@
 # lonewrt: spec
 
-Revision 2026-12-10.8 · code 474e4b8 · format spec-writing 0.9
+Revision 2026-12-10.9 · code 474e4b8 · format spec-writing 0.9
 
 ## Problem
 
@@ -183,13 +183,13 @@ It remembers the choices and the screens so far, and for each new choice it open
 When the operator ends the menu, for example after a purchase, the router forgets the path, so the next choice does not walk that purchase again.
 A purchase screen that keeps the menu open would be bought again by the next choice, so each reply after a choice ends with the path that choice would repeat, such as `[path *111# 3]`; to go elsewhere after such a purchase, the owner starts again with the code.
 
-This modem gets no USSD over LTE, so for each walk the router moves the modem to 2G, also during EDGE fallback, and then back to the mode it had.
+This modem gets no USSD over LTE, so for each walk the router moves the modem to 2G, also during EDGE fallback, and then back to the mode it had; where the operator has switched 2G off, `ussd` does not work, while `sms` and `forward` still do.
 Internet stops for each walk: about a minute for one choice when measured, longer for a longer path, and a few minutes at most, because the router ends a walk that runs too long.
 
 `sms` and `ussd` can spend the SIM's credit, yet like `reboot` they need only an admin number, with no PIN.
 Every SMS the router sends for remote SIM control counts against a daily limit, and forwarded SMS have a share of their own, so spam cannot use up the day before a purchase.
 While a walk runs, any other command gets a short `busy` reply instead of running, and forwarding keeps its SMS until the walk ends; forwarding also outlasts a restart of the router.
-Nothing in it belongs to one operator: the codes, numbers and keywords of the SIM's operator come from the owner's SMS.
+Nothing in it belongs to one operator: the codes, numbers and keywords of the SIM's operator come from the owner's SMS, and a text in another alphabet, such as Cyrillic, comes through as written, in shorter SMS.
 The profile turns it on with `SMS_REMOTE_SIM='1'`; with `0` SMS control keeps only `status` and `reboot`.
 
 ## Example
@@ -220,16 +220,13 @@ Thu Jan  9 11:40:01 2025 daemon.notice wwan-recover: online on LTE, failure over
 - **Leaving a slow cell by dropping its band for a while:** the router leaves a cell that is slow for hours without the owner, and no band is lost for good. Each move briefly breaks the link twice, and all the band's good cells are out until the band comes back. The router stays away for a long time rather than moving between cells often. It tries to restore the band when the link is quiet, and needs one more resident script that pings regularly. The feature is off by default and has a mode that only logs. The first release writes to the log and sends no bot messages. A reboot forgets the action count, and link repair can still restart the interface while a band is out. Bench checks and one real episode let it ship sooner, with limits measured at one site that may need adjusting elsewhere. (D330, D334, D335, D337, D338, D339, D340, D341)
 
 - **Backup Wi-Fi by itself only during a failure, by hand at any time:** the owner keeps access through an operator outage with nobody at the router, the backup network carries nothing while LTE works unless the owner chose it, and a weak LTE link can be left by a click. Each switch makes the 2.4 GHz devices reconnect, and each restart of the repair ladder breaks the backup link until the router is up again and, in a failure, rejoins it (D407, D410, D412, D422).
-- **Remote SIM control by SMS, with a menu walked again for each choice:** the owner can buy a data package and read a pairing code with no internet and nobody at the router, and forwarding goes only to the admin number for a while; in exchange each menu screen costs a new walk and a move to 2G with internet paused, and a purchase screen that keeps the menu open is bought again by the next choice unless the owner starts over with the code. Someone who forges an admin's number can spend the SIM's credit, up to 30 SMS a day and whatever the menu sells, and can stop the internet by walking menus again and again (D435 to D453).
+- **Remote SIM control by SMS, with a menu walked again for each choice:** the owner can buy a data package and read a pairing code with no internet and nobody at the router, and forwarding goes only to the admin number for a while; in exchange each menu screen costs a new walk and a move to 2G with internet paused, and a purchase screen that keeps the menu open is bought again by the next choice unless the owner starts over with the code. Someone who forges an admin's number can spend the SIM's credit, up to 30 SMS a day and whatever the menu sells, and can stop the internet by walking menus again and again (D435 to D455).
 
 ## Open
 
-These points block the gate of remote SIM control (S22 to S24) only; the rest of the image has nothing open. They follow from the owner's word that the feature must work with different operators (revision 2026-12-10.7).
+Nothing blocks the gate.
 
-- **O73 Texts in other scripts:** R133b makes every text ASCII, so a forwarded SMS or a menu in Cyrillic, Greek or Arabic arrives as `?`. Proposal: a forwarded text or a USSD screen that R133b would turn partly into `?` goes as UCS2 instead, up to 3 SMS of 67 characters each (R133d), which `sms_tool` can already send; the router's own words stay ASCII. Safe: keep ASCII, which suits only operators that write in the Latin script.
-- **O74 An operator without 2G:** a walk needs 2G (R136, R136e), because this modem gets no USSD over LTE, and several operators are switching 2G off. Proposal: keep 2G only; on such an operator `ussd` replies `no 2G network`, while `sms` and `forward` still work (Risks). Bolder: when no 2G answers within 60 s, try 3G only for another 60 s; untested, because on the one operator tried 3G-only mode did not register within 25 s and gave `no network service` (measured: one MF289F, 2026-12-10, one try).
-- **O75 Acceptance on a second operator:** every USSD fact of this group was measured on one operator's menu. Proposal: step 3 of point 23 also runs on a SIM of a second operator, which the owner names; without it the other operators stay Unverified.
-
+- **O75 Acceptance on a second operator:** step 3 of point 23 also on a SIM of a second operator; declined for now, because no such SIM is at hand (owner, 2026-12-10).
 - **O52 Open networks:** refuse open networks as backup networks in the first version; declined.
 
 ---
@@ -1578,8 +1575,10 @@ The expected checks below need the stand-in modem of `tests/stubs/` to answer US
   - *scenario* given forwarding on from `+15550100123` on a router named `Router`, when an SMS `Your code is 482193` from `Viber` appears at 14:05, then within 60 s `15550100123` gets `Router fwd Viber 14:05: Your code is 482193`, and the chat gets the SMS as usual once the router has internet
   - **R133a:** `forward on` lasts 30 min, or `<minutes>` from 1 to 240, and replies `<name>: forwarding on for <n> min to this number.` A later `forward on` replaces the number and the end. `forward off` ends it and replies `<name>: forwarding off.` A `<minutes>` out of range gets `<name>: forward on takes 1 to 240 min.` and changes nothing (D438).
   - **R133e:** `forward` replies `<name>: forwarding on until <HH:MM> to ...<last 3 digits>.` or `<name>: forwarding off.`
-  - **R133b:** Every text of remote SIM control is ASCII: a letter with a diacritic becomes its base letter (`č` to `c`, `đ` to `dj`), and any other character outside printable ASCII becomes `?`, and `` ` ``, which GSM-7 lacks, becomes `'`.
+  - **R133b:** Every text of remote SIM control is ASCII, apart from R133f: a letter with a diacritic becomes its base letter (`č` to `c`, `đ` to `dj`), and any other character outside printable ASCII becomes `?`, and `` ` ``, which GSM-7 lacks, becomes `'`.
   - **R133d:** A text of remote SIM control longer than one SMS goes in up to 3 SMS of at most 160 GSM-7 septets each (a character of the GSM-7 extension table, such as `[` or `]`, counts as 2), each marked `(<i>/<n>)` at its start within those 160, `<n>` being the number of parts, and a text that still does not fit is cut and ends with `...`, before the ending ` [end]` or ` [path ...]` of R135b and R135g, which stays whole (D442).
+  - **R133f:** A forwarded SMS or a USSD screen in which R133b would turn a character other than `` ` `` into `?` goes as UCS2 instead, with its characters as received and the router's own words around them, in up to 3 SMS of at most 67 characters each, part marks and endings as in R133d (D454).
+    - *scenario* given forwarding on, when an SMS `Ваш код 4821` from `MTS` appears at 14:05, then the admin number gets `Router fwd MTS 14:05: Ваш код 4821` as one UCS2 SMS
   - **R133c:** Forwarding, its admin number and its end survive a router restart: the router writes them to flash each time `forward on`, `forward off`, a window of R134a or the daily limit changes them (D448). After a restart without NTP time, whose clock can be behind (D65), forwarding ends at its stored end or 30 min after the start, whichever the router's clock reaches first, so it never runs far past its end (D438). The USSD paths with their screens live in RAM, and a restart ends them.
 - **R134:** `sms` sends `<text>`, everything after the number, to `<number>` and replies within 60 s of the command appearing: `<name>: SMS sent to <number>.`, or `<name>: SMS to <number> not sent.` with the modem's error in words when it gave one. `<number>` is 3 to 15 digits with an optional leading `+`, which the router drops as for replies (D69); a number of 6 or more digits that starts with `0` gets the usage reply, because `sms_tool` sends such a number as international (D69). `<text>` is printable ASCII without `` ` ``, at least 1 character and at most what fits in one GSM-7 SMS together with `sms <number> ` (septets counted as in R133d); a longer text gets the usage reply. Another shape gets `<name>: use sms <number> <text>.` and sends nothing (D435).
   - *cmd* `tests/rootfs/run.sh tests/notify/remote-sms.sh` prints `ok` (expected)
@@ -1600,7 +1599,7 @@ The expected checks below need the stand-in modem of `tests/stubs/` to answer US
     - *scenario* given a failure in EDGE fallback with a ladder restart due, when a walk runs, then no restart happens during it, the cycle during it counts toward no limit, and after it `AT+ZSNT?` gives `0,0,0`
   - **R136c:** When internet worked before a walk, it works again within 2 min of the mode being back; after a walk from LTE-only it works over LTE.
   - **R136f:** When the hold of R136a ends, watchcat's silence time (R14) starts from that moment, so watchcat does not restart `wwan` at once for the break the walk caused; the session watcher (R49a) acts at once on the state it then finds.
-  - **R136e:** When `AT+ZPAS?` gives neither `GSM` nor `EDGE` 60 s after the switch, the walk sends no step and its first step fails as `no 2G network` (R135c).
+  - **R136e:** When `AT+ZPAS?` gives neither `GSM` nor `EDGE` 60 s after the switch, the walk sends no step and its first step fails as `no 2G network` (R135c); the walk tries no other mode (D455).
   - **R136g:** A `ussd` whose walk was cut short (R136d) is not run again, and the admin number gets `<name>: USSD cut short at step <n>, check the balance before you send it again.` once the service runs again (D447).
   - **R136d:** A walk cut short before the mode is back, by a crash or a stop of its process, leaves the modem in the mode it had before the walk, and the link repair acting again, within 7 min of the walk's start (R38b).
     - *scenario* given a walk from LTE-only whose process is killed after step 1, when 7 min have passed since its start, then `AT+ZSNT?` gives `6,0,0` and a ladder cycle runs
@@ -1869,6 +1868,8 @@ The expected checks below need the stand-in modem of `tests/stubs/` to answer US
 | D451 | A command in several SMS parts gets a reply (R132e) | SMS commands in parts are not run, and the owner would otherwise get silence | 2026-12-10 owner |
 | D452 | `sms_tool` built by the project from its source kept in this repository (R138b) | the owner prefers the source where the project can fix it, over a patch applied to a package from elsewhere | 2026-12-10 owner |
 | D453 | Remote SIM control works the same with any operator (R139) | the owner's requirement: the feature must work with different operators | 2026-12-10 owner |
+| D454 | A text in another alphabet goes as UCS2, not as ASCII (R133f) | in ASCII a forwarded SMS or a menu in Cyrillic, Greek or Arabic would arrive as `?` | 2026-12-10 owner |
+| D455 | A walk uses 2G only, with no try in 3G (R136e) | a 3G try is untested: on the one operator tried, 3G-only mode did not register within 25 s (measured: one MF289F, 2026-12-10, one try) | 2026-12-10 owner |
 
 ### Builder decides
 
@@ -2039,6 +2040,7 @@ A private image is accepted after points 1 to 4 and 6, the generic image after p
 ### Unverified
 
 - The USSD walk (R135, R135a, R136): measured on one operator's menu, with one choice in one session; that operator keeps a menu open for a choice 40 s after it but not 70 s. A replayed path of 3 steps, a menu that changed (R135f) and an operator that charges for the menu are not checked. Next check: point 23 with a path of 3 steps; a changed menu only by the stand-in check of R135f.
+- Operators other than one (R139, O75): every USSD fact was measured on one operator. Next check: step 3 of point 23 on a second operator's SIM, when one is at hand.
 - A menu screen in UCS2 (R138): only GSM-7 screens (`<dcs>` 15) were seen, and how this modem gives a UCS2 screen under `AT+CSCS="GSM"` is a guess. Next check: the stand-in scenario of R139; on a router, a menu with `č` where an operator offers one.
 - A walk from EDGE fallback (R136, D443): the move from automatic mode to 2G only and back to `0,0,0` was not measured; only the move from LTE-only was. Next check: point 23 step 3 in EDGE fallback.
 - The speed test's data use (R114): the page says about 330 MB, the figure of `packages.md`; one test from LuCI on the owner's router (2026-12-05, 73 Mbit/s down, 44 up) reported 289 MB, and the `wwan0` counters grew by 292 MB in the same 48 s. Next check: two more tests on a test router, then round the page's figure from the three.
@@ -2165,4 +2167,4 @@ A private image is accepted after points 1 to 4 and 6, the generic image after p
 - Two working uplinks for hours (R124, R131f): both links up was seen only for minutes on rh's IPv4-only session (rh, 2026-12-07); a session with IPv6 or IPv6 only (CLAT, R76) next to manual use, the withdrawal of the LAN's IPv6 (R124) on such a session, and LTE quality (R93) judging a link that carries little, are not tried. Next check: an evening of manual use on rh with LTE quality on, then the same with an IPv6 SIM.
 - A sign-in page in practice (R122a): the 204 check is read from the address's answer on an open internet, not from a network with a sign-in page. Next check: by hand on a network with a sign-in page (a hotel or a café).
 
-IDs used: up to R139, D453, O75
+IDs used: up to R139, D455, O75
