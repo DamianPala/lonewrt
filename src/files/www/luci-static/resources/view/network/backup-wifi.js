@@ -268,6 +268,12 @@ function rowButtons(ctx, n, i) {
 	return out;
 }
 
+/* R128d, R122a: `In use` reads `Connection lost` while the router's Wi-Fi client has lost its connection to the network (R128c).
+   Only the words change: the logic keeps the list's own outcome, so the buttons stay off for a network in use */
+function outcomeText(ctx, n) {
+	return (n.outcome === 'In use' && lwi.backupActive(ctx.info) && ctx.info.backup.connected === false) ? 'Connection lost' : n.outcome;
+}
+
 function listSection(ctx) {
 	var l = ctx.list, body;
 	if (l.state !== 'ok') {
@@ -285,7 +291,7 @@ function listSection(ctx) {
 				E('td', { 'class': 'td lwb-n' }, [String(i + 1)]),
 				E('td', { 'class': 'td lwb-nm' }, [E('span', { 'class': 'lwb-name', 'data-lw': 'name' }, [n.name])].concat(open)),
 				E('td', { 'class': 'td lwb-pwc', 'data-l': 'Password' }, [n.password === 'none' ? T.noPw : T.pwSaved]),
-				E('td', { 'class': 'td', 'data-l': 'Last try' }, [E('span', { 'class': lwbk.outcomeClass(n.outcome), 'data-lw': 'outcome' }, [n.outcome])])
+				E('td', { 'class': 'td', 'data-l': 'Last try' }, [E('span', { 'class': lwbk.outcomeClass(outcomeText(ctx, n)), 'data-lw': 'outcome' }, [outcomeText(ctx, n)])])
 			];
 			if (ctx.write)
 				cells.push(E('td', { 'class': 'td lwb-acts' }, rowButtons(ctx, n, i)));
@@ -493,7 +499,7 @@ function showSaved(ctx, where) {
 function signature(ctx) {
 	var b = ctx.info && ctx.info.backup, l = ctx.list, t = ctx.test;
 	return JSON.stringify({ s: l.state, n: l.networks, w: ctx.write, a: isActive(ctx), v: ctx.bk.visible(), m: isManual(ctx), lte: lteOf(ctx),
-		b: ctx.info && ctx.info.row !== 1 ? b : null, f: !!(ctx.info && ctx.info.row !== 1), since: ctx.info && ctx.info.since,
+		b: ctx.info && ctx.info.row !== 1 ? b : null, f: !!(ctx.info && ctx.info.row !== 1), since: ctx.info && ctx.info.since, lost: ctx.info && ctx.info.lost,
 		lv: l.leaving, bk: ctx.bk.busy(), tb: testBusy(ctx), t: [t.state, t.hex, t.msg, t.result] });
 }
 
@@ -634,7 +640,7 @@ function testText(ctx) {
 	case 'stale': return lwbk.txt.stale;
 	case 'timeout': return lwbk.txt.timeout;
 	case 'refused': return t.msg;
-	case 'done': return t.result === 'error' ? MSG.testFail : n ? t.name + ': ' + n.outcome + '.' : '';
+	case 'done': return t.result === 'error' ? MSG.testFail : n ? t.name + ': ' + outcomeText(ctx, n) + '.' : '';
 	}
 	return '';
 }

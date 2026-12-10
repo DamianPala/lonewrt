@@ -81,6 +81,7 @@ var CSS = [
 /* R122a: the colour backs the words of an outcome and never stands alone */
 var OUTCOME_CLASS = {
 	'In use': 'lwi-ok',
+	'Connection lost': 'lwi-warn',
 	'Test passed': 'lwi-ok',
 	'Wrong password': 'lwi-bad',
 	'Could not connect': 'lwi-bad',

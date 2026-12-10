@@ -4,7 +4,9 @@
 # with the scan (dBm and icon), while it tries, in manual use (4G works, 4G down, leaving, left, a failed leave), the questions of
 # Use backup Wi-Fi now and of Test, the Test buttons (4G works, 4G down, running, passed), the dialog of Remove (also of the network
 # in manual use), the dialog of Edit (R118f: empty, with a typed password shown, refused as in use), the rows with their five buttons,
-# Status > Internet (a network in use, manual use, the question, the speed test over backup Wi-Fi), Overview.
+# Status > Internet (a network in use, manual use, the question, the speed test over backup Wi-Fi), Overview, and the live
+# link state of 0.12.3 (R110d, R110e, R128c, R128d): the widget and Status > Internet with `4G connection lost, reconnecting`
+# and with `Backup Wi-Fi connection lost`, the page with `Connection lost`, Test and Back to 4G off, `4G down since <time>`.
 # Usage: shots-backup.sh OUTDIR
 LWT_NAME=bk-shots
 # shellcheck source=tests/luci-browser/internet.bash
@@ -32,6 +34,8 @@ LIST="{ list: [lwbN('Office-2G', 'psk', 'Wrong password'), lwbN('Cafe-Guest', 'o
 MLIST="{ list: [lwbN('Office-2G', 'psk', 'Wrong password'), lwbN('Hotspot-Phone', 'psk', 'In use')], manual: true }"
 BK="backup: { active: true, ssid_hex: lwbHex('Hotspot-Phone'), since: lwiSince('2027-01-15 07:50'), down: lwiSince('2027-01-15 06:50') }"
 MAN() { echo "lwiBase(7, { lte_online: $1, backup: { active: true, manual: true, ssid_hex: lwbHex('Hotspot-Phone'), since: lwiSince('2027-01-15 07:50'), down: lwiSince('2027-01-15 06:50') } })"; }
+LOST="lost: { active: true, newer: true, since: lwiSince('2027-01-15 07:58') }"
+BKLOST="backup: { active: true, manual: false, connected: false, ssid_hex: lwbHex('Hotspot-Phone'), since: lwiSince('2027-01-15 07:50'), down: { at: 0, local: '', approx: false } }"
 H_OFFICE=$(printf %s Office-2G | od -An -tx1 | tr -d ' \n')
 js "window.lwNow = 1800000000000; Date.now = function() { return window.lwNow; }; true" >/dev/null
 shot() { ab screenshot --full "$OUT/$1-$mode-$width.png" >/dev/null; }
@@ -152,6 +156,25 @@ for width in 1400 360; do
         mount_widget "$(MAN true)"
         js 'window.lwOverview()' >/dev/null
         shot overview-manual
+        # the live link state (R110d, R110e, R128c, R128d)
+        mount_widget "lwiBase(7, { lte_online: false, $LOST })"
+        js 'window.lwOverview()' >/dev/null
+        shot overview-lost
+        mount_widget "lwiBase(7, { $BKLOST })"
+        js 'window.lwOverview()' >/dev/null
+        shot overview-backup-lost
+        mount_page "lwiBase(7, { lte_online: false, $LOST })" 'window.lwbFake({})'
+        shot internet-lost
+        mount_page "lwiBase(7, { $BKLOST })" "window.lwbFake({ list: [lwbN('Office-2G', 'psk', 'Wrong password'), lwbN('Hotspot-Phone', 'psk', 'In use')] })"
+        shot internet-backup-lost
+        mount_page "lwiBase(7, { lte_online: false, $LOST, backup: { active: true, manual: true, connected: true, ssid_hex: lwbHex('Hotspot-Phone'), since: lwiSince('2027-01-15 07:50'), down: lwiSince('2027-01-15 06:50') } })" "window.lwbFake($MLIST)"
+        shot internet-manual-lost
+        mount_backup "lwiBase(7, { $BKLOST })" "window.lwbFake({ list: [lwbN('Office-2G', 'psk', 'Wrong password'), lwbN('Hotspot-Phone', 'psk', 'In use')] })"
+        shot page-connection-lost
+        mount_backup "lwiBase(7, { lte_online: false, $LOST, backup: { active: true, manual: true, connected: true, ssid_hex: lwbHex('Hotspot-Phone'), since: lwiSince('2027-01-15 07:50'), down: lwiSince('2027-01-15 06:50') } })" "window.lwbFake($MLIST)"
+        shot page-manual-lost
+        mount_backup "lwiBase(7, { lte_online: false, $LOST })" "window.lwbFake($LIST)"
+        shot page-test-lost
     done
 done
 echo "shots in $OUT"

@@ -80,6 +80,12 @@ LK_V4_FRESH=${LW_LINKWATCH_V4_FRESH:-180}
 LK_V4_MARK=${LW_LINKWATCH_V4_MARK:-30}
 # the one line of the chain, `N LAST`, and wwan-recover's lock (R21a: a symlink to "pid:pgid:uptime")
 LK_V4_FILE=$LK_RUN/v4chain
+# R110d, R14h: the mark of a 4G loss for LuCI, `EPOCH NTP UPTIME` (the wall time the watcher found the
+# loss, 1 when NTP had set the clock then, the uptime second of it). It is made only in LTE-only mode (no
+# EDGE marker, R10); tests put theirs elsewhere.
+LK_LOST_FILE=$LK_RUN/lost
+LK_EDGE=${LW_LINKWATCH_EDGE:-/tmp/lw-edge}
+LK_LOST_NTP_FILE=${LW_NOTIFY_NTP:-/var/state/dnsmasqsec}
 LK_RECOVER_LOCK=${LW_RECOVER_LOCK:-/tmp/wwan-recover.lock}
 
 LK_PASSES=0
@@ -106,6 +112,11 @@ LK_V6ID0=
 # the second (centiseconds) the loss of an incident was first seen; the family result of the checks
 # is read against it (R49d), and a pass after the escalation reads it before any incident of its own
 LK_T0=0
+# R110d: the wall time and NTP flag of the first sight of the loss, and whether the mark is written for
+# this incident (on a session with IPv6 it waits for the decision that IPv6 is lost too)
+LK_LOST_AT=
+LK_LOST_NTP=0
+LK_LOST_SET=
 # R49j, in this process's memory: the reconnects made and the second of the latest (read from the chain
 # file once, written to it only when the chain changes), the second since which IPv4 has worked without
 # a break and the second of the latest look at it, a chain file that is there and cannot be believed,
@@ -291,6 +302,43 @@ lk_run_ok() {
     { (umask 077 && mkdir -p "$LK_RUN") && lw_state_dir_ok "$LK_RUN"; } 2>/dev/null
 }
 
+# lk_lost_note: R110d. The wall time of the first sight of the loss and whether NTP had set the clock
+# then, taken once at the start of the incident (the mark may be written seconds later).
+lk_lost_note() {
+    LK_LOST_AT=$(if [ -n "${LW_LINK_WALL:-}" ]; then cat "$LW_LINK_WALL"; else date +%s; fi 2>/dev/null)
+    LK_LOST_NTP=0
+    [ ! -f "$LK_LOST_NTP_FILE" ] || LK_LOST_NTP=1
+    LK_LOST_SET=
+}
+
+# lk_lost_put: R110d, R14h. The mark for LuCI: written beside and renamed, so a reader sees the old or
+# the new line and never half of one (like lk_v4_save). Not in automatic mode (EDGE), not without a
+# time. IPv4-only session: at the loss; with an IPv6 call: once IPv6 is lost too (lk_incident, lk_escalate).
+lk_lost_put() {
+    [ -z "$LK_LOST_SET" ] || return 0
+    [ ! -e "$LK_EDGE" ] || return 0
+    # an epoch has 10 digits, one more than lk_num takes
+    case $LK_LOST_AT in '' | 0* | *[!0-9]*) return 0 ;; esac
+    [ "${#LK_LOST_AT}" -le 10 ] || return 0
+    lk_run_ok || return 0
+    if printf '%s %s %s\n' "$LK_LOST_AT" "$LK_LOST_NTP" $((LK_T0 / 100)) >"$LK_LOST_FILE.$$" 2>/dev/null &&
+        mv -fT "$LK_LOST_FILE.$$" "$LK_LOST_FILE" 2>/dev/null; then
+        LK_LOST_SET=1
+        lk_idbg "loss marked for LuCI (R110d)"
+        return 0
+    fi
+    rm -f "$LK_LOST_FILE.$$"
+}
+
+# lk_lost_clear: R110d, R14h. The mark goes when the session is healthy again (restored in place
+# included) or the incident ends with IPv6 kept; a session that stops being ours keeps it until the
+# next cycle or a healthy pass. One builtin test when there is none.
+lk_lost_clear() {
+    LK_LOST_SET=
+    [ -e "$LK_LOST_FILE" ] || [ -L "$LK_LOST_FILE" ] || return 0
+    lw_state_dir_ok "$LK_RUN" && rm -f "$LK_LOST_FILE"
+}
+
 lk_paused() {
     [ -f "$LK_RUN/pause_until" ] && lw_state_dir_ok "$LK_RUN" || return 1
     read -r _lk_until <"$LK_RUN/pause_until"
@@ -377,10 +425,13 @@ lk_escalate() {
     [ -z "$LK_SIB" ] || lk_v6_result none || _lk_kept=kept
     ! lk_run_ok || echo "$LK_SID0 ${LK_BIRTH0:--}${_lk_kept:+ $_lk_kept $((LK_T0 / 100))}" >"$LK_RUN/escalated"
     if [ -n "$_lk_kept" ]; then
+        lk_lost_clear
         lw_log "$LK_TAG" "data session lost, $1, IPv6 kept, no ifup"
         lk_v4_chain
         return
     fi
+    # R110d: the IPv6 call is gone too (or there was none), so the loss shows in LuCI at the latest here
+    lk_lost_put
     lw_log "$LK_TAG" "data session lost, $1, ifup $LK_IFACE"
     timeout 20 ifup "$LK_IFACE"
 }
@@ -562,6 +613,7 @@ lk_v4_go() {
 }
 
 lk_restored() {
+    lk_lost_clear
     lk_elapsed
     if [ -n "$LK_UNREG" ]; then
         _lk_how="data session lost, modem was not registered at first"
@@ -725,6 +777,7 @@ lk_step() {
 lk_incident() {
     lk_cs
     LK_T0=$LK_CS
+    lk_lost_note
     lk_v4_break
     LK_KICK_AT=-100
     LK_HANDLE='' LK_NEW='' LK_UNREG='' LK_SIB='' LK_STATIC=''
@@ -737,6 +790,8 @@ lk_incident() {
     LK_OLD=
     [ -z "$LK_NET" ] || LK_OLD=$(lk_dev_addr "$LK_NET")
     lk_idbg "lost: data status disconnected, settings Out of call, device ${LK_NET:-unknown}, address ${LK_OLD:-none}, client $LK_CID, handle ${LK_PDH:-none}"
+    # R110d: an IPv4-only session is marked at once
+    [ -n "$LK_SIB" ] || lk_lost_put
     if [ -z "$LK_NET" ]; then
         lk_escalate "no network device name from netifd"
         return
@@ -750,6 +805,8 @@ lk_incident() {
         LK_WAIT=$LK_STEP
         _lk_s=0
         lk_step || _lk_s=$?
+        # R110d: with an IPv6 call the mark waits for the family check's `none` of this loss (R49d)
+        [ -z "$LK_SIB" ] || [ -n "$LK_LOST_SET" ] || [ -n "$LK_ENDED" ] || [ "$_lk_s" = 0 ] || ! lk_v6_result none || lk_lost_put
         if [ -n "$LK_ENDED" ]; then
             lk_ended
             return
@@ -769,6 +826,7 @@ lk_healthy() {
         rm -f "$LK_RUN/escalated"
         lk_dbg "data session healthy again after the escalation"
     fi
+    lk_lost_clear
     LK_NOTED=
 }
 

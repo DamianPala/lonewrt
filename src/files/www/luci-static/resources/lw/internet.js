@@ -121,18 +121,38 @@ return baseclass.extend({
 		if (this.backupActive(d)) {
 			/* R128: above the SIM row, the EDGE row and the start-up row, so a SIM fault or the first 10 min
 			   after a start do not hide that the internet works */
-			var down = this.downSince(d), tail;
-			if (d.backup.manual === true)
-				/* R131i: chosen by hand; 4G works too, or is down since a time (no time known, no guess) */
+			var down = this.downSince(d), tail, name = ssidText(d.backup.ssid_hex);
+			if (d.backup.connected === false)
+				/* R128c: the router's Wi-Fi client lost its connection to the network, also in manual use; shown at
+				   once, where the cycle would find it within 5 minutes */
+				return [
+					E('p', { 'class': 'lwi-verdict lwi-warn', 'data-lw': 'verdict', 'data-row': 'backup-lost' }, ['Backup Wi-Fi connection lost']),
+					E('p', { 'class': 'lwi-descr', 'data-lw': 'descr' }, [
+						'The connection to ', E('bdi', { 'data-lw': 'backup-name' }, [name]), ' was lost. The router checks again within 5 minutes.'
+					])
+				];
+			if (d.backup.manual === true) {
+				/* R131i, R110e: chosen by hand; 4G works too, or is down since a time (no time known, no guess); the
+				   watcher's own time wins while its loss is newer than the newest cycle */
+				if (d.lost && d.lost.newer === true && known(d.lost.since))
+					down = this.hhmm(d.lost.since);
 				tail = d.lte_online === true ? 'Chosen in LuCI. 4G works too.' :
 					'Chosen in LuCI. ' + (down ? '4G down since ' + down + '.' : '4G is down now.');
-			else
+			} else
 				tail = (down ? '4G down since ' + down + '. ' : '') + 'The router returns to 4G by itself.';
 			return [
 				E('p', { 'class': 'lwi-verdict lwi-warn', 'data-lw': 'verdict', 'data-row': 'backup' }, ['Internet works (backup Wi-Fi)']),
 				E('p', { 'class': 'lwi-descr', 'data-lw': 'descr' }, [
-					'Through ', E('bdi', { 'data-lw': 'backup-name' }, [ssidText(d.backup.ssid_hex)]), '. ' + tail
+					'Through ', E('bdi', { 'data-lw': 'backup-name' }, [name]), '. ' + tail
 				])
+			];
+		}
+		if (row !== 1 && d.lost && d.lost.active === true) {
+			/* R110d: the session watcher lost the 4G data session; above rows 2 to 7, below the backup rows */
+			var at = this.hhmm(d.lost.since);
+			return [
+				E('p', { 'class': 'lwi-verdict lwi-warn', 'data-lw': 'verdict', 'data-row': 'lost' }, ['4G connection lost, reconnecting']),
+				E('p', { 'class': 'lwi-descr', 'data-lw': 'descr' }, ['The router lost the 4G data connection' + (at ? ' at ' + at : '') + ' and is reconnecting.'])
 			];
 		}
 		switch (row) {

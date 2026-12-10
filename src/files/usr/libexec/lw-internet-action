@@ -15,12 +15,16 @@
 #         parse give row 1; no status in this boot, or an offline status with no failure (the first 10 min
 #         after a start, R17), gives row 2 (R110, R110a).
 #         `backup` is {"active":bool,"manual":bool,"ssid_hex":"<name in hex>","since":time,"down":time} for the
-#         backup network in use (R128a); the page decodes the hex to literal text. `manual` is true for a network
+#         backup network in use (R128a); the page decodes the hex to literal text. `connected` is false while the
+#         router's Wi-Fi client has no carrier (a missing carrier file included, R128c). `manual` is true for a network
 #         the owner chose with 4G working (R131f); its `down` is time 0 while 4G works and the time 4G was found
 #         down otherwise (R131i). `lte_online` is true when the saved sample says cellular is online on LTE (LTE-only
 #         mode, or automatic mode with radio lte, R126), false with no usable sample: the buttons Test and Back to
-#         4G (R131g, R131j) and the words "4G works too" follow it. `outage` has backup_carry (seconds) and
-#         backup_approx.
+#         4G (R131g, R131j) and the words "4G works too" follow it; it is false too while the watcher's loss mark
+#         is newer than the newest cycle (R110e). `lost` is {"active":bool,"newer":bool,"since":time}: `newer` is
+#         that mark (R14h, read only from a guarded directory, else absent), `active` that it also gives the row
+#         of R110d (LTE-only, no failure state, no backup network in use, not row 1). `outage` has backup_carry
+#         (seconds) and backup_approx.
 # A call the page never makes prints a usage line on stderr and exits 2.
 umask 077
 # the CGI environment's PATH is short; the tests put their stand-ins in front, so only add
@@ -38,9 +42,17 @@ BUILD=${LW_INTERNET_BUILD:-/etc/lw-build}
 RELEASE=${LW_INTERNET_RELEASE:-/etc/openwrt_release}
 QUALITY=${LW_QUALITY_RUN:-/var/run/lw-quality}
 FIRST=/tmp/lw-link.first
+# R110d, R14h: the watcher's mark of a 4G loss; R110: no EDGE marker means LTE-only mode
+LOST=${LW_INTERNET_LOST:-/var/run/lw-linkwatch/lost}
+EDGE=${LW_INTERNET_EDGE:-/tmp/lw-edge}
+# R128c: the router's Wi-Fi client of the backup code (WB_DEV in lw-wifi-backup) and its carrier file
+NETSYS=${LW_INTERNET_NETSYS:-/sys/class/net}
+CLIENT=${LW_INTERNET_CLIENT:-lwbackup0}
 TS_BIN=${LW_INTERNET_TS_BIN:-/usr/sbin/lw-tailscale}
 # R110a: a status that the repair has not rewritten for 15 min is no status
 STALE=900
+# R111f: a signal log line older than 11 min is no reading of now
+SIG_STALE=660
 
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
@@ -198,6 +210,64 @@ decide_row() {
     fi
 }
 
+# cycle_uptime: the uptime second of the newest cycle in CYCLE_UP (0 when it is not known), from the status
+# time; a status written before ntpd set the clock is far behind it, so it is the oldest thing there is
+cycle_uptime() {
+    CYCLE_UP=$((UP - (NOW - S_TIME)))
+    if [ "$CLOCK" = 1 ] && [ "$S_TIME" -lt $((NOW - UP - 60)) ]; then CYCLE_UP=0; fi
+    [ "$CYCLE_UP" -ge 0 ] || CYCLE_UP=0
+    [ "$CYCLE_UP" -le "$UP" ] || CYCLE_UP=$UP
+}
+
+# load_lost: R110d, R110e, R14h. The mark of the watcher is `EPOCH NTP UPTIME` (UPTIME may be missing); it is
+# believed only in a directory of root that is no link, and a mark that does not parse counts as absent.
+# L_NEWER is 1 when it is newer than the newest cycle (by uptime, else by the wall time) or no cycle ran in
+# this boot; L_ACTIVE when it also gives the row of R110d. L_AT and L_APPROX are its time (R40b).
+load_lost() {
+    L_NEWER=0 L_ACTIVE=0 L_AT=0 L_APPROX=0
+    [ "$ROW" != 1 ] || return 0
+    [ -e "$LOST" ] || [ -L "$LOST" ] || return 0
+    [ -f "$LOST" ] && [ ! -L "$LOST" ] && lw_state_dir_ok "${LOST%/*}" || return 0
+    l_at='' l_ntp='' l_up='' l_x='' l_tail=''
+    { read -r l_at l_ntp l_up l_x && ! IFS= read -r l_tail && [ -z "$l_tail" ]; } <"$LOST" 2>/dev/null || return 0
+    [ -z "$l_x" ] || return 0
+    # ash's arithmetic ends the program on a number with a leading zero (L_AT below)
+    case $l_at:$l_up in 0* | *:0?*) return 0 ;; esac
+    is_num "$l_at" && [ "$l_at" -gt 0 ] || return 0
+    case $l_ntp in 0 | 1) ;; *) return 0 ;; esac
+    if [ -n "$l_up" ]; then
+        is_num "$l_up" && [ "$l_up" -le $((UP + 60)) ] || return 0
+    fi
+    if [ -e "$LW_LINK_STATUS" ]; then
+        if [ -n "$l_up" ]; then
+            cycle_uptime
+            [ "$l_up" -gt "$CYCLE_UP" ] || return 0
+        else
+            [ "$l_at" -gt "$S_TIME" ] || return 0
+        fi
+    fi
+    L_NEWER=1 L_AT=$l_at
+    if [ "$l_ntp" != 1 ]; then
+        L_APPROX=1
+        # a loss found before ntpd ran is dated from the uptime when the clock is set now, as row 5 and 6 are
+        if [ "$CLOCK" = 1 ] && [ -n "$l_up" ]; then L_AT=$((NOW - UP + l_up)) L_APPROX=0; fi
+    fi
+    [ "$F_CYCLES" -eq 0 ] || return 0
+    [ -e "$EDGE" ] && return 0
+    [ "$S_NET" != EDGE ] || return 0
+    [ "$S_OK" = 1 ] && [ -n "$S_BK" ] && return 0
+    L_ACTIVE=1
+}
+
+# backup_connected: R128c. BK_CONN is 1 while the router's Wi-Fi client has a carrier; a missing file, a read
+# that fails (the interface is down) and `0` are not connected
+backup_connected() {
+    bk_c=''
+    { read -r bk_c <"$NETSYS/$CLIENT/carrier"; } 2>/dev/null || :
+    BK_CONN=0
+    [ "$bk_c" != 1 ] || BK_CONN=1
+}
+
 # sim_pin: the modem's last answer to AT+CPIN? (from the status) was SIM PIN
 sim_pin() {
     case $S_CPIN in
@@ -302,6 +372,11 @@ load_signal() {
     num "$f_sinr"
     SIG_SINR=$NUM
     SIG_RATING=$(rating "$SIG_RSRP" "$SIG_SINR")
+    # R111f: after two missed checks the last good values read as the present; the line's time stays
+    if [ "$CHECK_AT" -gt 0 ] && [ $((NOW - CHECK_AT)) -gt "$SIG_STALE" ]; then
+        SIG_NET='' SIG_BANDS='' SIG_RATING=unknown SIG_RSRP='' SIG_SINR='' SIG_PING=''
+        return 0
+    fi
     # the round trip in whole ms, half up; a negative one is no reading
     num "$f_rtt"
     if [ -n "$NUM_INT" ] && [ "${NUM#-}" = "$NUM" ]; then
@@ -469,6 +544,7 @@ load_status
 load_outage
 first_approx
 decide_row
+load_lost
 load_signal
 load_quality
 load_restart
@@ -487,6 +563,8 @@ LTE=0
 if [ "$S_OK" = 1 ] && [ "$ROW" != 1 ] && [ "$S_RESULT" = online ]; then
     case $S_NET:$S_RADIO in LTE:* | EDGE:lte) LTE=1 ;; esac
 fi
+# R110e: the watcher found the session lost after the newest cycle
+[ "$L_NEWER" != 1 ] || LTE=0
 json_add_boolean lte_online "$LTE"
 if [ "$ROW" -ge 5 ] && [ "$ROW" -le 6 ]; then
     # R40b: an approximate start is dated from the cycles when the clock is set, as History and the bot do
@@ -525,6 +603,8 @@ if [ "$S_OK" = 1 ] && [ -n "$S_BK" ]; then
     json_add_boolean active 1
     json_add_boolean manual "$S_BK_MANUAL"
     json_add_string ssid_hex "$S_BK"
+    backup_connected
+    json_add_boolean connected "$BK_CONN"
     add_time since "$S_BK_SINCE" "$((1 - CLOCK))"
     if lw_link_number "$S_BK_DOWN" && [ "$S_BK_DOWN" -gt 0 ]; then
         # R40b: a time noted before NTP is dated from the cycles, as row 5/6 and the bot do
@@ -537,9 +617,15 @@ else
     json_add_boolean active 0
     json_add_boolean manual 0
     json_add_string ssid_hex ''
+    json_add_boolean connected 1
     add_time since 0 0
     add_time down 0 0
 fi
+json_close_object
+json_add_object lost
+json_add_boolean active "$L_ACTIVE"
+json_add_boolean newer "$L_NEWER"
+add_time since "$L_AT" "$L_APPROX"
 json_close_object
 json_add_object restart
 add_time start "$R_AT" "$((1 - CLOCK))"
