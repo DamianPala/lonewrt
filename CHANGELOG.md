@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.3] - 2026-12-10
+
+### Added
+
+- The Overview **Internet** box and **Status › Internet** say `4G connection lost, reconnecting` within about 30 seconds of the router losing the 4G data connection, instead of `Internet works` until the next check, up to 5 minutes later. While that shows, **Test** and **Back to 4G** on the Backup Wi-Fi page are off, and a backup network chosen in LuCI says since when 4G is down
+- When the router's Wi-Fi link to the backup network in use drops, the Overview **Internet** box and **Status › Internet** say `Backup Wi-Fi connection lost` at once, and **Network › Backup Wi-Fi** shows `Connection lost` beside that network instead of `In use`
+- Each try of a backup network in the system log gives that network's signal in dBm, so a failed join can be read against the signal
+
+### Fixed
+
+- With the SIM card pulled out, the router now recognises a SIM problem: it restarts at most twice instead of running the whole repair with its reboots, and LuCI says `The SIM card is not ready. Check the card.`
+- **Status › Internet** shows Network, Signal and Ping as `unknown` when the last signal reading is older than 11 minutes, instead of old values as if they were current
+
 ## [0.12.2] - 2026-12-09
 
 ### Added
@@ -262,6 +275,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.12.3]: https://github.com/DamianPala/lonewrt/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/DamianPala/lonewrt/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/DamianPala/lonewrt/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/DamianPala/lonewrt/compare/v0.11.0...v0.12.0
