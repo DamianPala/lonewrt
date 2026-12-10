@@ -104,7 +104,7 @@ rr_status() {
     [ "$online" != 1 ] || rr_result=online
     if [ "$cycles" -gt 0 ]; then rr_first; fi
     if [ "$class" = sim ] && [ -z "$rr_cpin" ]; then
-        rr_cpin=$(lw_at 10 'AT+CPIN?') || :
+        rr_cpin=$(lw_at_err 10 'AT+CPIN?') || :
     fi
     # R128a: the lock is the click's, which merges the backup lines into this file.
     (

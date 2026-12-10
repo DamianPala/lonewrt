@@ -1,6 +1,6 @@
 # Class of one offline LTE-only cycle (R18, R18c, R21d): order sim, account, hang, unknown; the
 # NETDEV WATCHDOG baseline counts only this boot, also across a log rotation; no DNS server in the
-# lease means no DNS answer; an AT+CPIN? without a SIM answer is not sim.
+# lease means no DNS answer; an AT+CPIN? without a SIM answer is not sim, a CME error in words is.
 # shellcheck source=tests/ladder/ladder.inc
 . /fw/tests/ladder/ladder.inc
 
@@ -87,7 +87,15 @@ lw_expect_eq "$(class_after 1)" sim "SIM not inserted in a response payload"
 
 fresh
 lw_at_override 'AT+CPIN?' '+CME ERROR: SIM not inserted'
-lw_expect_eq "$(class_after 1)" account "sms_tool suppresses the terminal CME error"
+lw_expect_eq "$(class_after 1)" sim "a pulled SIM answers a CME error line, read with -D"
+
+fresh
+lw_at_override 'AT+CPIN?' '+CME ERROR: SIM busy'
+lw_expect_eq "$(class_after 1)" account "SIM busy is not sim"
+
+fresh
+lw_at_override 'AT+CPIN?' '+CME ERROR: 10'
+lw_expect_eq "$(class_after 1)" account "a numeric CME code is not sim"
 
 fresh
 lw_at_override 'AT+CPIN?' SILENT

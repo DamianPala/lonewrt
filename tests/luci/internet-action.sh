@@ -127,6 +127,9 @@ lw_expect_eq "$(jv '@.sim_pin')" true "row 3: the modem answered SIM PIN"
 status $((W - 60)) offline LTE $((W - 900)) '+CPIN: SIM PUK'
 row 3 "row 3: class sim, another answer"
 lw_expect_eq "$(jv '@.sim_pin')" false "row 3: SIM PUK is not SIM PIN"
+status $((W - 60)) offline LTE $((W - 900)) '+CME ERROR: SIM not inserted'
+row 3 "row 3: a pulled SIM"
+lw_expect_eq "$(jv '@.sim_pin')" false "row 3: a pulled SIM is not SIM PIN, the card text shows"
 status $((W - 60)) offline LTE $((W - 900)) '+CPIN: SIM PIN2'
 lw_expect_eq "$(jv '@.sim_pin')" false "row 3: SIM PIN2 is not SIM PIN"
 status $((W - 60)) offline LTE $((W - 900))

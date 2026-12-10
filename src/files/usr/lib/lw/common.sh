@@ -21,6 +21,19 @@ lw_at_reply() {
     return "$_lw_rc"
 }
 
+# lw_at_err SECONDS COMMAND: lw_at for a caller that needs the error line. Without its debug flag -D
+# sms_tool prints no `+CME ERROR`, `ERROR` or `COMMAND NOT SUPPORT` line, only exits 1, and with it
+# the tool also prints the final `OK`, which is dropped here (R18, measured on the router 2026-12-10:
+# a pulled SIM answers `+CME ERROR: SIM not inserted`). Same lock, limit and exit codes as lw_at.
+lw_at_err() {
+    # shellcheck disable=SC3043  # BusyBox ash supports local variables.
+    local _lw_rc=0 _lw_out
+    _lw_out=$(timeout "$1" flock "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" -D at "$2" </dev/null 2>/dev/null) ||
+        _lw_rc=$?
+    printf '%s\n' "$_lw_out" | tr -d '\r' | sed -e '/^$/d' -e '/^OK$/d'
+    return "$_lw_rc"
+}
+
 # lw_at_nowait SECONDS COMMAND: like lw_at, but returns 75 at once when the lock is busy, for
 # callers that must not wait on a modem suspected of hanging (SPEC R20a).
 lw_at_nowait() {

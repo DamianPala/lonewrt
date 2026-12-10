@@ -358,8 +358,10 @@ classify() {
             ;;
     esac
     _rc=0
-    _cpin=$(lw_at 10 'AT+CPIN?') || _rc=$?
-    if [ "$_rc" = 0 ] && sim_not_ready "$_cpin"; then
+    _cpin=$(lw_at_err 10 'AT+CPIN?') || _rc=$?
+    # R18: exit 1 is a modem error, whose line (`+CME ERROR: SIM not inserted`) is the answer; a
+    # timeout (124) or a missing port gives no line to read
+    if { [ "$_rc" = 0 ] || [ "$_rc" = 1 ]; } && sim_not_ready "$_cpin"; then
         class=sim
         rr_cpin=$_cpin
         _cpin=$(printf '%s' "$_cpin" | tr '\n' ' ' | tr -cd ' -~')
