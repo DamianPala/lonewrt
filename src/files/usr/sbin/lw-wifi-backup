@@ -402,7 +402,7 @@ wb_lan6_owed() {
 }
 
 wb_try_one() {
-    local id="$1" end="$2" marker rc
+    local id="$1" end="$2" dbm="${3:-}" marker rc
     WB_ATTEMPT_END=$end
     WB_CHECK_END=$((end - 7))
     WB_OUTCOME='Could not connect'
@@ -412,7 +412,12 @@ wb_try_one() {
     wb_engine publish "$id" 'Trying now' || return 2
     printf 'Joining saved network %s on radio0\n' "$id"
     marker="backup attempt $$ $(lw_uptime) $id"
-    logger -t lw-wifi-backup -p daemon.notice "$marker"
+    # R122d: the signal goes after the marker, which wb_lease still finds as a substring of the line
+    if [ -n "$dbm" ]; then
+        logger -t lw-wifi-backup -p daemon.notice "$marker, signal $dbm dBm"
+    else
+        logger -t lw-wifi-backup -p daemon.notice "$marker, signal unknown"
+    fi
     # station-on reads the entry's password and token in one step, and says the token (R122a, D430)
     if wb_engine network-on && WB_TOKEN=$(wb_engine station-on "$id") &&
         wb_step 3 wifi reload >/dev/null 2>&1 && wb_lease "$marker" && wb_check; then
@@ -477,7 +482,7 @@ wb_try() {
             [ "$end" -le "$deadline" ] || end=$deadline
             [ "$((end - now))" -gt 7 ] || break
             rc=0
-            wb_try_one "$id" "$end" || rc=$?
+            wb_try_one "$id" "$end" "$signal" || rc=$?
             [ "$rc" = 1 ] || return "$rc"
         fi
     done

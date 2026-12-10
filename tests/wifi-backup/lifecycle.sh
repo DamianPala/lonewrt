@@ -270,6 +270,9 @@ sed 's/-61/-81/' "$b/scan" >"$T/wifi-scan/1"
 scenario weak 'Too weak'
 cp "$b/scan" "$T/wifi-scan/1"
 scenario wrong 'Wrong password'
+# R122d: the try's syslog line gives the scan's signal; wb_lease still found its marker in that line, or
+# the wrong key above would not have been seen
+lw_expect_grep "$T/syslog" '^[0-9]* lw-wifi-backup: backup attempt [0-9]* [0-9]* 5361766564, signal -61 dBm$'
 lw_expect_eq "$(cat "$b/during")" 'Trying now'
 clean
 # R122a, D430: the worker publishes the outcome under the token of the password it read, so the page shows it
