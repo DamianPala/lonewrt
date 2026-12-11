@@ -1536,7 +1536,7 @@ nt_backup_tick() {
     fi
     nt_recover_read || :
     nt_outage_queue backup backup_sent "backup$_bk_id" "$_bk_id" \
-        "$(nt_t backup.msg "$(nt_backup_name)" "$(nt_backup_down)")" 8>"$NT_RUN/queue.lock"
+        "$(nt_backup_message)" 8>"$NT_RUN/queue.lock"
 }
 
 # nt_manual_queue KEY TEXT MARKFILE MARK: R131h. Queues the message under the lock of the hotplug flusher and
@@ -2010,4 +2010,10 @@ nt_ts_tick() {
         [ ! -e "$_tsq" ] || grep -qx "${_tsq##*/}" "$NT_RUN/ts.due" || rm -f "$_tsq"
     done
     rm -f "$NT_RUN/ts.due"
+}
+
+# R148f: a deliberate stop is not a dated cellular outage.
+nt_backup_message() {
+    if lw_data_off; then nt_t backup.off "$(nt_backup_name)"
+    else nt_t backup.msg "$(nt_backup_name)" "$(nt_backup_down)"; fi
 }

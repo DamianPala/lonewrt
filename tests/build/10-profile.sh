@@ -236,11 +236,11 @@ build --render-only remote-off-noadmin "$SCRATCH/remote-off-noadmin" 2>"$SCRATCH
 
 # R132k, D473: with remote SIM control on, a router is not named after a command: its replies would
 # have the shape of that command to another router. The error names both keys, never the name.
-for bad in 'Sms 123456 Box' 'SMS box' 'forward' 'Ussd gate'; do
+for bad in 'Sms 123456 Box' 'SMS box' 'forward' 'Ussd gate' 'Data home'; do
     variant name-bad "s/^ROUTER_NAME=.*/ROUTER_NAME='$bad'/"
     err=$(build --render-only name-bad "$SCRATCH/name-bad-out" 2>&1 || true)
     rm -rf "$SCRATCH/name-bad-out"
-    grep -qF "key ROUTER_NAME starts with forward, sms or ussd" <<<"$err" || fail "no refusal for ROUTER_NAME '$bad' with SMS_REMOTE_SIM 1: $err"
+    grep -qF "key ROUTER_NAME starts with forward, sms, ussd or data" <<<"$err" || fail "no refusal for ROUTER_NAME '$bad' with SMS_REMOTE_SIM 1: $err"
     grep -qF "SMS_REMOTE_SIM" <<<"$err" || fail "the refusal for ROUTER_NAME '$bad' does not name SMS_REMOTE_SIM"
     ! grep -qF -- "'$bad'" <<<"$err" || fail "the refusal echoes the ROUTER_NAME value '$bad'"
     variant name-off "s/^ROUTER_NAME=.*/ROUTER_NAME='$bad'/; s/^SMS_REMOTE_SIM=.*/SMS_REMOTE_SIM='0'/"

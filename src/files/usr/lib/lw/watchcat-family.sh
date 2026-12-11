@@ -164,7 +164,7 @@ lw_wc_round() {
     # data call is back within R136c's 2 min; a hold that ran out has no tail, R136d), no check is made and the silence timer is fed, so the break the walk
     # causes counts as no silence and the silence counts from the end of that time. The stock test
     # after this returns finds a timer that has not run out and restarts nothing.
-    if lw_ussd_hold_tail; then
+    if lw_data_off || lw_ussd_hold_tail; then
         time_lastcheck_withinternet="$time_now"
         return 0
     fi

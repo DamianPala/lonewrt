@@ -253,4 +253,53 @@ hold_for 420 420
 runs 1
 [ ! -e "$WARN" ] || lw_fail "R136i: a held cycle wrote the flag"
 check_format
+# R148b, D476: publish off while a real cycle is inside its reboot snapshot.
+fresh
+mkdir -p /etc/lw-data /tmp/data-bin
+cat >/tmp/data-bin/ip <<'IP'
+#!/bin/sh
+if [ "$*" = '-4 addr show wwan0' ]; then
+    : >"$LW_TEST/data-cycle-ready"
+    while [ ! -f /etc/lw-data/off ]; do sleep 1; done
+fi
+exec /fw/tests/stubs/ip "$@"
+IP
+chmod +x /tmp/data-bin/ip
+PATH=/tmp/data-bin:$PATH "$WR" >"$T/data-cycle-out" 2>&1 &
+cycle_pid=$!
+tries=0
+while [ ! -e "$T/data-cycle-ready" ] && kill -0 "$cycle_pid" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 15 ] || lw_fail 'cycle never reached snapshot'
+    sleep 1
+done
+[ -e "$T/data-cycle-ready" ] || lw_fail 'cycle ended before snapshot'
+echo off >/etc/lw-data/off
+wait "$cycle_pid" || lw_fail 'in-flight cycle failed'
+lw_expect_no_grep "$T/events" '^reboot'
+rm -f /etc/lw-data/off
+fresh
+mkdir -p /etc/lw-data "$T/bk"
+: >"$T/bk/calls"
+echo off >/etc/lw-data/off
+echo 0 >"$T/bk/try-rc"
+runs 1
+lw_expect_eq "$(state_get cycles)" 17 'R148b counters frozen'
+[ ! -s "$T/bk/calls" ] || ! grep -q ' try ' "$T/bk/calls" || lw_fail 'backup on first cycle'
+runs 1
+if ! grep -q ' try ' "$T/bk/calls"; then
+    cat "$T/syslog" "$T/out" "$T/bk/calls"
+    cat /var/run/lw-data-cycles
+    lw_fail 'no backup try in second cycle'
+fi
+lw_expect_eq "$(reboot_runs)" '' 'R148b no restart'
+lw_expect_grep "$T/syslog" 'data off by SMS'
+# R148a: reset under the lock also discards a late save by a pre-off cycle.
+mv /etc/lw-data/off /etc/lw-data/reset
+state_set cycles=99 reboots=6 class=hang passive=1 uptime=1000
+sh -c '. /usr/lib/lw/common.sh; lw_ussd_hold_clear'
+runs 1
+[ ! -e "$STATE" ] || lw_fail 'R148a old cycle resurrected failure'
+[ ! -e /etc/lw-data/reset ] || lw_fail 'R148a reset not consumed'
+rm -f /etc/lw-data/off
 echo ok

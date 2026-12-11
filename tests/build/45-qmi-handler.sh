@@ -84,6 +84,11 @@ qmi_sh_n "$OUT_FILE" || fail "the derived file fails sh -n"
 GOOD=$SCRATCH/good-qmi.sh
 cp "$OUT_FILE" "$GOOD"
 
+# R148b: the gate belongs at the entry, before a mode set or any modem access.
+grep -q 'proto_block_restart' "$GOOD" || fail 'data-off gate is missing'
+[ "$(grep -n 'proto_block_restart' "$GOOD" | cut -d: -f1)" -lt \
+    "$(grep -n 'set-network-modes' "$GOOD" | cut -d: -f1)" ] || fail 'gate follows modem access'
+
 # another sha256 than the pin
 # shellcheck disable=SC2034  # read by qmi_transform in qmi-handler.sh
 QMI_STOCK_SHA256=0000000000000000000000000000000000000000000000000000000000000000
@@ -92,7 +97,7 @@ expect_fail_with "SPEC R12e" derive
 [ ! -e "$OUT_FILE" ] || fail "a file of another sha256 still wrote qmi.sh"
 
 # each anchor missing and doubled; the pin follows the edited fixture, so only the anchor can stop it
-anchors=(NEG_START NEG_END FUNCS REGISTER 464 V6 V6LOAD)
+anchors=(SETUP NEG_START NEG_END FUNCS REGISTER 464 V6 V6LOAD)
 for a in "${anchors[@]}"; do
     var=QMI_A_$a
     line=${!var}
@@ -108,6 +113,14 @@ for a in "${anchors[@]}"; do
     expect_fail_with "has 2 lines equal to the anchor" derive
     [ ! -e "$OUT_FILE" ] || fail "a doubled $a anchor still wrote qmi.sh"
 done
+# R148b: even a unique anchor cannot be swallowed by the replaced negotiation block.
+awk -v a="$QMI_A_SETUP" -v n="$QMI_A_NEG_START" \
+    '$0 == a { print "proto_moved_setup() {"; next } { print } $0 == n { print a }' \
+    "$FIX/fake-qmi.sh" >"$FAKE_QMI_SH"
+pin "$FAKE_QMI_SH"
+expect_fail_with "has no single data-off gate at setup entry" derive
+[ ! -e "$OUT_FILE" ] || fail "a swallowed setup gate still wrote qmi.sh"
+
 # the IPv4 child block: only the one after the IPv6 settings branch counts
 awk -v a="$QMI_A_V4" '$0 == a { n++; if (n == 2) next } { print }' "$FIX/fake-qmi.sh" >"$FAKE_QMI_SH"
 pin "$FAKE_QMI_SH"

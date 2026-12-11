@@ -30,6 +30,7 @@ RS_FWD_MAX=20
 rs_kind() {
     case $(nt_lower "${1%% *}") in
         forward) echo forward ;;
+        data) echo data ;;
         sms) echo sms ;;
         ussd | ussd[*#]*) echo ussd ;;
     esac
@@ -265,6 +266,7 @@ rs_usage_text() {
         sms)
             printf '%s: use sms <number> <text>, the number with + and its country code, or a short number.' "$NT_NAME"
             ;;
+        data) printf '%s: use data off or data on.' "$NT_NAME" ;;
         ussd)
             printf '%s: use ussd <code>, which starts with * or # and ends with #, then ussd <choice>. Each answer takes a few minutes.' "$NT_NAME"
             ;;
@@ -302,7 +304,7 @@ rs_run() {
     _rsk=$1
     _rsn=$2
     _rsf=$3
-    if [ "$(rs_used all)" -ge "$RS_MAX" ]; then
+    if [ "$_rsk" != data ] && [ "$(rs_used all)" -ge "$RS_MAX" ]; then
         # R137: no command runs and none gets a reply; one syslog entry for the day
         if [ ! -e "$NT_RUN/rs_limit_logged" ]; then
             : >"$NT_RUN/rs_limit_logged"
@@ -327,6 +329,7 @@ rs_run() {
     set +f
     shift
     case $_rsk in
+        data) rs_data "$@" ;;
         forward) rs_forward "$@" ;;
         sms) rs_sms "$@" ;;
         ussd) rs_ussd "$@" ;;
@@ -1016,4 +1019,89 @@ rs_walk_inbox() {
     fi
     exec 6>&-
     rm -f "$RS_U/scan" "$NT_RUN/need_recv"
+}
+
+# R148d: only on has an age gate; both actions outlive the reply budget.
+rs_data() {
+    _rsda=$(nt_lower "${1:-}")
+    case $#:${_rsda} in
+        1:off | 1:on) ;;
+        *) rs_nonshape "$(rs_usage_text data)" data usage; return 0 ;;
+    esac
+    if [ "$_rsda" = on ] && [ "$_rsf" != ok ]; then
+        rs_reply "$_rsn" "$(rs_age_text 'data on' "$_rsf")" || :
+        _rsds=on
+        ! lw_data_off || _rsds=off
+        rs_log data "$_rsn" '' "$_rsds, not done, $_rsf"
+        return 0
+    fi
+    rs_act_data "$_rsn" "$_rsda"
+}
+
+# R148b, D476: publish the hold before waiting for a cycle that already owns the lock.
+rs_data_wait() {
+    _rsdw=0
+    while [ -L /tmp/wwan-recover.lock ]; do
+        _rsdp=$(readlink /tmp/wwan-recover.lock)
+        _rsdp=${_rsdp%%:*}
+        case $_rsdp in '' | *[!0-9]*) break ;; esac
+        tr '\0' ' ' 2>/dev/null <"/proc/$_rsdp/cmdline" |
+            grep -q wwan-recover || break
+        [ "$_rsdw" -lt 40 ] || return 1
+        sleep 1
+        _rsdw=$((_rsdw + 1))
+    done
+}
+
+rs_act_data() {
+    _rsdm=''
+    if [ "$2" = off ]; then
+        if ! lw_data_off; then
+            mkdir -p /var/run
+            : >"$LW_DATA_RAM"
+            if ! { mkdir -p "$LW_DATA_DIR" && lw_state_dir_ok "$LW_DATA_DIR" &&
+                [ ! -e "$LW_DATA_DIR/off" ] && [ ! -L "$LW_DATA_DIR/off" ] &&
+                printf 'off\n' | lw_write_atomic "$LW_DATA_DIR/off"; }; then
+                _rsdm=' Data comes back at the next restart.'
+            fi
+            sync
+            # R148f: separate RAM count, never cellular failure accounting.
+            rm -f /var/run/lw-data-cycles
+            rs_data_wait || :
+            ifdown wwan
+        fi
+        [ "$(cat "$LW_DATA_DIR/off" 2>/dev/null)" = off ] || _rsdm=' Data comes back at the next restart.'
+        _rsdt="$NT_NAME: data off. SMS, forward, sms and ussd still work. Send data on to turn internet back on."
+        [ -z "$_rsdm" ] || _rsdt="$NT_NAME: data off. SMS, forward, sms and ussd still work.$_rsdm"
+    else
+        if lw_data_off; then
+            # R148a: never claim on if the persistent hold could not be removed.
+            lw_ussd_hold_clear || :
+            # R148a: a cycle finishing after this command must not restore its old counters.
+            if [ -f "$LW_DATA_DIR/off" ]; then
+                mv -f "$LW_DATA_DIR/off" "$LW_DATA_DIR/reset"
+            else
+                : >/var/run/lw-data-reset
+            fi
+            if [ -e "$LW_DATA_DIR/off" ]; then
+                rs_log data "$1" '' 'off, could not remove state'
+                return 0
+            fi
+            rm -f "$LW_DATA_RAM" /etc/wwan-recover.state /tmp/wwan-recover.run \
+                /var/run/lw-data-cycles /tmp/lw-apn.fails /tmp/lw-link.first \
+                /tmp/lw-link.closing "$LW_USSD_WARN_FILE"
+            if [ "$(lw_link_get state /etc/lw-link.outage)" = open ]; then
+                rm -f /etc/lw-link.outage
+            fi
+            # R148a/R11: end EDGE fallback before the new data call, as at a start.
+            if [ "$(/usr/sbin/lw-fallback mode)" = edge ] && /usr/sbin/lw-fallback lte; then
+                :
+            else
+                ifup wwan
+            fi
+        fi
+        _rsdt="$NT_NAME: data on, internet in about 2 min."
+    fi
+    rs_reply "$1" "$_rsdt" || :
+    rs_log data "$1" '' "$2"
 }

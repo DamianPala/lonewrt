@@ -36,6 +36,8 @@ QMI_SCAN_PATTERN=--network-scan
 QMI_A_NEG_START=$'\techo "Starting network $interface"'
 QMI_A_NEG_END=$'\techo "Setting up $ifname"'
 QMI_A_FUNCS='qmi_wds_stop() {'
+# R148b: losing this entry gate would restore data at boot.
+QMI_A_SETUP='proto_qmi_setup() {'
 # Edit 3 (R12d (3)): the repair of profile 1 runs before the first registration call
 QMI_A_REGISTER=$'\tuqmi -s -d "$device" -t 20000 --network-register > /dev/null 2>&1'
 QMI_N_REGISTER=$'\tlw_repair'
@@ -85,7 +87,7 @@ qmi_expect_once() {
 # when IN has another sha256 than the reviewed one (R12e), an anchor is not there exactly once, or
 # the start anchor of the replaced block does not come before its end anchor.
 qmi_transform() {
-    local in=$1 out=$2 name=$3 sum n line state=0 seen_v6=0 setup_end=0 tmp
+    local in=$1 out=$2 name=$3 sum n line state=0 seen_v6=0 setup_end=0 setup_gate=0 tmp
     sum=$(sha256sum "$in" | cut -d' ' -f1)
     [ "$sum" = "$QMI_STOCK_SHA256" ] ||
         die "/$QMI_SH_REL of $name has sha256 $sum, the edits were reviewed against $QMI_STOCK_SHA256" \
@@ -97,6 +99,7 @@ qmi_transform() {
     fi
     qmi_expect_once "$in" "$name" "start of the negotiation" "$QMI_A_NEG_START"
     qmi_expect_once "$in" "$name" "end of the negotiation" "$QMI_A_NEG_END"
+    qmi_expect_once "$in" "$name" "setup function" "$QMI_A_SETUP"
     qmi_expect_once "$in" "$name" "teardown function" "$QMI_A_FUNCS"
     qmi_expect_once "$in" "$name" "registration call" "$QMI_A_REGISTER"
     qmi_expect_once "$in" "$name" "464XLAT switch" "$QMI_A_464"
@@ -117,6 +120,12 @@ qmi_transform() {
         fi
         case $line in *"$QMI_SCAN_PATTERN"*) continue ;; esac
         case $line in
+        "$QMI_A_SETUP")
+            printf '%s\n' "$line"
+            cat "$QMI_EDITS/data-hold.sh" || die "cannot insert the data-off gate (SPEC R148b)"
+            setup_gate=$((setup_gate + 1))
+            continue
+            ;;
         "$QMI_A_NEG_START")
             cat "$QMI_EDITS/call.sh"
             state=1
@@ -146,6 +155,9 @@ qmi_transform() {
         esac
         printf '%s\n' "$line"
     done <"$in" >"$tmp"
+    [ "$setup_gate" = 1 ] &&
+        [ "$(grep -cxF $'\t\tproto_block_restart "$1"' "$tmp")" = 1 ] ||
+        die "/$QMI_SH_REL of $name has no single data-off gate at setup entry (SPEC R148b)"
     [ "$setup_end" = 2 ] ||
         die "/$QMI_SH_REL of $name has no setup end after the IPv4 block (SPEC R12d)"
     mv -f "$tmp" "$out"

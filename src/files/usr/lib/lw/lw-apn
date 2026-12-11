@@ -154,7 +154,7 @@ read_sim() {
 on_failed() {
     # R136a: while a USSD walk holds the link repair, a failed setup is the walk's own break: it is
     # not counted, and nothing here brings wwan up
-    if lw_ussd_hold; then
+    if lw_data_off || lw_ussd_hold; then
         lw_debug "$TAG" "failed attempt not counted: a USSD walk holds the link repair"
         return 0
     fi
@@ -173,7 +173,7 @@ on_failed() {
         if [ -n "$_apn" ]; then
             write_apn "" "" "" "" || { note "could not store the APN, the table APN '$_apn' stays"; return 0; }
             lw_log "$TAG" "unknown operator MCCMNC $_mccmnc, table APN '$_apn' removed, trying an empty APN; set APN in LuCI if it fails"
-            lw_ussd_hold || ifup wwan
+            { lw_data_off || lw_ussd_hold; } || ifup wwan
         else
             note "unknown operator MCCMNC $_mccmnc, empty APN kept; set APN in LuCI"
         fi
@@ -190,7 +190,7 @@ on_failed() {
         { note "could not store APN '$OP_APN' for $OP_NAME ($_mccmnc), the APN stays"; return 0; }
     lw_log "$TAG" "$OP_NAME ($_mccmnc): set APN '$OP_APN' auth $OP_AUTH from the operator table after $_n failed attempts, reconnecting"
     # a hold that began during the reads above (R136a) leaves the reconnect to the walk's own return
-    lw_ussd_hold || ifup wwan
+    { lw_data_off || lw_ussd_hold; } || ifup wwan
 }
 
 case $1 in

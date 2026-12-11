@@ -25,4 +25,21 @@ lw_expect_eq "$(cat "$CALLS")" "" "R74f a dry run reloads nothing"
 : >"$T/lan6-fail"
 runs 1
 lw_expect_eq "$(wc -l <"$CALLS" | tr -d ' ')" 1 "R74f a failing reload is only attempted"
+# R148f: backup Wi-Fi still owes LAN IPv6 work while cellular stays off.
+mkdir -p /etc/lw-data /var/run/lw-wifi-backup
+echo off >/etc/lw-data/off
+: >/var/run/lw-wifi-backup/lan6-owed
+: >"$CALLS"
+runs 1
+lw_expect_eq "$(wc -l <"$CALLS" | tr -d ' ')" 2 'off retries both IPv6 marks'
+[ -e /var/run/lw-wifi-backup/lan6-owed ] || lw_fail 'failed retry lost owed mark'
+rm -f "$T/lan6-fail"
+: >"$CALLS"
+runs 1
+lw_expect_eq "$(wc -l <"$CALLS" | tr -d ' ')" 2 'off retries after reload failure'
+[ ! -e /var/run/lw-wifi-backup/lan6-owed ] || lw_fail 'successful retry kept owed mark'
+rm -f "$LW_LAN6_PENDING"
+: >"$CALLS"
+runs 1
+lw_expect_eq "$(cat "$CALLS")" '' 'no pending work: no reload while off'
 echo ok
