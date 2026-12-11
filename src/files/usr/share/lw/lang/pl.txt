@@ -105,6 +105,7 @@ why.power	brak prądu lub ręczny restart
 why.self	restart po automatycznej naprawie
 why.tg	restart z Telegrama ({1})
 why.sms	restart przez SMS z numeru {1}
+why.guard	ustawienia przywrócone przez lw-guard
 st.out.none	🔧 Ostatnia awaria: brak
 st.out.open	🔧 Ostatnia awaria: od {1}, trwa nadal, dotąd {2}
 st.out.closed	🔧 Ostatnia awaria: {1}, {2}, {3}
@@ -355,6 +356,9 @@ rb.now	🔄 Restartuję teraz (zatwierdzone przez: {1}).
 rb.back	🟢 Router wrócił po restarcie ({1}), przerwa: {2}.
 rb.by.tg	na prośbę: {1}
 rb.by.sms	na prośbę przez SMS z numeru {1}
+guard.undone	⏪ Router przywrócił swoje ustawienia sprzed zmiany zrobionej przez SSH: nikt nie potwierdził zmiany w ciągu {1} min.
+guard.undone.boot	⏪ Router przywrócił swoje ustawienia sprzed zmiany zrobionej przez SSH: uruchomił się ponownie dwa razy, zanim ktoś potwierdził zmianę.
+guard.failed	⚠️ Router próbował przywrócić swoje ustawienia po niepotwierdzonej zmianie przez SSH i nie udało się. Mimo to uruchomił się ponownie; poproś osobę, która zmieniała ustawienia, o sprawdzenie.
 # Tailscale
 ts.none	🔒 Tailscale nie jest w tym obrazie. Ustaw TS_ENABLED na 1 w profilu i zbuduj obraz ponownie.
 ts.b.link	🔗 Nowy link

@@ -458,6 +458,7 @@ load_restart() {
     if [ -f "$LW_LINK_BOOT" ] && [ -r "$LW_LINK_BOOT" ]; then IFS= read -r r_line <"$LW_LINK_BOOT" || :; fi
     case $r_line in
         selfrepair) R_CAUSE=selfrepair ;;
+        guard) R_CAUSE=guard ;;
         "sms "*) R_CAUSE=sms R_WHO=${r_line#sms } ;;
         "tg "*) R_CAUSE=tg R_WHO=${r_line#tg } ;;
     esac

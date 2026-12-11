@@ -99,7 +99,7 @@ for t in 'Connection' 'History' 'Firmware information' 'Last check at ' '. The r
     'the modem seems not to respond' 'the data package seems used up' 'cause unknown' 'stopped: waiting for the SIM' \
     ' restarts used; checks again every 5 min' ' restarts used, ' ' left out' "'Last outage'" "'Last restart'" 'None recorded' \
     'Now, since ' ' (on 2G)' 'Recovered automatically' 'Recovered after ' 'Router restarted itself to reconnect' 'Restarted from Telegram' \
-    'Restarted by SMS from ' 'Power cut or manual restart' "'Up '" 'Include these details when reporting a problem.' \
+    'Restarted by SMS from ' 'Settings put back by lw-guard' 'Power cut or manual restart' "'Up '" 'Include these details when reporting a problem.' \
     "' (profile '" "', built '" "'OpenWrt '" "'Tailscale '" "'Try again'"; do
     grep -qF -- "$t" "$VIEW" || lw_fail "the page lacks the text: $t"
 done

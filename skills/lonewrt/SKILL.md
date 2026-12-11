@@ -36,9 +36,18 @@ The paths in this file (`docs/profile.md`, `README.md`, `./build.sh`) are relati
    If they paste one anyway, do not repeat it, tell them it is now in the transcript so they should treat that secret as exposed, and carry on from the saved file.
 3. **When asked for a password, say which file holds it** (the profile file, or `image/<name>-passwords.txt` when the build drew one) and do not print it.
 4. **No flash without a yes** to that flash, every time (R59b). Building, checking and reporting need no yes.
-5. **Do not touch** the modem firmware, the WireGuard server, or the router's cron entries and services. A flash replaces the whole image; nothing else is changed on the router.
+5. **Do not touch** the modem firmware, the WireGuard server, or the router's cron entries and services. A flash replaces the whole image; nothing else is changed on the router. A change over SSH that the person asks for follows "A change to a running router" below.
 6. **One code block is one tool call.** In most harnesses a shell variable does not survive into the next call, so a value you need later (the run id, the backup folder) is written into the later command as text.
    The download of the dependencies, the build and a run on GitHub take minutes: give them a long timeout or run them in the background, and wait for the exit code before you report.
+
+## A change to a running router (R147a)
+
+A flash is not a change of this kind: it replaces the whole image and has its own steps below. Any other change over SSH to a router that runs, such as a setting, a service, a firewall rule, Wi-Fi, WireGuard or the modem's mode, can cut you off from it. Make it only like this (`docs/guard.md`):
+
+1. `ssh -o BatchMode=yes root@<router> 'lw-guard status'`. When it says `command not found`, the image has no guard: tell the person that this change has no way back if it cuts the router off, and make it only after their yes.
+2. `ssh root@<router> 'lw-guard start 10'` (1 to 60 minutes, `/usr/sbin/<file>` after the minutes to save a file outside `/etc` too), wait for `armed for 10 min`, make the change, and check from a new connection that the router still answers.
+3. Confirm over a new connection, not over the one that made the change: `ssh -o ControlPath=none -o BatchMode=yes root@<router> 'lw-guard ok'`. A session that shares the first connection is refused with `confirm from a new SSH connection`. Without `ok` the router puts its settings back and restarts by itself; wait for it and read what happened with `lw-guard status`, do not retry the same change at once.
+4. Keep `apk` (install, remove, upgrade) and flashing out of a guarded change. A package left half undone is worse than none, and a flash ends the guard: run `lw-guard status` first and stop when it says `armed`.
 
 ## Step 1: get the profile file
 

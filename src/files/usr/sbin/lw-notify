@@ -635,6 +635,7 @@ nt_pass() {
     _failed=0
     [ "$(nt_queued)" = 0 ] || nt_flush || _failed=1
     [ "$_failed" = 1 ] || nt_rb_back_tick || _failed=1
+    [ "$_failed" = 1 ] || nt_guard_tick || _failed=1
     [ "$_failed" = 1 ] || nt_kb_tick || _failed=1
     [ "$_failed" = 1 ] || nt_pres_tick || _failed=1
     # R37i: the command list and the photos, behind everything that is queued or due

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Test stand-in for ls: with $LW_TEST/ls-owner (a path) `ls -ldn` of that path shows the owner 4242:4242. The
+# sandbox maps no second user, so a changed owner cannot be made for real; the guard reads the owner this way
+# and puts the saved one back with the real chown.
+T=${LW_TEST:-/lwtest}
+if [ -s "$T/ls-owner" ]; then
+    for last; do :; done
+    if [ "$last" = "$(/bin/busybox cat "$T/ls-owner")" ]; then
+        /bin/busybox ls "$@" | while read -r a b _ _ rest; do
+            echo "$a $b 4242 4242 $rest"
+        done
+        exit 0
+    fi
+fi
+exec /bin/busybox ls "$@"

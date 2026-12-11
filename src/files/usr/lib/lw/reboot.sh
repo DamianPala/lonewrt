@@ -187,3 +187,30 @@ nt_rb_check_stale() {
     [ $(($(lw_uptime) - _ru)) -ge 300 ] || return 0
     rm -f "$NT_RB"
 }
+
+# nt_guard_tick (R146): the first pass with Telegram after the change guard put the settings back sends one
+# message and deletes the mark, as nt_rb_back_tick does for a restart from the chat. The guard writes the
+# mark before its restart with the boot id of that boot; the message waits for the next boot, so the router
+# that is going down does not send it. A message Telegram did not take stays marked for the next pass; an
+# `undo` by hand writes no mark. Keys: guard.undone ({1} is the minutes), guard.undone.boot, guard.failed.
+nt_guard_tick() {
+    [ -f "$NT_GUARD_MARK" ] || return 0
+    [ "$(lw_link_get boot "$NT_GUARD_MARK")" != "$(nt_boot_id)" ] || return 0
+    _gm=$(lw_link_get min "$NT_GUARD_MARK")
+    case $_gm in '' | *[!0-9]*) _gm=0 ;; esac
+    case $(lw_link_get kind "$NT_GUARD_MARK") in
+        deadline) _gt=$(nt_t guard.undone "$_gm") ;;
+        boot) _gt=$(nt_t guard.undone.boot) ;;
+        failed) _gt=$(nt_t guard.failed) ;;
+        *)
+            rm -f "$NT_GUARD_MARK"
+            return 0
+            ;;
+    esac
+    _gc=0
+    nt_send "$_gt" || _gc=$?
+    case $_gc in
+        0 | 2) rm -f "$NT_GUARD_MARK" ;;
+        *) return 1 ;;
+    esac
+}

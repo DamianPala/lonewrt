@@ -40,6 +40,9 @@ NT_NO2G=$NT_DIR/no-2g
 # Who asked for the last restart from the chat, and when (R45a); present from the tap to the message
 # after the boot
 NT_RB=$NT_DIR/reboot
+# The mark of the change guard's message (R146): written by /usr/sbin/lw-guard before its restart, deleted
+# once the message is sent
+NT_GUARD_MARK=${LW_GUARD_DIR:-/root/lw-guard}/mark
 # Changes at every boot: tells a restart that happened from one that did not (R45a)
 NT_BOOT_ID=${LW_NOTIFY_BOOT_ID:-/proc/sys/kernel/random/boot_id}
 # Seconds; tests shorten them through the environment
@@ -1345,6 +1348,7 @@ nt_boot_reason_text() {
     _bw=$(head -n 1 "$LW_LINK_BOOT" 2>/dev/null)
     case $_bw in
         selfrepair) nt_t why.self ;;
+        guard) nt_t why.guard ;;
         "sms "*) nt_t why.sms "$(nt_hd "${_bw#sms }")" ;;
         "tg "*) nt_t why.tg "$(nt_hd "${_bw#tg }")" ;;
         *) nt_t why.power ;;

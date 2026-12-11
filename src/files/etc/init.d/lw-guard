@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+# The boot check of the change guard (SPEC R145, R145a, R144d): one look at the guard's state at each start
+# of the router, no service and no process of its own. A guard armed at the first start after `lw-guard
+# start` arms again for the full time, at the second start it puts the settings back before the network
+# comes up, a guard of another image is dropped, and a putting back that a restart cut off is finished.
+# START is after the log (12), so the lines of the check reach syslog and the persistent log, and before
+# the network (20), so a put-back /etc/config/network is the one that starts. With no state there is
+# nothing to run: the check ends at once.
+
+# shellcheck disable=SC2034  # read by /etc/rc.common
+START=13
+
+start() {
+    [ -f "${LW_GUARD_DIR:-/root/lw-guard}/state" ] || return 0
+    /usr/sbin/lw-guard _boot
+}

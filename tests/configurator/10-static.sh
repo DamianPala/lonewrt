@@ -99,4 +99,13 @@ uses=$(grep -E '^ *(- )?uses:' "$WF" || true)
 [ "$(wc -l <<<"$uses")" -ge 4 ] || fail "R56e: pages.yml has fewer than the four official actions"
 bad=$(grep -vE 'uses: actions/[a-z-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$uses" || true)
 [ -z "$bad" ] || fail "pages.yml: an action is not pinned to a full commit with its version: $bad"
+RW=$FW/.github/workflows/release.yml
+[ -f "$RW" ] || fail "R56f: $RW is missing"
+grep -qE '^    tags: \["v\*"\]$' "$RW" || fail "R56f: release.yml does not run on a pushed v* tag"
+grep -q 'release-notes/\$GITHUB_REF_NAME.md' "$RW" || fail "R56f: release.yml does not publish the notes of the tag"
+grep -q 'gh workflow run pages.yml' "$RW" || fail "R56f: release.yml does not start the Pages deployment"
+grep -q -- '--prerelease' "$RW" || fail "D123: release.yml does not mark a pre-release"
+ruses=$(grep -E '^ *(- )?uses:' "$RW" || true)
+bad=$(grep -vE 'uses: actions/[a-z-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$ruses" || true)
+[ -z "$bad" ] || fail "release.yml: an action is not pinned to a full commit with its version: $bad"
 echo "$summary; $refused damaged copies of the page refused"

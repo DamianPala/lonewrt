@@ -1,0 +1,8 @@
+#!/bin/sh
+# Test stand-in for sync: with $LW_TEST/sync-hold (a number of seconds) it waits that long first, so putting
+# back stays in flight, with the lock held, while a test does something else; then the real sync.
+T=${LW_TEST:-/lwtest}
+if [ -s "$T/sync-hold" ]; then
+    /bin/busybox sleep "$(/bin/busybox cat "$T/sync-hold")"
+fi
+exec /bin/busybox sync "$@"
