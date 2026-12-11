@@ -573,6 +573,21 @@ RS_ULIFE=${LW_USSD_LIFE:-600}
 # the store waits for its turn at the lock, which has to cover a step (R138)
 RS_UTOTAL=${LW_USSD_TOTAL:-$((LW_USSD_HOLD_MAX + 30))}
 RS_USCAN_WAIT=${LW_USSD_SCAN_WAIT:-$((${LW_USSD_STEP:-25} + 10))}
+# R136d: the longest the recovery of a walk cut short takes (the mode written for 60 s, the start state of
+# the fallback as long again, the step in flight's 25 s before them) and how long the service waits for a
+# worker it stopped to be gone
+RS_URECOVER=${LW_USSD_RECOVER:-$((${LW_USSD_RETURN:-60} * 2 + ${LW_USSD_STEP:-25} + 20))}
+RS_UGONE=${LW_USSD_GONE:-5}
+# R136g: the record of a walk on flash (RAM does not survive a restart of the router): written at the walk's
+# start and removed at its end, so a restart during a walk leaves it for the next start of the service
+RS_UMARK=$NT_DIR/ussd-walk
+# R136g: the notices owed for walks cut short, "<admin number> <step>" a line, on flash until sent: the
+# service may be stopped again, or the router restarted, before the first pass can send them. They wait
+# for the preset of the SIM (the ending of R136h) up to this long
+RS_UCUT=$NT_DIR/ussd-cut
+RS_UCUT_WAIT=${LW_USSD_CUT_WAIT:-120}
+# R136i: a flag of the link repair older than this (uptime seconds) is no warning of a restart in 5 min
+RS_WARN_AGE=${LW_USSD_WARN_AGE:-600}
 
 # rs_upath ADMIN: the directory of the path of an admin number.
 rs_upath() {
@@ -600,8 +615,8 @@ rs_uwalk() {
 }
 
 # rs_ukill: stop the worker with everything under it (the service's stop and start; a hard kill of the
-# service leaves it running to its end, and the hold ends by its own deadline, R136d). The record stays
-# for the pass that finds the worker gone (rs_ussd_cut).
+# service leaves it running until the next start ends it, rs_ussd_start, and the hold ends by its own
+# deadline, R136d). The record stays for rs_ussd_start and the pass that find the worker gone (rs_ussd_cut).
 rs_ukill() {
     _rskp=$(rs_uwalk pid)
     if rs_ualive "$_rskp"; then
@@ -609,6 +624,16 @@ rs_ukill() {
         kill -TERM "-$_rskp" 2>/dev/null || kill -TERM "$_rskp" 2>/dev/null || :
     fi
     return 0
+}
+
+# rs_ureap: what is left of the walk's worker goes (R136d): its process group, from the pid of the record
+# and from the worker's own (the state file), each only while its command line says lw-ussd (a pid may be
+# reused). A step in flight has a group of its own and ends at its limit; it sends no later step.
+rs_ureap() {
+    for _rsrp in "$(rs_uwalk pid)" "$(sed -n 's/^wpid=//p' "$RS_U/w/state" 2>/dev/null | head -n 1)"; do
+        rs_ualive "$_rsrp" || continue
+        kill -KILL "-$_rsrp" 2>/dev/null || kill -KILL "$_rsrp" 2>/dev/null || :
+    done
 }
 
 # rs_ubusy NUMBER (R135e): a command that arrives during a walk runs nothing.
@@ -676,6 +701,7 @@ rs_act_ussd() {
     fi
     printf '%s\n' "$1" >"$RS_U/w/admin"
     printf 'admin=%s\naction=%s\nsteps=%s\n' "$1" "$_rsuact" "$_rsun" >"$RS_U/walk"
+    rs_umark_set "$1" "$_rsun"
     # R134a: the answer to the walk comes back to the admin; the notice of R133h waits for its end (R135e)
     rs_window_start "$1" $((LW_USSD_HOLD_MAX + RS_WIN))
     printf '%s\n' "${RS_MOVE:-}" >"$RS_U/notice"
@@ -769,6 +795,8 @@ rs_ussd_finish() {
         rm -rf "$_rsfp"
         if [ -d "$RS_U/w/path" ]; then
             mkdir -p "$RS_U/p" && mv "$RS_U/w/path" "$_rsfp" && nt_now >"$_rsfp/last"
+            # who the path is for, as the SMS goes to it (R136i)
+            [ ! -d "$_rsfp" ] || printf '%s\n' "$_rsfa" >"$_rsfp/admin"
         fi
         rs_window_end "$_rsfa"
         RS_MOVE=$(cat "$RS_U/notice" 2>/dev/null)
@@ -776,19 +804,168 @@ rs_ussd_finish() {
     fi
     rs_log ussd "$_rsfa" "$(tr '\n' ' ' <"$RS_U/w/steps" | sed 's/ *$//')" "$_rsfr"
     rm -rf "$RS_U/walk" "$RS_U/w" "$RS_U/notice"
+    rs_umark_clear
 }
 
-# rs_ussd_cut: the worker is gone and did not say it was done: a walk cut short (R136d). Its record
-# goes, so the other commands run again, and the path and the window of the admin with it. Left to the
-# slice of R136d: the mode back, wwan up again and the hold ended by a pass that finds this, from
-# $RS_U/w/state (mode, wwan, phase), and the text of R136g for the next ussd of this admin.
+# rs_umark_set ADMIN STEPS (R136g): the walk's record on flash, at its start: the admin number and the
+# steps of the path. One small write at the start and one removal at the end of each walk: a restart
+# of the router during a walk is the one case no RAM record survives, and the admin must still be told
+# not to send the ussd again. The write is synced, as the seen list is before a command runs (sc_run).
+# A record that cannot be saved is logged and the walk runs: a restart during it is then not reported.
+rs_umark_set() {
+    mkdir -p "$NT_DIR"
+    if printf 'admin=%s\nsteps=%s\n' "$1" "$2" | lw_write_atomic "$RS_UMARK"; then
+        sync
+    else
+        lw_log "$RS_TAG" "remote: the USSD walk's record cannot be saved, a restart during it will not be reported"
+    fi
+}
+
+rs_umark_clear() {
+    [ ! -e "$RS_UMARK" ] || rm -f "$RS_UMARK"
+}
+
+# rs_cut_text STEP (R136g, R136h): the reply to the admin whose walk was cut short.
+rs_cut_text() {
+    printf '%s: USSD cut short at step %s, check the balance before you send it again.%s' \
+        "$NT_NAME" "$1" "$(rs_ending)"
+}
+
+# rs_cut_owe ADMIN STEP: the walk was cut short; the admin is owed the notice of R136g, which rs_cut_tick
+# sends. The walk's record on flash goes: its job, to tell a start about a walk, is done.
+rs_cut_owe() {
+    mkdir -p "$NT_DIR"
+    printf '%s %s\n' "$1" "$2" >>"$RS_UCUT" ||
+        lw_log "$RS_TAG" "remote: the notice of a cut-short USSD walk cannot be saved"
+    rs_umark_clear
+}
+
+# rs_cut_tick (R136g): the owed notices go out, once the SIM's preset is known, so a reply says where the
+# balance is checked (R136h), or after RS_UCUT_WAIT s without it; not while a walk runs (R135e). The list
+# is taken first, so a kill in between loses a notice and never sends one twice. Counted as a reply, so
+# none after the 30 (R137). A number that is no admin now (the profile changed) is told nothing.
+rs_cut_tick() {
+    [ -s "$RS_UCUT" ] || return 0
+    rs_walking && return 0
+    mkdir -p "$RS_U" || return 0
+    if [ -z "$NT_P_STATE" ]; then
+        [ -f "$RS_U/cut-wait" ] || { nt_now >"$RS_U/cut-wait"; return 0; }
+        [ $(($(nt_now) - $(nt_get "$RS_U/cut-wait" 0))) -ge "$RS_UCUT_WAIT" ] || return 0
+    fi
+    cat "$RS_UCUT" >"$RS_U/cut-send" && rm -f "$RS_UCUT" "$RS_U/cut-wait" || return 0
+    while read -r _rsca _rscs <&3; do
+        sc_is_admin "$_rsca" || continue
+        rs_reply "$_rsca" "$(rs_cut_text "$_rscs")" || :
+    done 3<"$RS_U/cut-send"
+    rm -f "$RS_U/cut-send"
+}
+
+# rs_ussd_recover: the modem, wwan and the session of a walk cut short are given back (R136d): `lw-ussd
+# recover` reads the state file of the worker. What is left of the worker goes first (rs_ureap). The
+# hold is not touched: it ends at its deadline with no tail, so the repair acts again within 7 min of
+# the walk's start. Prints nothing; the result is the exit code, 0 when the mode is back.
+rs_ussd_recover() {
+    rs_ureap
+    timeout -k 3 "$RS_URECOVER" /usr/sbin/lw-ussd recover </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&-
+}
+
+# rs_ussd_cut: the worker is gone and did not say it was done: a walk cut short (R136d), by a kill or a
+# crash of it or by the stop of the service. The modem gets its mode back and wwan its place at once
+# (rs_ussd_recover), the record goes so the other commands run again, and the path and the window of the
+# admin with it. The admin is told, once the service runs (R136g, rs_cut_owe): the step is the one the
+# worker had begun (the state file; 1 when none had), and the ussd is not run again, so no step goes out
+# twice. A walk whose reply already went out owes no notice: the admin has its result.
 rs_ussd_cut() {
-    _rsca=$(cat "$RS_U/w/admin" 2>/dev/null)
-    rs_log ussd "$_rsca" "$(tr '\n' ' ' <"$RS_U/w/steps" 2>/dev/null | sed 's/ *$//')" \
-        "cut short at step $(sed -n 's/^step=//p' "$RS_U/w/state" 2>/dev/null)"
-    [ -z "$_rsca" ] || rm -rf "$(rs_upath "$_rsca")"
-    [ -z "$_rsca" ] || rs_window_end "$_rsca"
+    _rscu=$(cat "$RS_U/w/admin" 2>/dev/null)
+    _rsco=$_rscu
+    [ ! -f "$RS_U/w/sent" ] || _rsco=''
+    _rscp=$(sed -n 's/^step=//p' "$RS_U/w/state" 2>/dev/null | head -n 1)
+    case $_rscp in '' | *[!0-9]*) _rscp=1 ;; esac
+    _rscr='mode back'
+    rs_ussd_recover || _rscr='mode not restored'
+    rs_log ussd "$_rscu" "$(tr '\n' ' ' <"$RS_U/w/steps" 2>/dev/null | sed 's/ *$//')" \
+        "cut short at step $_rscp, $_rscr"
+    [ -z "$_rscu" ] || rm -rf "$(rs_upath "$_rscu")"
+    [ -z "$_rscu" ] || rs_window_end "$_rscu"
     rm -rf "$RS_U/walk" "$RS_U/w" "$RS_U/notice"
+    if [ -n "$_rsco" ]; then rs_cut_owe "$_rsco" "$_rscp"; else rs_umark_clear; fi
+}
+
+# rs_ussd_lost (R136g): the service starts and finds the walk's record on flash but none in RAM: the
+# router restarted during the walk. Nothing of it is known but the admin and the number of steps; the
+# mode comes back through the start (R11), the hold and the paths are gone with the RAM. The admin is owed
+# the notice as for any cut walk, the step being the last of the path: a step may have gone out, and which
+# one is not known, so this is the number that tells the owner the most to check.
+rs_ussd_lost() {
+    _rsla=$(sed -n 's/^admin=//p' "$RS_UMARK" | head -n 1)
+    _rsls=$(sed -n 's/^steps=//p' "$RS_UMARK" | head -n 1)
+    case $_rsls in '' | *[!0-9]*) _rsls=1 ;; esac
+    if sc_is_admin "$_rsla"; then
+        rs_log ussd "$_rsla" '' "cut short by a restart of the router, step $_rsls at most"
+        rs_window_end "$_rsla"
+        rs_cut_owe "$_rsla" "$_rsls"
+    else
+        rs_umark_clear
+    fi
+}
+
+# rs_ussd_start (R136d, R136g): at the start of the service, after it stopped a worker of the run
+# before (rs_ukill) and before its first pass: the worker is given a moment to be gone and then ended;
+# a record in RAM is then finished or cut short as every pass does it, and a record on flash with none
+# in RAM is a walk the restart of the router cut short.
+rs_ussd_start() {
+    [ "${NT_REMOTE:-0}" = 1 ] || return 0
+    _rsgw=0
+    while [ "$_rsgw" -lt "$RS_UGONE" ] && rs_ualive "$(rs_uwalk pid)"; do
+        sleep 1
+        _rsgw=$((_rsgw + 1))
+    done
+    rs_ureap
+    if [ -f "$RS_U/walk" ]; then
+        rs_ussd_tick
+    elif [ -f "$RS_UMARK" ]; then
+        rs_ussd_lost
+    fi
+}
+
+# rs_warn_tick (R136i): the link repair left the flag that it restarts the router one cycle from now
+# (lw_ussd_restart_warn: `KEY UPTIME`): each admin number with a stored USSD path (R135d) and the number
+# forwarding goes to get one SMS, counted toward the 30 and not sent once they are reached (rs_reply).
+# Once per restart: the key is the repair's restart count, written to RAM before the sends, so a kill
+# in between loses a warning and never repeats one. A flag that is damaged, in a directory that is not
+# root's or older than RS_WARN_AGE s is no warning; the flag stays for the repair to remove (it does when
+# the failure ends). While a walk runs nothing is sent (R135e): the next pass does it.
+rs_warn_tick() {
+    [ -e "$LW_USSD_WARN_FILE" ] || return 0
+    lw_state_dir_ok "$LW_USSD_DIR" && [ -f "$LW_USSD_WARN_FILE" ] && [ ! -L "$LW_USSD_WARN_FILE" ] || return 0
+    rs_walking && return 0
+    _rswk='' _rswu='' _rswx=''
+    read -r _rswk _rswu _rswx <"$LW_USSD_WARN_FILE" || :
+    case $_rswk in '' | *[!0-9]*) return 0 ;; esac
+    case $_rswu in '' | *[!0-9]*) return 0 ;; esac
+    [ -z "$_rswx" ] || return 0
+    _rswn=$(lw_uptime)
+    [ "$_rswu" -le "$_rswn" ] && [ $((_rswn - _rswu)) -le "$RS_WARN_AGE" ] || return 0
+    [ "$(nt_get "$RS_U/warned")" != "$_rswk" ] || return 0
+    mkdir -p "$RS_U" && echo "$_rswk" >"$RS_U/warned" || return 0
+    # who gets it: the admins with a path (their numbers are in the path's record), and where
+    # forwarding goes, each once
+    _rswl=' '
+    for _rswp in "$RS_U"/p/*; do
+        [ -d "$_rswp" ] || continue
+        rs_upath_fresh "$_rswp" || continue
+        _rswa=$(cat "$_rswp/admin" 2>/dev/null)
+        [ -n "$_rswa" ] || continue
+        case $_rswl in *" $_rswa "*) continue ;; esac
+        _rswl="$_rswl$_rswa "
+    done
+    if rs_target; then
+        case $_rswl in *" $RS_TO "*) ;; *) _rswl="$_rswl$RS_TO " ;; esac
+    fi
+    for _rswa in $_rswl; do
+        rs_reply "$_rswa" "$NT_NAME: self-repair restarts the router in about 5 min. An open USSD menu will close." || :
+    done
+    lw_log "$RS_TAG" "remote: restart warning, $(printf '%s' "$_rswl" | wc -w | tr -d ' ') numbers"
 }
 
 # rs_ussd_tick: every pass of the service while a walk runs: the reply the worker left goes out, and a
@@ -808,6 +985,9 @@ rs_ussd_tick() {
     if [ -f "$RS_U/w/reply" ] && [ ! -f "$RS_U/w/sent" ]; then
         : >"$RS_U/w/sent"
         rs_ussd_reply
+        # R136g: the admin has the walk's result, so a restart of the router from here on owes no notice
+        # (the record's removal, moved from the walk's end)
+        rs_umark_clear
     fi
     [ "$_rsud" = 1 ] || return 0
     if [ -f "$RS_U/w/done" ]; then rs_ussd_finish; else rs_ussd_cut; fi

@@ -9,8 +9,8 @@
 #   w/steps    the code and the choices, one a line (written by the service)
 #   w/admin    the admin number the walk is for
 #   w/old/sN   the screens the step N got in the walk before, for the comparison of R135f
-#   w/state    where the walk stands (phase, step, the mode and wwan before it): what a recovery of a
-#              walk cut short needs (R136d, a later slice)
+#   w/state    where the walk stands (phase, step, the mode and wwan before it, the worker's pid): what
+#              the recovery of a walk cut short needs (R136d, us_recover)
 #   w/out      the result, key=value lines: kind (ok, stopped, changed, busy), step, menu, err
 #   w/screen   the screen the result is about, decoded to UTF-8 (R133b is the service's business)
 #   w/path/    the path to keep: steps and the screen of each step (absent when it is cleared)
@@ -34,8 +34,7 @@ US_CAP=${LW_USSD_CAP:-210}
 # R136a: the hold of the link repair; R136: the mode is back within this long after the last step
 US_HOLD=${LW_USSD_HOLD:-420}
 US_RETURN=${LW_USSD_RETURN:-60}
-# R136b, R136a: how long the walk waits for a running cycle of the ladder (the other waits of R136b
-# are a later slice)
+# R136b, R136a: how long the walk waits for a running action of the link repair and the rest (us_busy_parts)
 US_WAIT=${LW_USSD_WAIT:-120}
 # R12b: one short AT command, its wait for the lock included; the pause between two looks at the modem
 US_AT=${LW_USSD_AT:-10}
@@ -45,6 +44,12 @@ US_DOWN=${LW_USSD_DOWN:-10}
 # R135e: the longest a scan of the store holds the next step back
 US_SCAN=${LW_USSD_SCAN:-60}
 US_LADDER_LOCK=/tmp/wwan-recover.lock
+# R136b: where the other actions leave their mark (a lock they hold, a marker); the same paths their own
+# scripts use, each overridable like theirs
+US_BANDS_LOCK=${LW_BANDS_LOCK:-/tmp/lw-bands.lock}
+US_MODEM_LOCK=/tmp/lw-modem-mode.lock
+US_APN_LOCK=/tmp/lw-apn.lock
+US_WIFI_LOCK=/var/run/lw-wifi-backup/lifecycle.lock
 
 us_now() { cut -d. -f1 "$US_CLOCK"; }
 
@@ -138,11 +143,31 @@ us_ladder_busy() {
     tr '\0' ' ' <"/proc/$_uslp/cmdline" 2>/dev/null | grep -q wwan-recover
 }
 
-# us_busy_parts: something R136b waits for runs. Only the ladder's cycle yet; the restart of an
-# interface by watchcat, an LTE probe, a band change, a backup Wi-Fi switch, the start routine and the
-# Auto-APN worker join it in the slice of R136b.
+# us_lock_held FILE: a process holds the flock of FILE. A file nobody holds, or none, is no action. The
+# check takes the lock for the length of `true` and gives it back; fds 7 to 9 are not passed on.
+us_lock_held() {
+    [ -e "$1" ] || return 1
+    ! flock -n "$1" true 7>&- 8>&- 9>&-
+}
+
+# us_restart_busy: a restart of wwan by watchcat, the session watcher or Auto-APN is under way (R136b):
+# the start it begins publishes the negotiation mark (R14f, R14i), and the watcher's bounded reconnect
+# its reservation (R49j). Both are read as their writers' readers read them, bounds included.
+us_restart_busy() {
+    lw_negotiation_deadline "$LW_FAMILY_DIR/negotiating" "$(lw_uptime)" >/dev/null || lw_v4_reserved
+}
+
+# us_busy_parts (R136b): a part of the link repair or of the modem's set-up runs. Each line is one of
+# the actions of the rule, read from what its script already leaves, with no job of its own:
+#   the recovery ladder's cycle, which includes its restart and its LTE probe (R22b, R23): its lock
+#   a restart of the link by watchcat, the watcher or the ladder's ifup: the mark of the start (above)
+#   a band change of LTE quality (and the bands part of the start routine): the bands lock (R96)
+#   a switch to backup Wi-Fi (R131a): the lifecycle lock of lw-wifi-backup
+#   the start routine of R11 at this start: the run lock of the init script lw-modem-mode
+#   a running Auto-APN worker (R13b): its run lock
 us_busy_parts() {
-    us_ladder_busy
+    us_ladder_busy || us_restart_busy || us_lock_held "$US_BANDS_LOCK" || us_lock_held "$US_WIFI_LOCK" ||
+        us_lock_held "$US_MODEM_LOCK" || us_lock_held "$US_APN_LOCK"
 }
 
 # us_wait_idle (R136b, D476): up to US_WAIT s for what runs to end; fails when it does not.
@@ -458,41 +483,63 @@ us_session_end() {
     US_OPEN=0
 }
 
-# us_start_state: the modem to its start state (R11) as at a start, for a return that did not hold
-# after a walk from LTE-only (R136). The check of the init script, without its settling time and
-# with its retries close together.
-us_start_state() (
-    # shellcheck disable=SC1091  # the init script of the image
-    . /etc/init.d/lw-modem-mode
-    LWMM_SETTLE=0 LWMM_RETRY=$US_GAP
-    lwmm_check
-) >/dev/null 2>&1
+# us_start_state LIMIT: the modem to its start state (R11) as at a start, for a return that did not hold
+# after a walk from LTE-only (R136). The check of the init script, without its settling time and with its
+# retries close together, and cut after LIMIT s: the hold of 7 min is the walk's bound (R136a), so what
+# the walk starts after its return failed ends with it. The AT limit and the wait for the bands lock
+# are cut to what is left, so no command of it is in flight at the end. With less than 5 s left it is
+# not started.
+us_start_state() {
+    [ "$1" -ge 5 ] || return 1
+    LW_MODEM_SETTLE=0 LW_MODEM_RETRY=$US_GAP LW_MODEM_AT_LIMIT=$US_AT LW_MODEM_BANDS_WAIT=$1 \
+        timeout "$1" sh -c '. /etc/init.d/lw-modem-mode; lwmm_check' 7>&- 8>&- 9>&- >/dev/null 2>&1
+}
 
 # us_wwan_up: wwan up again when it was up or being set up before the walk (R136a, R136c).
 us_wwan_up() {
     [ "$US_WWAN" != up ] || ifup wwan 7>&- 8>&- 9>&- >/dev/null 2>&1 || :
 }
 
-# us_return LAST (R136): the character set and the mode back, wwan up again if it was, the hold ends.
-# LAST is the uptime of the end of the last step: the mode is written until a read gives it, for
-# US_RETURN s from then. Leaves w/done. A return that did not hold gives the syslog entry, then the
-# start state (R11) after a walk from LTE-only, or the automatic mode again (R22) after one from the
-# automatic mode; the hold is left to run out then, with no tail (R136d).
+# us_back DEADLINE (R136): the character set and the mode back: the mode is written until a read gives
+# it, until DEADLINE. Sets _usok to 1 when the read gave it.
+us_back() {
+    if [ -n "$US_CS" ]; then us_at "AT+CSCS=\"$US_CS\"" "$(us_left "$1")" >/dev/null || :; fi
+    _usok=0
+    while :; do
+        us_at "AT+ZSNT=$US_MODE,0,0" "$(us_left "$1")" >/dev/null || :
+        _usz=$(us_at 'AT+ZSNT?' "$(us_left "$1")" | sed -n 's/^+ZSNT: *//p' | head -n 1 | tr -d ' ')
+        if [ "$_usz" = "$US_MODE,0,0" ]; then _usok=1; break; fi
+        [ "$(us_now)" -lt "$1" ] || break
+        sleep "$US_GAP"
+    done
+}
+
+# us_not_restored LIMIT: a return that did not hold (R136): the syslog entry, then the start state (R11)
+# after a walk from LTE-only, or the automatic mode again (R22) after one from the automatic mode, both
+# within LIMIT s from now, and wwan up again if it was.
+us_not_restored() {
+    lw_log "$US_TAG" 'modem mode not restored after USSD'
+    if [ "$US_MODE" = 6 ]; then
+        us_start_state "$1" || :
+    else
+        us_at 'AT+ZSNT=0,0,0' "$(us_left $(($(us_now) + $1)))" >/dev/null || :
+    fi
+    us_wwan_up
+}
+
+# us_return LAST (R136): the mode back (us_back), wwan up again if it was, the hold ends. LAST is the
+# uptime of the end of the last step: the mode is written for US_RETURN s from then. Leaves w/done. A
+# return that did not hold gives the syslog entry, then the start state (R11) after a walk from
+# LTE-only, or the automatic mode again (R22) after one from the automatic mode, both within the hold
+# (R136a: its 7 min are the bound); the hold is left to run out then, with no tail (R136d).
 us_return() {
     _usdl=$(($1 + US_RETURN))
     # R136a: the hold is the bound, 7 min from the walk's start; the mode is written until it is read back
     # or this runs out, so the hold ends in time in the worst case (wait, cap, last step, session end, return)
-    [ "$_usdl" -le $((US_H0 + US_HOLD - 1)) ] || _usdl=$((US_H0 + US_HOLD - 1))
+    _usend=$((US_H0 + US_HOLD - 1))
+    [ "$_usdl" -le "$_usend" ] || _usdl=$_usend
     us_state phase=return
-    if [ -n "$US_CS" ]; then us_at "AT+CSCS=\"$US_CS\"" "$(us_left "$_usdl")" >/dev/null || :; fi
-    _usok=0
-    while :; do
-        us_at "AT+ZSNT=$US_MODE,0,0" "$(us_left "$_usdl")" >/dev/null || :
-        _usz=$(us_at 'AT+ZSNT?' "$(us_left "$_usdl")" | sed -n 's/^+ZSNT: *//p' | head -n 1 | tr -d ' ')
-        if [ "$_usz" = "$US_MODE,0,0" ]; then _usok=1; break; fi
-        [ "$(us_now)" -lt "$_usdl" ] || break
-        sleep "$US_GAP"
-    done
+    us_back "$_usdl"
     if [ "$_usok" = 1 ]; then
         us_wwan_up
         # R136d: only a walk that gave the mode back within its hold leaves the tail of R136f
@@ -500,14 +547,50 @@ us_return() {
         echo ok | lw_write_atomic "$US_W/done"
         return 0
     fi
-    lw_log "$US_TAG" 'modem mode not restored after USSD'
-    if [ "$US_MODE" = 6 ]; then
-        us_start_state || :
-    else
-        us_at 'AT+ZSNT=0,0,0' 15 >/dev/null || :
-    fi
-    us_wwan_up
+    us_not_restored $((_usend - $(us_now)))
     echo not-restored | lw_write_atomic "$US_W/done"
+}
+
+# us_sget KEY: a value of the state file.
+us_sget() {
+    sed -n "s/^$1=//p" "$US_W/state" 2>/dev/null | head -n 1
+}
+
+# us_recover (R136d): the walk in $US_W was cut short, its worker is gone without w/done (killed, crashed,
+# the service stopped, or the service found it at its start): the modem is given what the worker's state
+# file says it took. Run by the service (lw-ussd recover), which has ended the worker and everything it
+# started but a step in flight (up to US_STEP s, holding the AT lock: the commands below wait for it). What
+# is undone depends on the phase the state file names:
+#   hold, wait: nothing moved yet but the hold
+#   down: wwan may be down (ifdown), the mode was not touched
+#   switch, walk, return: the character set and the mode (and the session, in the walk), then wwan
+# The mode is written for US_RETURN s from now, the start state of the fallback has as long again. The
+# hold is not touched: it ends at its deadline with no tail (R136d), the repair acts again then. Exit 0
+# when the mode is back (or was never moved), 1 when it is not.
+us_recover() {
+    [ -f "$US_W/state" ] || return 0
+    US_WWAN=$(us_sget wwan)
+    _usph=$(us_sget phase)
+    case $_usph in
+        hold | wait) return 0 ;;
+        down) us_wwan_up; return 0 ;;
+    esac
+    US_MODE=$(us_sget mode) US_CS=$(us_sget charset)
+    case $US_MODE in 6 | 0) ;; *) us_mode_before ;; esac
+    # the session the walk may have left open is ended: a step in flight holds the AT lock up to US_STEP s,
+    # so a harmless read waits for it first (the end of the session has a short limit of its own)
+    if [ "$_usph" = walk ]; then
+        us_at 'AT+CSCS?' "$US_STEP" >/dev/null || :
+        US_OPEN=1
+        us_session_end
+    fi
+    us_back $(($(us_now) + US_RETURN))
+    if [ "$_usok" = 1 ]; then
+        us_wwan_up
+        return 0
+    fi
+    us_not_restored "$US_RETURN"
+    return 1
 }
 
 # us_unchanged: the walk ends before it changed the mode (what US_RK says is the result): wwan up again
@@ -526,7 +609,8 @@ us_main() {
     rm -rf "$US_W/path"
     US_S=''
     US_MODE=6 US_CS='' US_WWAN=unknown US_OPEN=0 US_MENU=0 US_H0=0 US_PID=''
-    us_state phase=hold
+    # wpid: the service ends what is left of this worker before it recovers the walk (R136d)
+    us_state wpid=$$ phase=hold
     # R136a, D476: the hold first, then the wait for a cycle of the ladder that began before it
     if ! lw_ussd_hold_set "$US_HOLD"; then
         us_res stopped 1 'the router could not hold its link repair'

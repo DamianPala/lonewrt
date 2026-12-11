@@ -679,8 +679,8 @@ nt_run() {
     rm -f "$NT_RUN"/err.* "$NT_RUN"/upload.* "$NT_RUN"/qr.* "$NT_RUN"/pres.* "$NT_RUN"/hd.*
     # a test of the previous run is stopped and forgotten; its watchdog may have done it already
     nt_st_kill
-    # a walk of the previous run is stopped; its record stays for the pass that finds the worker gone,
-    # the paths of the admins end (R133c)
+    # a walk of the previous run is stopped; rs_ussd_start below ends its record, the paths of the admins
+    # end (R133c)
     rs_ukill
     rm -rf "$NT_RUN/ussd/p" "$NT_RUN/ussd/scan"
     NT_ST_WATCH=$$
@@ -690,6 +690,9 @@ nt_run() {
     rm -rf "$NT_RUN/mp_first" "$NT_RUN/langmiss" "$NT_RUN/rs"
     # a restart question of the previous run has no buttons that work any more
     [ "$NT_TG" != 1 ] || nt_rb_expire
+    # R136d, R136g: a walk of the previous run, or of the router before its restart, is ended (the modem
+    # back, the admin told) before the first pass
+    rs_ussd_start
     while :; do
         nt_pass "$NT_LONGPOLL"
     done

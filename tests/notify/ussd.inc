@@ -38,7 +38,7 @@ fresh() {
     rm -f "$RS" "$FWD" "$U/log" "$U/steps" "$U/session" "$U/session-t" "$U/retry" "$U/no2g" \
         "$U/zpas-lag" "$U/zpas-left" "$U/expire" "$T/modem/zsnt-sets" "$T/modem/zsnt-lag" \
         "$T/modem/zsnt-lagleft" "$T/modem/zsnt-ignore" "$T/modem/cscs" "$U/ifdown-stuck" "$W/scan"
-    rm -f /tmp/wwan-recover.lock
+    rm -f /tmp/wwan-recover.lock /etc/lw-notify/ussd-walk
     rm -rf /tmp/lw-notify/ussd /var/run/lw-ussd
     echo 6,0,0 >"$T/modem/zsnt"
     wwan_up

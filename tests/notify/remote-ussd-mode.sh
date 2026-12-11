@@ -102,4 +102,29 @@ echo 100 >"$T/modem/zsnt-ignore"
 ussd "$A1" 'ussd *100#'
 lw_expect_grep "$T/syslog" 'lw-sms: modem mode not restored after USSD'
 lw_expect_eq "$(zsets | awk '{print $NF}')" 0,0,0 "from automatic mode: set automatic mode again (R22)"
+
+# --- R136, R136a: the start state of a return that did not hold is bounded by the hold (7 min on the router,
+# 20 s here, on the real clock): the modem's answer to its first command never comes, each attempt of the
+# start routine takes the AT limit (10 s), and the whole of it, three attempts, would run to 30 s and more
+export LW_UPTIME_FILE=/proc/uptime LW_USSD_HOLD=20 LW_USSD_HOLD_MAX=20 LW_USSD_AT=10
+fresh
+echo 100 >"$T/modem/zsnt-ignore"
+key=$(printf %s 'AT+CPMS="ME","ME","ME"' | tr -c 'A-Za-z0-9' _)
+echo HANG >"$T/at/$key"
+mark
+from "$A1" 'ussd *100#'
+sleep 1
+END=$(cut -d' ' -f1 "$HOLD")
+# the worker's end, watched without a pass of the service (its scan would wait for the lock the cut command holds)
+_w=0
+until [ -f "$W/w/done" ] || [ "$_w" -ge 60 ]; do sleep 1; _w=$((_w + 1)); done
+NOW=$(cut -d. -f1 /proc/uptime)
+[ -f "$W/w/done" ] || lw_fail "the worker did not end in 60 s"
+walk_wait
+[ "$NOW" -le $((END + 3)) ] || lw_fail "the start state ran $((NOW - END)) s past the end of the hold"
+lw_expect_grep "$T/syslog" 'lw-sms: modem mode not restored after USSD'
+[ "$(hold_is)" != tail ] || lw_fail "a walk whose mode did not come back left a tail"
+rm -f "$T/at/$key"
+export LW_UPTIME_FILE=/lwtest/uptime LW_USSD_AT=3
+unset LW_USSD_HOLD LW_USSD_HOLD_MAX
 echo ok

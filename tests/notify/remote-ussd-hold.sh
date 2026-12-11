@@ -2,7 +2,8 @@
 # leaves when it is cut short. The hold is set before the wait for the ladder's cycle and the first
 # `ifdown` follows it; a cycle that outlasts the wait gives `router busy` and touches nothing; a wwan
 # that does not go down gives no step; with the scaled limits the hold ends within its bound at the
-# worst case; a stop of the service kills the worker and a hard kill leaves the hold to run out.
+# worst case; a stop of the service kills the worker and a hard kill leaves the hold to run out, while
+# the pass that finds the worker gone gives the mode back (the cut walks are tests/notify/remote-ussd-cut.sh).
 # shellcheck source=tests/lib.sh
 . /fw/tests/lib.sh
 # shellcheck source=tests/notify/helpers.inc
@@ -128,6 +129,7 @@ pass
 walking && lw_fail "the record of a worker that is gone stays"
 lw_expect_grep "$T/syslog" 'lw-sms: remote: ussd from \.\.\.001 .*cut short at step'
 lw_expect_eq "$(hold_is)" held "the hold is left to run out: no tail"
+lw_expect_eq "$(cat "$T/modem/zsnt")" 6,0,0 "the pass that found the worker gone gave the mode back (R136d)"
 lw_uptime_add 430
 lw_expect_eq "$(hold_is)" none "the hold has run out"
 mark
@@ -144,5 +146,5 @@ no_orphans
 pass
 walking && lw_fail "the record stays after a kill -9"
 lw_expect_eq "$(hold_is)" held "kill -9: the hold stays until its deadline"
-lw_expect_eq "$(cat "$T/modem/zsnt")" 1,0,0 "kill -9: the mode stays for the recovery of the later slice (R136d)"
+lw_expect_eq "$(cat "$T/modem/zsnt")" 6,0,0 "kill -9: the pass gave the mode back (R136d)"
 echo ok

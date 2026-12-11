@@ -228,6 +228,8 @@ rs_tick() {
     # R135: the reply of a walk goes out at once, and a finished walk ends its record, first of all, so
     # the forwarded SMS below wait for the walk's end and not longer
     rs_ussd_tick
+    rs_cut_tick
+    rs_warn_tick
     rs_fwd_tick
     [ -d "$RS_DIR/fwq" ] || return 0
     rs_walking && return 0
