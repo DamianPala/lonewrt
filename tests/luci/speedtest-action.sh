@@ -115,6 +115,12 @@ lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "false|unreadable" "the fail
 refused unreadable
 rmdir "$FAIL_STATE"
 echo '2026-11-07_11:20:00 zsnt=6 net=LTE loss=0%' >"$SIGLOG"
+# R148b: data off by SMS with no backup network in use, before 2G (owner, 2026-12-11)
+mkdir -p /etc/lw-data && printf 'off\n' >/etc/lw-data/off && : >"$EDGE"
+state
+lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "false|data_off" "data off comes before 2G"
+refused data_off
+rm -f /etc/lw-data/off "$EDGE" && rmdir /etc/lw-data
 lw_expect_eq "$(st_calls)" 0 "no refusal ran the tool"
 lw_expect_eq "$(sent)" 0 "no refusal wrote to the chat"
 

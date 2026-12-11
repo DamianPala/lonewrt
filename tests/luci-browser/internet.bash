@@ -228,7 +228,8 @@ window.lwiWidgetTick = function() {
 };
 /* a state reply as the program gives it (row 1 to 7 of R110); `o` overrides top-level keys */
 window.lwiBase = function(row, o) {
-  var r = Object.assign({ ok: true, code: 'state', row: row, now: 1800000000, now_local: '2027-01-15 08:00', clock: true,
+  /* R148: `data_off` is the program's flag, false unless a test says data is off by SMS */
+  var r = Object.assign({ ok: true, code: 'state', row: row, now: 1800000000, now_local: '2027-01-15 08:00', clock: true, data_off: false,
     network: 'LTE', since: { at: 0, local: '', approx: false }, sim_pin: false,
     check: { at: 1799999800, local: '2027-01-15 07:56', approx: false },
     net: '4G+', bands: 'B3+B1', signal: 'good', rsrp: '-95', sinr: '12', ping: '41',

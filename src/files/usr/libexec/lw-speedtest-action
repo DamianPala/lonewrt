@@ -6,7 +6,7 @@
 #   state   one JSON line, exit 0. `ok` is false only when jshn is missing (code state_error). Otherwise
 #             {"ok":true,"code":"state","available":bool,"reason":R,"running":bool,"by":B,"result":{...}}
 #           R is empty when a test may start, else the first case of R114a that applies, as a code:
-#           unreadable, running, edge, edge_3g, failure, no_signal (while a backup Wi-Fi network is in use
+#           unreadable, running, data_off, edge, edge_3g, failure, no_signal (while a backup Wi-Fi network is in use
 #           the last three but no_signal do not apply, R129). B is "luci", "bot" or empty (who started the test that runs). `result` is there
 #           when a test of this boot has ended, whoever started it ("backup_hex": the name of the backup
 #           network in use now, in hex, "" without one, for the note of R129):
@@ -88,6 +88,12 @@ has_signal() {
     return 1
 }
 
+# data_held: data is off by SMS (R148b) and no backup network carries a test (R129): nothing to measure
+# (owner, 2026-12-11)
+data_held() {
+    lw_data_off && ! lw_link_backup_hex >/dev/null
+}
+
 # gate: what nt_st_launch asks under its lock after it has found no test and no EDGE: exit 4 failure, 5 no
 # signal line yet
 gate() {
@@ -99,6 +105,7 @@ gate() {
 refusal() {
     if unreadable; then echo unreadable; return; fi
     if nt_st_busy; then echo running; return; fi
+    if data_held; then echo data_off; return; fi
     backup_rc=0
     nt_st_backup_refusal || backup_rc=$?
     case $backup_rc in
@@ -223,6 +230,7 @@ reply_code() {
 # R114b: the refusals of R114a are made again here, under the lock of the start, whatever the page showed
 start() {
     if unreadable; then reply_code unreadable; return; fi
+    if data_held && ! nt_st_busy; then reply_code data_off; return; fi
     rc=0
     nt_st_launch luci gate || rc=$?
     case $rc in

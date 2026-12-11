@@ -107,7 +107,8 @@ function slowCellText(s) {
 }
 
 function connection(ctx) {
-	var cur = ctx.cur, failed = (cur.row === 1), base = failed ? ctx.good : cur;
+	/* R110a: data off by SMS needs no status of the repair, so a stale one (row 1) is no failed read */
+	var cur = ctx.cur, off = lwi.dataOff(cur), failed = (cur.row === 1 && !off), base = failed ? ctx.good : cur;
 	var onBackup = lwi.backupActive(cur), button = ctx.bk.visible();
 	var parts = lwi.verdict(cur, ctx.hrefs, { hushed: button && !onBackup });
 	/* R131g: the block stands after the verdict: `Use backup Wi-Fi now`, or `Back to 4G` while a network is in manual use */
@@ -131,7 +132,8 @@ function connection(ctx) {
 			parts.push(E('p', { 'class': 'lwi-hint', 'data-lw': 'cellular-note' }, ['Network, Signal and Ping below are for 4G, not for the backup Wi-Fi.']));
 		var rows = [['Network', networkText(base)], ['Signal', signalText(base)],
 			['Ping', base.ping ? base.ping + ' ms' : 'unknown']];
-		var rep = repairText(base.repair), slow = slowCellText(base.slow_cell);
+		/* R111b: Self-repair is hidden while data is off, the repair holds */
+		var rep = off ? null : repairText(base.repair), slow = slowCellText(base.slow_cell);
 		if (rep)
 			rows.push(['Self-repair', rep]);
 		if (slow)

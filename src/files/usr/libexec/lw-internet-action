@@ -25,6 +25,10 @@
 #         that mark (R14h, read only from a guarded directory, else absent), `active` that it also gives the row
 #         of R110d (LTE-only, no failure state, no backup network in use, not row 1). `outage` has backup_carry
 #         (seconds) and backup_approx.
+#         `data_off` is true while data is off by SMS (R148, read by lw_data_off, which counts a damaged flag or a
+#         link as data on) and the status files could be read; the data-off row then stands, also with no status
+#         in this boot or one older than 15 min (R110, R110a), and Self-repair is empty (R111b). A file that
+#         exists but cannot be read is row 1 first (R110), so `data_off` is false then.
 # A call the page never makes prints a usage line on stderr and exits 2.
 umask 077
 # the CGI environment's PATH is short; the tests put their stand-ins in front, so only add
@@ -509,7 +513,8 @@ EOF_BUILD
 # R111b: the self-repair of a failure and its limit (R16, R19)
 add_repair() {
     json_add_object repair
-    if [ "$ROW" -ge 3 ] && [ "$ROW" -le 6 ] && [ "$F_CYCLES" -gt 0 ]; then
+    # R111b, R148b: while data is off the repair holds, so no failure is shown
+    if [ "$DATA_OFF" != 1 ] && [ "$ROW" -ge 3 ] && [ "$ROW" -le 6 ] && [ "$F_CYCLES" -gt 0 ]; then
         limit=6
         case $F_CLASS in account | sim) limit=2 ;; esac
         json_add_boolean active 1
@@ -545,6 +550,10 @@ load_status
 load_outage
 first_approx
 decide_row
+# R110, R110a: the data-off state needs no status (also none in this boot, or one older than 15 min), but row 1 of
+# an unreadable file stands before it
+DATA_OFF=0
+if [ "$UNREADABLE" != 1 ] && lw_data_off; then DATA_OFF=1; fi
 load_lost
 load_signal
 load_quality
@@ -566,7 +575,10 @@ if [ "$S_OK" = 1 ] && [ "$ROW" != 1 ] && [ "$S_RESULT" = online ]; then
 fi
 # R110e: the watcher found the session lost after the newest cycle
 [ "$L_NEWER" != 1 ] || LTE=0
+# R148b: while data is off cellular is held, so an old sample of it says nothing about now
+[ "$DATA_OFF" != 1 ] || LTE=0
 json_add_boolean lte_online "$LTE"
+json_add_boolean data_off "$DATA_OFF"
 if [ "$ROW" -ge 5 ] && [ "$ROW" -le 6 ]; then
     # R40b: an approximate start is dated from the cycles when the clock is set, as History and the bot do
     [ -z "$S_FIRST" ] || S_FIRST=$(lw_link_display_start "$S_FIRST" "$((1 - FA))" "$F_CYCLES")

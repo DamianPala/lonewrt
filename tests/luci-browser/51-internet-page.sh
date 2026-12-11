@@ -38,6 +38,38 @@ expect "row 2: the rows say unknown where nothing is known" "$(section_rows conn
 mount_page 'lwiBase(3, { sim_pin: true })'
 expect "row 3 on the page: the link to the WWAN settings" "$(js 'document.querySelector("[data-lw=wwan]").getAttribute("href")')" "/cgi-bin/luci/admin/network/network"
 
+# --- data off by SMS (R110, R110a, R111b, R148f) -----------------------------------------------------------------------------------------------------
+mount_page "lwiBase(7, { data_off: true, repair: { active: true, cause: 'hang', used: 2, limit: 6, at_limit: false } })"
+expect "the data-off row on the page" "$(q "$CONN [data-lw=verdict]")|$(q "$CONN [data-lw=descr]")" "Mobile data is off|It was turned off by SMS. Send data on from an admin number to turn it back on."
+expect "R111b: no Self-repair row while data is off, whatever the reply says" "$(section_rows connection | grep -c 'Self-repair')" 0
+expect "the rows of Connection stay" "$(section_rows connection)" "Network=4G+ · bands B3+B1|Signal=good · RSRP -95 dBm · SINR 12 dB|Ping=41 ms"
+expect "no Try again over a status older than 15 min" "$(has '[data-lw=retry]')" false
+# a status older than 15 min is row 1 of the program, but with data off it is no failed read (R110a)
+mount_page "lwiBase(1, { data_off: true })"
+expect "R110a: row 1 of the program with data off: the data-off row" "$(q "$CONN [data-lw=verdict]")" "Mobile data is off"
+expect "R110a: no Try again, no failed read" "$(has '[data-lw=retry]')" false
+expect "R110a: Last check still shows its time" "$(q '[data-lw=lastcheck]')" "Last check at 07:56. The router checks every 5 minutes; this page updates by itself."
+mount_page "lwiBase(2, { data_off: true })"
+expect "no status in this boot: the data-off row" "$(q "$CONN [data-lw=verdict]")" "Mobile data is off"
+# data off then on again, at the next update
+mount_page "lwiBase(6, { since: lwiSince('2027-01-15 07:43'), repair: { active: true, cause: 'hang', used: 2, limit: 6, at_limit: false } })"
+expect "data on: Self-repair shows" "$(section_rows connection | grep -c 'Self-repair')" 1
+js "window.lwiReply = lwiBase(6, { data_off: true, since: lwiSince('2027-01-15 07:43'), repair: { active: true, cause: 'hang', used: 2, limit: 6, at_limit: false } }); true" >/dev/null
+tick_page
+expect "the next update: the data-off row, Self-repair gone" "$(q "$CONN [data-lw=verdict]")|$(section_rows connection | grep -c 'Self-repair')" "Mobile data is off|0"
+js "window.lwiReply = lwiBase(1, { ok: false, failed: true }); true" >/dev/null
+tick_page
+expect "a read that fails while data is off: row 1 and Try again" "$(q "$CONN [data-lw=verdict]")|$(has '[data-lw=retry]')" "Internet status unavailable|true"
+# R148f: a backup network in use while data is off
+NONE="{ at: 0, local: '', approx: false }"
+BKOFF="backup: { active: true, manual: false, connected: true, ssid_hex: lwbHex('Hotspot-Phone'), since: lwiSince('2027-01-15 07:50'), down: $NONE }"
+mount_page "lwiBase(7, { data_off: true, $BKOFF })" "window.lwbFake({ list: [lwbN('Hotspot-Phone', 'psk', 'In use')] })"
+expect "R148f: the backup verdict with 4G off by SMS" "$(q "$CONN [data-lw=verdict]")|$(q "$CONN [data-lw=descr]")" "Internet works (backup Wi-Fi)|Through Hotspot-Phone. 4G off by SMS. Send data on from an admin number to turn it back on."
+expect "R128b: the link and the note about the numbers stay" "$(has "$CONN [data-lw=manage]")|$(q '[data-lw=cellular-note]')" "true|Network, Signal and Ping below are for 4G, not for the backup Wi-Fi."
+expect "R111b: no Self-repair beside the backup verdict" "$(section_rows connection | grep -c 'Self-repair')" 0
+mount_page "lwiBase(7, { data_off: true, $BKOFF, outage: { state: 'open', start: { at: 1799999000, local: '2027-01-15 07:43', approx: false }, dur: 0, dur_approx: false, restarts: 0 } })" "window.lwbFake({ list: [lwbN('Hotspot-Phone', 'psk', 'In use')] })"
+expect "R128b: History marks an outage carried by backup Wi-Fi" "$(section_rows history | tr '|' '\n' | head -n 1)" "Last outage=Now, since 07:43 (on backup Wi-Fi)"
+
 # --- a missing reading is `unknown` (R111a) ------------------------------------------------------------------------------------
 mount_page "lwiBase(7, { net: '', bands: '', signal: 'unknown', rsrp: '', sinr: '', ping: '', check: { at: 0, local: '', approx: false } })"
 expect "no readings at all" "$(section_rows connection)" "Network=unknown|Signal=unknown|Ping=unknown"

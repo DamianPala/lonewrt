@@ -60,6 +60,11 @@ return baseclass.extend({
 		return !!d && d.ok !== false && d.row !== 1 && !!d.backup && d.backup.active === true && ssidText(d.backup.ssid_hex) !== '';
 	},
 
+	/* R110, R110a, R148: data is off by SMS and the program could read its files; it needs no status of the repair */
+	dataOff: function(d) {
+		return !!d && d.ok !== false && d.data_off === true;
+	},
+
 	/* R128: 4G down since, from the repair's first offline cycle, else from the click's own check (B3, R131b) */
 	downSince: function(d) {
 		var t = known(d.since) ? d.since : (d.backup && known(d.backup.down) ? d.backup.down : null);
@@ -131,14 +136,18 @@ return baseclass.extend({
 						'The connection to ', E('bdi', { 'data-lw': 'backup-name' }, [name]), ' was lost. The router checks again within 5 minutes.'
 					])
 				];
+			var off = this.dataOff(d);
 			if (d.backup.manual === true) {
 				/* R131i, R110e: chosen by hand; 4G works too, or is down since a time (no time known, no guess); the
-				   watcher's own time wins while its loss is newer than the newest cycle */
+				   watcher's own time wins while its loss is newer than the newest cycle. R148f: `4G off by SMS` while data is off */
 				if (d.lost && d.lost.newer === true && known(d.lost.since))
 					down = this.hhmm(d.lost.since);
-				tail = d.lte_online === true ? 'Chosen in LuCI. 4G works too.' :
+				tail = off ? 'Chosen in LuCI. 4G off by SMS.' : d.lte_online === true ? 'Chosen in LuCI. 4G works too.' :
 					'Chosen in LuCI. ' + (down ? '4G down since ' + down + '.' : '4G is down now.');
-			} else
+			} else if (off)
+				/* R148f: said in place of `4G down since <time>`; 4G stays off until `data on`, so no return by itself */
+				tail = '4G off by SMS. Send data on from an admin number to turn it back on.';
+			else
 				tail = (down ? '4G down since ' + down + '. ' : '') + 'The router returns to 4G by itself.';
 			return [
 				E('p', { 'class': 'lwi-verdict lwi-warn', 'data-lw': 'verdict', 'data-row': 'backup' }, ['Internet works (backup Wi-Fi)']),
@@ -147,6 +156,13 @@ return baseclass.extend({
 				])
 			];
 		}
+		if (this.dataOff(d))
+			/* R110: after the backup rows, before the row of R110d and rows 2 to 7; muted like rows 1 and 2, and shown also
+			   with no status of the repair in this boot or one older than 15 min (R110a) */
+			return [
+				E('p', { 'class': 'lwi-verdict lwi-muted', 'data-lw': 'verdict', 'data-row': 'data-off' }, ['Mobile data is off']),
+				E('p', { 'class': 'lwi-descr', 'data-lw': 'descr' }, ['It was turned off by SMS. Send data on from an admin number to turn it back on.'])
+			];
 		if (row !== 1 && d.lost && d.lost.active === true) {
 			/* R110d: the session watcher lost the 4G data session; above rows 2 to 7, below the backup rows */
 			var at = this.hhmm(d.lost.since);
