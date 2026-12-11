@@ -398,3 +398,6 @@ ts.st.not	🔒 Tailscale: jeszcze nie dodano (/tailscale)
 ts.st.ended	🔒 Tailscale: logowanie wygasło (/tailscale)
 ts.st.starting	🔒 Tailscale: uruchamia się
 ts.st.off	🔒 Tailscale: nie działa
+
+st.backup.off	Łącze 4G wyłączone SMS-em. Wyślij data on, żeby je włączyć.
+backup.off	🟠 Internet przez zapasowe Wi-Fi\nSieć: {1}\nŁącze 4G wyłączone SMS-em.

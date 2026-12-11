@@ -86,4 +86,10 @@ link_dir() {
     ln -s /tmp/elsewhere-dir /var/run/lw-ussd
 }
 none link_dir
+world
+mkdir -p /etc/lw-data
+echo off >/etc/lw-data/off
+lw-linkwatch once
+lk_expect_quiet 'R148b data off'
+rm -f /etc/lw-data/off
 echo ok

@@ -960,7 +960,7 @@ lk_pass() {
     # R136a, R136f: while a USSD walk holds the link repair nothing is asked of the modem and nothing
     # restarted, and the IPv4 working time starts over; the first pass after the hold looks at the
     # state it finds and acts on it at once (no pause is left behind, unlike the brake of R49e)
-    if [ ! -e "$LK_DEV" ] || lk_paused || lw_ussd_hold; then
+    if [ ! -e "$LK_DEV" ] || lk_paused || lw_data_off || lw_ussd_hold; then
         lk_v4_break
         return 0
     fi

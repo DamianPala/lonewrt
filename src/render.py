@@ -361,7 +361,7 @@ def tailscale_warnings(values: dict[str, str]) -> list[str]:
     ]
 
 
-REMOTE_SIM_WORDS = ("forward", "sms", "ussd")
+REMOTE_SIM_WORDS = ("forward", "sms", "ussd", "data")
 
 
 def check_remote_sim_name(values: dict[str, str], name: str) -> None:
@@ -371,7 +371,7 @@ def check_remote_sim_name(values: dict[str, str], name: str) -> None:
     first = values["ROUTER_NAME"].split(" ", 1)[0].lower()
     if values["SMS_REMOTE_SIM"] == "1" and first in REMOTE_SIM_WORDS:
         raise RenderError(
-            f"profile {name}: key ROUTER_NAME starts with forward, sms or ussd, which SMS_REMOTE_SIM "
+            f"profile {name}: key ROUTER_NAME starts with forward, sms, ussd or data, which SMS_REMOTE_SIM "
             "1 does not allow: another router would take its replies for a command; use another name"
         )
 

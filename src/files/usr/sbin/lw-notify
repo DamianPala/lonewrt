@@ -288,8 +288,8 @@ nt_verdict() {
     # only (R124a), so the repair's status decides here
     if _bkn=$(nt_backup_name); then
         # R131i: a network the owner chose says so instead of the line about 4G returning by itself
-        if ! lw_link_backup_is_manual; then
-            printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(nt_t st.backup.what "$(nt_backup_down)")"
+        if lw_data_off || ! lw_link_backup_is_manual; then
+            printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(if lw_data_off; then nt_t st.backup.off; else nt_t st.backup.what "$(nt_backup_down)"; fi)"
         elif lw_link_lte_online; then
             printf '%s\n%s' "$(nt_t st.v.backup "$_bkn")" "$(nt_t st.manual.up)"
         else

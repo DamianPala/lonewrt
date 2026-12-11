@@ -100,4 +100,10 @@ world
 hold_raw "1300 1420"
 wc_run stock 1250
 lw_expect_eq "$(wc_ifups)" 1140 "the stock worker ignores the hold"
+world
+mkdir -p /etc/lw-data
+echo off >/etc/lw-data/off
+wc_run hook 1700
+lw_expect_eq "$(wc_ifups)" '' 'R148b no watchcat restart'
+rm -f /etc/lw-data/off
 echo ok

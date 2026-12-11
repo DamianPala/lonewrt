@@ -72,7 +72,8 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 # shellcheck disable=SC2016  # literal $ACTION and $LW_AT_PORT in the patterns below
 # shellcheck disable=SC2086  # word splitting of the file list is intended
 ! grep -nE '^[^#]*\b(ifup|ifdown|uqmi|uci (set|commit|delete))\b|AT\+[A-Z]+=' $N |
-    grep -v '"\$ACTION" = ifup' || lw_fail "the notification code changes the router or the modem"
+    grep -v '"\$ACTION" = ifup' |
+    grep -vE '/usr/lib/lw/remote.sh:[0-9]+: +if(up|down) wwan$' || lw_fail "the notification code changes the router or the modem"
 # shellcheck disable=SC2086
 restarts=$(grep -nE '^[^#]*\b(reboot|poweroff|halt)\b' $N |
     grep -vE ':[0-9]+:.*(/reboot|nt_reboot|reboot\.sh|reboot_req|NT_DIR/reboot|nt_rb_|nt_bs_add reboot |SC_OPENINGS=|commands: status, reboot|: reboot not done)|:[0-9]+: *reboot\)|= reboot \]' || :)

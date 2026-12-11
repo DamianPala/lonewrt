@@ -141,12 +141,12 @@ sc_collect() {
     fi
     _scx=
     case $_sck in
-        sms | ussd)
+        sms | ussd | data)
             if [ "$SC_OLD" = 1 ]; then _scf=start; else _scf=$(sc_age_class "$NT_TS"); fi
             ;;
     esac
     case $_sck in
-        forward | sms | ussd)
+        forward | sms | ussd | data)
             _scx=$(($(grep -c '' "$SC_TODO" 2>/dev/null || :) + 1))
             printf '%s' "$NT_TEXT" >"$NT_RUN/sc_txt.$_scx"
             ;;
@@ -287,13 +287,23 @@ sc_status_text() {
     fi
     # R127d: a backup network in use carries the internet; the pings go through cellular only (R124a)
     if lw_link_backup_hex >/dev/null; then
+        if lw_data_off; then
+            sc_fit "$NT_NAME: internet OK (backup Wi-Fi). 4G off by SMS." \
+                "Signal $_scq." "$_scb"
+            return 0
+        fi
         # R131i: a network the owner chose, with 4G working, is a working internet with a note
-        if lw_link_backup_is_manual && lw_link_lte_online; then
+        if ! lw_data_off && lw_link_backup_is_manual && lw_link_lte_online; then
             sc_fit "$NT_NAME: internet OK (backup Wi-Fi). Chosen in LuCI. 4G works too, signal $_scq." \
                 "$_scu" "$_scb"
             return 0
         fi
         sc_down_text "$_scq" '' "$_scb" b ''
+        return 0
+    fi
+    if lw_data_off; then
+        sc_fit "$NT_NAME: data off by SMS, send data on to turn internet back on." \
+            "Signal $_scq." "$_scb"
         return 0
     fi
     _sco=0
@@ -309,6 +319,7 @@ sc_status_text() {
 # sc_backup_down (R127d): the `4G down since <time>` of the reply while a backup network is in use. The
 # network's name stays out of an SMS, because a name need not be ASCII (R46a).
 sc_backup_down() {
+    if lw_data_off; then printf '4G off by SMS'; return 0; fi
     _sbd=$(lw_link_get down_since "$LW_LINK_STATUS")
     if nt_clock_ok && lw_link_number "$_sbd"; then
         printf '4G down since %s' "$(sc_stamp "$(lw_link_display_start "$_sbd" \
@@ -457,7 +468,7 @@ sc_run() {
             continue
         fi
         case $_srk in
-            forward | sms | ussd | parts)
+            forward | sms | ussd | data | parts)
                 # remote SIM control: its own replies and counter (R137), apart from the 10 of R46c
                 rs_run "$_srk" "$_srn" "$_srf" "$_srx"
                 continue

@@ -100,4 +100,10 @@ link_dir() {
     ln -s /tmp/elsewhere-dir /var/run/lw-ussd
 }
 none link_dir
+world
+mkdir -p /etc/lw-data
+echo off >/etc/lw-data/off
+auto_run 1450
+lw_expect_eq "$(wc -l <"$T/sets")" 0 'R148b no band writes'
+rm -f /etc/lw-data/off
 echo ok

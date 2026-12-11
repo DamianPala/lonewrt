@@ -333,3 +333,13 @@ lw_state_set() {
         exit 1
     ) 4>"$LW_STATE_LOCK"
 }
+
+# R148, R141a: outside keep.d and the guard snapshot; RAM covers a failed flash write.
+LW_DATA_DIR=${LW_DATA_DIR:-/etc/lw-data}
+LW_DATA_RAM=/var/run/lw-data-off
+lw_data_off() {
+    [ -f "$LW_DATA_RAM" ] || {
+        [ ! -L "$LW_DATA_DIR" ] && [ -f "$LW_DATA_DIR/off" ] &&
+            [ ! -L "$LW_DATA_DIR/off" ] && [ "$(cat "$LW_DATA_DIR/off")" = off ]
+    }
+}

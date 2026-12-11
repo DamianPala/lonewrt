@@ -110,4 +110,12 @@ link_dir() {
     ln -s /tmp/elsewhere-dir /var/run/lw-ussd
 }
 none link_dir
+world
+mkdir -p /etc/lw-data
+echo off >/etc/lw-data/off
+apn_event ifup-failed
+apn_event ifup-failed
+lw_expect_eq "$(ifups)" 0 'R148b no Auto APN retry'
+[ ! -e /tmp/lw-apn.fails ] || lw_fail 'R148b APN counted'
+rm -f /etc/lw-data/off
 echo ok

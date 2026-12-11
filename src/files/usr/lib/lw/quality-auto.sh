@@ -210,7 +210,7 @@ quality_send_allowed() {
     # R136a: no band change goes out while a USSD walk holds the link repair; the candidate waits for
     # the next verdict
     quality_now && [ "$Q_NOW" -lt "$candidate_deadline" ] &&
-        [ "$Q_STOP" = no ] && quality_marks_clear && quality_lte && ! lw_ussd_hold
+        [ "$Q_STOP" = no ] && quality_marks_clear && quality_lte && ! lw_data_off && ! lw_ussd_hold
 }
 
 quality_candidate_sending() {
@@ -335,7 +335,7 @@ quality_back_unknown() {
 quality_baseline_sending() {
     # R136a: the return to the baseline waits for the end of the hold, and is tried again at the
     # next pass (the exclusion record stays as it is)
-    ! lw_ussd_hold || return 1
+    ! lw_data_off && ! lw_ussd_hold || return 1
     quality_now && quality_marks_clear || return 1
     [ "$R_BACK" = 0 ] || [ "$((Q_NOW - R_BACK))" -ge 60 ] || return 1
     [ "$Q_STOP" = no ] || return 1
