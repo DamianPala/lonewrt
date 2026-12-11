@@ -1,8 +1,9 @@
-# R135i, D478, R133d, R133f, R132: the reply that ends a path. A walk of a path with at least one choice that the
-# network ends after its last step (` [end]`) gets the line `Next time in one SMS: ussd <code> <choice> ...` after
-# the screen, when that command has at most 80 characters; it stays whole in 3 parts and in UCS2 (in UCS2 it is
-# left out where it would not fit a part of 67, and ` [end]` stays). A path of only a code, a menu, a stopped or
-# a changed walk get no such line. The `help` reply lists data off/on (R132). All on the stand-in modem.
+# R135i, D478, R133d, R133f, R132: the reply that ends a path. A walk of a path walked over several SMS (the code,
+# then a choice or more sent as `ussd <choice>`) that the network ends after its last step (` [end]`) gets the line
+# `Next time in one SMS: ussd <code> <choice> ...` after the screen, when that command has at most 80 characters and
+# the reply has as many parts with the line as without it; it stays whole in 3 parts and in UCS2. A path that came
+# whole in the one SMS that started it, a path of only a code, a menu, a stopped or a changed walk get no such line,
+# and ` [end]` never starts a part. The `help` reply lists data off/on (R132). All on the stand-in modem.
 # shellcheck source=tests/lib.sh
 . /fw/tests/lib.sh
 # shellcheck source=tests/notify/helpers.inc
@@ -30,19 +31,41 @@ mark
 ussd "$A1" 'ussd 2'
 lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]
 $NEXT *100# 1 2" "two choices"
-# the command of the line runs the same walk in one SMS (R132): it gets the same reply
+# the path came whole in one SMS: the line would repeat the command just sent, so none (the same screen)
 mark
 ussd "$A1" 'ussd *100# 1 2'
-lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]
-$NEXT *100# 1 2" "the command of the line walks the path again"
-# a path of one choice
+lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]" "a path of one SMS gets no line"
+fresh
 mark
+ussd "$A1" 'ussd *100# 3 1'
+lw_expect_eq "$(text_n 1)" "$N: Request accepted. [end]" "a path of 2 steps in one SMS gets no line"
+# a code and a choice, then a choice: the last choice came in an SMS of its own, so the line
+fresh
 ussd "$A1" 'ussd *100# 2'
-lw_expect_eq "$(text_n 1)" "$N: Data left: 10 GB [end]
-$NEXT *100# 2" "a code and one choice"
-# a session the network ends with its own screen on the last choice
 mark
-ussd "$A1" 'ussd *100# 1 9'
+ussd "$A1" 'ussd *100# 1'
+ussd "$A1" 'ussd 2'
+lw_expect_eq "$(text_n 2)" "$N: Your bonus is 5 units. [end]
+$NEXT *100# 1 2" "the code and then a choice"
+# one choice after the code
+fresh
+ussd "$A1" 'ussd *100#'
+mark
+ussd "$A1" 'ussd 2'
+lw_expect_eq "$(text_n 1)" "$N: Data left: 10 GB [end]
+$NEXT *100# 2" "a code, then one choice"
+# a path started in one SMS with a choice and ended by one more
+fresh
+ussd "$A1" 'ussd *100# 1 1'
+mark
+ussd "$A1" 'ussd 1'
+lw_expect_eq "$(text_n 1)" "$N: Unknown choice [end]
+$NEXT *100# 1 1 1" "a choice after a path that began with 2 steps"
+# a session the network ends with its own screen on the last choice
+fresh
+ussd "$A1" 'ussd *100# 1'
+mark
+ussd "$A1" 'ussd 9'
 lw_expect_eq "$(text_n 1)" "$N: Unknown choice [end]
 $NEXT *100# 1 9" "a choice the network answers with an ended session"
 
@@ -65,6 +88,21 @@ mark
 ussd "$A1" 'ussd back'
 lw_expect_eq "$(text_n 1 | head -n 1)" "$N: Balance" "back: a menu, no replay line"
 lw_expect_no_grep "$T/sms-sent.d/$((M + 1)).txt" 'Next time'
+# back onto a screen that ends the session: the path came over several SMS, so the line (main session, S4e)
+fresh
+ussd "$A1" 'ussd *100# 1 1'
+menu s100h_1 '0 15' <<'MENU'
+Balance is 5 units.
+MENU
+mark
+ussd "$A1" 'ussd back'
+lw_expect_eq "$(text_n 1)" "$N: Balance is 5 units. [end]
+$NEXT *100# 1" "back onto an ended session: the line"
+menu s100h_1 '1 15' <<'MENU'
+Balance
+1 Prepaid
+2 Bonus
+MENU
 # a step before the last that ends the session is R135c
 fresh
 ussd "$A1" 'ussd *100# 1'
@@ -105,16 +143,58 @@ c=$(mk_code 73)
 [ "$(printf 'ussd %s 1' "$c" | wc -c | tr -d ' ')" = 80 ] || lw_fail "the test's command is not 80 characters"
 long_menu "$c" 'Long menu' 15 'Done'
 fresh
+ussd "$A1" "ussd $c"
 mark
-ussd "$A1" "ussd $c 1"
+ussd "$A1" 'ussd 1'
 lw_expect_eq "$(text_n 1)" "$N: Done [end]
 $NEXT $c 1" "80 characters: the line"
 c=$(mk_code 74)
 long_menu "$c" 'Long menu' 15 'Done'
 fresh
+ussd "$A1" "ussd $c"
 mark
-ussd "$A1" "ussd $c 1"
+ussd "$A1" 'ussd 1'
 lw_expect_eq "$(text_n 1)" "$N: Done [end]" "81 characters: no line"
+
+# --- R135i: the line costs no SMS: a screen that fits one part with ` [end]` but not with the line gets no line and
+# one part; a screen that fits both gets the line in the same part; ` [end]` never starts a part, no part starts
+# with a space after its mark
+# scr LEN: a screen of LEN characters of words (no line break)
+scr() { awk -v n="$1" 'BEGIN { s = ""; while (length(s) < n) s = s "word "; printf "%s", substr(s, 1, n - 1) "x" }'; }
+long_menu '*116#' 'Menu' 15 "$(scr 130)"
+fresh
+ussd "$A1" 'ussd *116#'
+mark
+ussd "$A1" 'ussd 1'
+expect_new 1 'a screen of 130 characters: one SMS, as without the line'
+lw_expect_eq "$(text_n 1)" "$N: $(scr 130) [end]" "fits one part with [end] only: no line"
+long_menu '*117#' 'Menu' 15 "$(scr 60)"
+fresh
+ussd "$A1" 'ussd *117#'
+mark
+ussd "$A1" 'ussd 1'
+expect_new 1 'a screen of 60 characters'
+lw_expect_eq "$(text_n 1)" "$N: $(scr 60) [end]
+$NEXT *117# 1" "fits both: the line in the same part"
+for len in 125 136 141 142 146 152 160 164; do
+    long_menu '*118#' 'Menu' 15 "$(scr "$len")"
+    fresh
+    ussd "$A1" 'ussd *118#'
+    mark
+    ussd "$A1" 'ussd 1'
+    _n=$(($(sms_out) - M))
+    [ "$_n" -ge 1 ] || lw_fail "screen of $len: no reply"
+    _i=1
+    while [ "$_i" -le "$_n" ]; do
+        case $(sms_text $((M + _i))) in
+            '('?'/'?')  '*) lw_fail "screen of $len: part $_i has two spaces after the mark: $(sms_text $((M + _i)))" ;;
+            '('?'/'?') [end]'*) lw_fail "screen of $len: [end] starts part $_i" ;;
+        esac
+        _i=$((_i + 1))
+    done
+    case $(sms_text $((M + _n))) in *' [end]'*) ;; *) lw_fail "screen of $len: [end] is not in the last part" ;; esac
+    case $(sms_text $((M + _n))) in *'x [end]'*) ;; *) lw_fail "screen of $len: [end] is not right after the screen: $(sms_text $((M + _n)))" ;; esac
+done
 
 # --- R133d: the ending and the line stay whole when the text is cut (3 parts)
 LONG=''
@@ -126,8 +206,9 @@ $_i Package number $_i price $_i EUR"
 done
 long_menu '*114#' 'Long menu' 15 "Long answer$LONG"
 fresh
+ussd "$A1" 'ussd *114#'
 mark
-ussd "$A1" 'ussd *114# 1'
+ussd "$A1" 'ussd 1'
 expect_new 3 'a screen of 1500 characters: 3 parts at most'
 case $(sms_text $((M + 3))) in *"... [end]
 $NEXT *114# 1") ;; *) lw_fail "part 3 does not end with ... [end] and the line: $(sms_text $((M + 3)))" ;; esac
@@ -140,8 +221,9 @@ case $(sms_text $((M + 1))) in "(1/3) $N: Long answer"*) ;; *) lw_fail "part 1: 
 CH=$(printf '%s' '0421 0442 0430 043D 0435' | tr -d ' ')
 long_menu '*113#' "$CH" 72 "$CH"
 fresh
+ussd "$A1" 'ussd *113#'
 mark
-ussd "$A1" 'ussd *113# 1'
+ussd "$A1" 'ussd 1'
 lw_expect_eq "$(sms_enc "$((M + 1))")" ucs2 "a screen of Cyrillic letters goes as UCS2"
 lw_expect_eq "$(text_n 1)" "$N: Стане [end]
 $NEXT *113# 1" "UCS2: the line whole"
@@ -150,8 +232,9 @@ $NEXT *113# 1" "UCS2: the line whole"
 ZH=$(printf '0436%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30)
 long_menu '*115#' "$ZH" 72 "$ZH$ZH$ZH$ZH"
 fresh
+ussd "$A1" 'ussd *115#'
 mark
-ussd "$A1" 'ussd *115# 1'
+ussd "$A1" 'ussd 1'
 expect_new 3 'a UCS2 screen of 120 characters: 3 parts'
 for i in 1 2 3; do
     lw_expect_eq "$(sms_enc "$((M + i))")" ucs2 "part $i goes as UCS2"
@@ -159,13 +242,15 @@ for i in 1 2 3; do
 done
 case $(sms_text $((M + 3))) in *" [end]
 $NEXT *115# 1") ;; *) lw_fail "UCS2 part 3: $(sms_text $((M + 3)))" ;; esac
-# a command that makes the ending too long for a UCS2 part: ` [end]` stays whole and the line is left out
+# a command that would make the reply two UCS2 SMS instead of one: ` [end]` stays whole and the line is left out
 c=$(mk_code 40)
 long_menu "$c" "$CH" 72 "$CH"
 fresh
+ussd "$A1" "ussd $c"
 mark
-ussd "$A1" "ussd $c 1"
-lw_expect_eq "$(text_n 1)" "$N: Стане [end]" "UCS2 and a long command: [end] whole, no line"
+ussd "$A1" 'ussd 1'
+expect_new 1 'the line would cost an SMS'
+lw_expect_eq "$(text_n 1)" "$N: Стане [end]" "UCS2 and a long command: one part, [end] whole, no line"
 
 # --- R132: the help reply lists data off/on
 fresh

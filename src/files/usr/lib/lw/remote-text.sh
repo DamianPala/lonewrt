@@ -20,8 +20,10 @@
 # character other than ` into ?, as UCS2 with its characters as received (R133f). One SMS that fits
 # has no part mark; else each part starts with "(<i>/<n>) " within the limit (R133d). A text that
 # still does not fit in MAXPARTS parts is cut and ends with "...", and ENDING (ASCII, " [end]" of
-# R135b or the last line of R135g) comes after that and stays whole; AFTER (ASCII, the line of R135i) is
-# part of that ending, left out when the ending with it would not fit a part (a UCS2 part holds 67).
+# R135b or the last line of R135g) comes after that and stays whole, and never starts a part: the last
+# part holds the last word of the text (its last character when the word does not fit). AFTER (ASCII,
+# the line of R135i) is part of that ending only when the reply has the same number of parts with it
+# as without it and a text whole without it stays whole (R135i); no space starts a part after its mark.
 # Trailing spaces and line breaks of the text are dropped, a CR before an LF is dropped and a lone CR is
 # an LF (R133b).
 rs_pack() {
@@ -40,6 +42,50 @@ function take(from, cap,   used) {
 }
 function sum(a, b,   i, s) { s = 0; for (i = a; i <= b; i++) s += U[i]; return s }
 function join(a, b,   i, s) { s = ""; for (i = a; i <= b; i++) s = s T[i]; return s }
+# the spaces at a place where a text is cut stay out of the parts: none at the start of a part (a double
+# space after the part mark) and none at its end
+function skipsp(pos) { while (pos <= m && T[pos] == " ") pos++; return pos }
+# pk(ENDING): the text in the fewest parts (at most maxp) with ENDING after it, in P[1..n]; returns n,
+# and CUT is 1 when the text had to be cut. A part holds at least one character of the text besides
+# ENDING, so ENDING never starts a part: it takes the last word of the text with it, or the last
+# character when that word does not fit. The last part holds a part mark (6), the "..." of a cut text
+# (3) and ENDING.
+function pk(ending,   E, n2, pos, p, c, e, cap, np2, w) {
+    split("", P); CUT = 0
+    E = ucs2 ? length(ending) : gu(ending)
+    if (sum(1, m) + E <= L) { P[1] = join(1, m) ending; return 1 }
+    for (n2 = 2; n2 <= maxp; n2++) {
+        pos = 1
+        for (p = 1; p < n2; p++) {
+            S[p] = pos; pos = take(pos, L - 6); X[p] = pos - 1
+            while (X[p] > S[p] && T[X[p]] == " ") X[p]--
+            pos = skipsp(pos)
+        }
+        if (pos > m && X[n2 - 1] > S[n2 - 1]) {
+            w = X[n2 - 1]
+            while (w > S[n2 - 1] && T[w - 1] != " " && T[w - 1] != "\n") w--
+            if (w == S[n2 - 1] || sum(w, m) + E > L - 6) w = X[n2 - 1]
+            pos = w; X[n2 - 1] = w - 1
+            while (X[n2 - 1] > S[n2 - 1] && (T[X[n2 - 1]] == " " || T[X[n2 - 1]] == "\n")) X[n2 - 1]--
+        }
+        if (pos <= m && sum(pos, m) + E <= L - 6) {
+            for (p = 1; p < n2; p++) P[p] = "(" p "/" n2 ") " join(S[p], X[p])
+            P[n2] = "(" n2 "/" n2 ") " join(pos, m) ending
+            return n2
+        }
+    }
+    np2 = maxp; cap = (np2 == 1) ? L : L - 6; pos = 1
+    for (p = 1; p < np2; p++) {
+        S[p] = pos; pos = take(pos, cap); X[p] = pos - 1
+        while (X[p] > S[p] && T[X[p]] == " ") X[p]--
+        pos = skipsp(pos)
+    }
+    c = cap - E - 3; if (c < 0) c = 0
+    e = take(pos, c); CUT = 1
+    for (p = 1; p < np2; p++) P[p] = "(" p "/" np2 ") " join(S[p], X[p])
+    P[np2] = ((np2 > 1) ? "(" np2 "/" np2 ") " : "") join(pos, e - 1) "..." ending
+    return np2
+}
 BEGIN {
     for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i
     q = sprintf("%c", 39); dq = sprintf("%c", 34)
@@ -106,30 +152,15 @@ END {
     for (i = 1; i <= m; i++) { T[i] = ucs2 ? W[i] : R[i]; U[i] = ucs2 ? 1 : gu(R[i]) }
     while (m > 0 && (T[m] == "\n" || T[m] == " ")) m--
     L = ucs2 ? 67 : 160
-    # the last part holds a part mark (6), the "..." of a cut text (3) and the ending: with the line of
-    # R135i that is too long for one SMS, the line goes and the ending stays whole
-    E = ucs2 ? length(ending after) : gu(ending after)
-    if (after != "" && E + 9 <= L) ending = ending after
-    else E = ucs2 ? length(ending) : gu(ending)
     if (maxp > 3) maxp = 3
-    np = 0
-    if (maxp >= 1 && sum(1, m) + E <= L) { np = 1; P[1] = join(1, m) ending }
-    for (n2 = 2; n2 <= maxp && !np; n2++) {
-        pos = 1
-        for (p = 1; p < n2; p++) { S[p] = pos; pos = take(pos, L - 6); X[p] = pos - 1 }
-        if (sum(pos, m) + E <= L - 6) {
-            np = n2
-            for (p = 1; p < n2; p++) P[p] = "(" p "/" n2 ") " join(S[p], X[p])
-            P[n2] = "(" n2 "/" n2 ") " join(pos, m) ending
-        }
-    }
-    if (!np && maxp >= 1) {
-        np = maxp; cap = (np == 1) ? L : L - 6; pos = 1
-        for (p = 1; p < np; p++) { S[p] = pos; pos = take(pos, cap); X[p] = pos - 1 }
-        c = cap - E - 3; if (c < 0) c = 0
-        e = take(pos, c)
-        for (p = 1; p < np; p++) P[p] = "(" p "/" np ") " join(S[p], X[p])
-        P[np] = ((np > 1) ? "(" np "/" np ") " : "") join(pos, e - 1) "..." ending
+    np = (maxp >= 1) ? pk(ending) : 0
+    # R135i: the replay line goes only where it costs no SMS: the reply has as many parts with it as
+    # without it (and the line fits a part with the part mark and the "..." of a cut text), and no
+    # text either: a text whole without it is not cut for it
+    if (after != "" && np > 0 && (ucs2 ? length(ending after) : gu(ending after)) + 9 <= L) {
+        n1 = np; c1 = CUT
+        for (p = 1; p <= n1; p++) K[p] = P[p]
+        if (pk(ending after) != n1 || CUT > c1) { np = n1; for (p = 1; p <= n1; p++) P[p] = K[p] }
     }
     # a UCS2 part with no byte of 0x80 or more goes as GSM-7 (the tool chooses by the bytes), which
     # has no ` (R133b)

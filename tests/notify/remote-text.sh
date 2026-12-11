@@ -164,11 +164,37 @@ case $(cat "$D/3") in *...) ;; *) lw_fail "cut brackets: no ..." ;; esac
 printf '%s\n%s' "$H" "$(body 700)" | rs_pack 3 "$D" ' [end]' >/dev/null
 case $(cat "$D/3") in *'xxx... [end]') ;; *) lw_fail "the ending is not whole after ...: $(cat "$D/3")" ;; esac
 [ "$(part_units "$D/3" gsm)" -le 160 ] || lw_fail "part 3 with the ending over 160"
-# a text that fills two parts exactly: the ending goes to a third, whole
+# a text that fills two parts exactly: the ending goes to a third, whole, and never alone (R133d)
 printf '%s\n%s' "$H" "$(body 280)" | rs_pack 3 "$D" >/dev/null
 [ ! -e "$D/3" ] || lw_fail "28 + 280 septets fit two parts of 154"
 printf '%s\n%s' "$H" "$(body 280)" | rs_pack 3 "$D" ' [end]' >/dev/null
-lw_expect_eq "$(cat "$D/3")" '(3/3)  [end]' "the ending that does not fit moves whole to the next part"
+lw_expect_eq "$(cat "$D/3")" '(3/3) x [end]' "the ending that does not fit takes the last character of the text with it (R133d)"
+# R133d: the ending never starts a part, and no part starts with a space after its mark: for every length of
+# a text of words around the end of one and of two parts, with and without the line of R135i
+LINE='
+Next time in one SMS: ussd *1# 2'
+words() { awk -v n="$1" 'BEGIN { s = ""; while (length(s) < n) s = s "abcd "; printf "%s", substr(s, 1, n) }'; }
+n=110
+while [ "$n" -le 330 ]; do
+    for after in '' "$LINE"; do
+        printf '%s\n%s' "$H" "$(words "$n")" | rs_pack 3 "$D" ' [end]' "$after" >/dev/null
+        for f in "$D"/*; do
+            case $(cat "$f") in
+                '('?'/'?')  '*) lw_fail "text of $n: part $(basename "$f") starts with a space or the ending: $(cat "$f")" ;;
+            esac
+        done
+        case $(cat "$D/$(ls "$D" | wc -l | tr -d ' ')") in
+            *' [end]'*) ;;
+            *) lw_fail "text of $n: the last part has no ending" ;;
+        esac
+    done
+    n=$((n + 1))
+done
+# R133d: the ending takes the last whole word of the text with it, not one character, and the part before
+# ends with the word before it
+printf '%s\n%s' "$H" "$(words 280)" | rs_pack 3 "$D" ' [end]' >/dev/null
+lw_expect_eq "$(cat "$D/3")" '(3/3) abcd [end]' "the ending takes the last word of the text with it"
+case $(cat "$D/2") in *' abcd') ;; *) lw_fail "part 2 does not end with the word before: $(cat "$D/2")" ;; esac
 # an ending of several lines (R135g) stays whole too
 END2='
 Reply: ussd and a number, or ussd back'
@@ -187,6 +213,24 @@ printf '%s\n%s' "$H" 'Menu' | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
 lw_expect_eq "$(cat "$D/1")" "$H
 Menu [end]
 Next time in one SMS: ussd *1# 2" "a short text with the ending and the line"
+# R135i: the line goes in only where the reply has as many parts with it as without it
+printf '%s\n%s' "$H" "$(body 90)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+[ ! -e "$D/2" ] || lw_fail "a text that fits one SMS with the line went in two"
+case $(cat "$D/1") in *' [end]
+Next time in one SMS: ussd *1# 2') ;; *) lw_fail "a text that fits with the line: $(cat "$D/1")" ;; esac
+printf '%s\n%s' "$H" "$(body 100)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+[ ! -e "$D/2" ] || lw_fail "the line cost an SMS (one part with the ending, two with the line)"
+lw_expect_eq "$(cat "$D/1" | tail -n 1)" "$(body 100) [end]" "the line stays out and the ending stays after the text"
+printf '%s\n%s' "$H" "$(body 230)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+[ -e "$D/2" ] && [ ! -e "$D/3" ] || lw_fail "230 characters and the line are two parts"
+case $(cat "$D/2") in *' [end]
+Next time in one SMS: ussd *1# 2') ;; *) lw_fail "two parts with the line: $(cat "$D/2")" ;; esac
+printf '%s\n%s' "$H" "$(body 262)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+[ -e "$D/2" ] && [ ! -e "$D/3" ] || lw_fail "the line cost the third SMS"
+case $(cat "$D/2") in *'xx [end]') ;; *) lw_fail "two parts, no line: $(cat "$D/2")" ;; esac
+# R135i: a text that is whole in 3 parts without the line is not cut to make room for it
+printf '%s\n%s' "$H" "$(body 420)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+case $(cat "$D/3") in *'xx [end]') ;; *) lw_fail "the line cut a text that is whole without it: $(cat "$D/3")" ;; esac
 # one SMS and an ending
 printf '%s\n%s' "$H" 'Menu' | rs_pack 3 "$D" ' [end]' >/dev/null
 lw_expect_eq "$(cat "$D/1")" "$H
@@ -204,6 +248,9 @@ printf '%s\n%s' "$H2" "$(rep ж 300)" | rs_pack 3 "$D" ' [end]' >/dev/null
 [ -e "$D/3" ] && [ ! -e "$D/4" ] || lw_fail "UCS2: at most 3 SMS"
 for i in 1 2 3; do [ "$(part_units "$D/$i" ucs2)" -le 67 ] || lw_fail "UCS2 part $i over 67"; done
 case $(cat "$D/3") in *'ж... [end]') ;; *) lw_fail "UCS2: ... and the ending: $(cat "$D/3")" ;; esac
+printf '%s\n%s' "$H2" "$(rep ж 30)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+[ ! -e "$D/2" ] || lw_fail "UCS2: the line cost an SMS"
+lw_expect_eq "$(tail -n 1 "$D/1")" "$(rep ж 30) [end]" "UCS2: no line when it would cost an SMS"
 # the line of R135i in UCS2: whole in the last part, and left out where the ending with it would not fit a part
 printf '%s\n%s' "$H2" "$(rep ж 300)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
 case $(cat "$D/3") in *"ж... [end]

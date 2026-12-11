@@ -713,10 +713,12 @@ rs_act_ussd() {
 }
 
 # rs_ureplay: the line of R135i for the walk in $RS_U/w, which a path with a choice that the network ended
-# gets: the path as walked, as the command that runs it again in one SMS; none for a path of only a code or
-# for a command of more than 80 characters (D478). Printed with its line break, or nothing.
+# gets: the path as walked, as the command that runs it again in one SMS; none for a path of only a code, for
+# a path that came whole in the SMS that started it (action code: the line would repeat that command) or for a
+# command of more than 80 characters (D478). Printed with its line break, or nothing.
 rs_ureplay() {
     [ "$(grep -c '' "$RS_U/w/steps" 2>/dev/null)" -ge 2 ] || return 0
+    [ "$(rs_uwalk action)" != code ] || return 0
     _rsrc="ussd $(tr '\n' ' ' <"$RS_U/w/steps")"
     _rsrc=${_rsrc% }
     [ "${#_rsrc}" -le 80 ] || return 0
@@ -825,6 +827,15 @@ rs_ussd_finish() {
     rs_log ussd "$_rsfa" "$(tr '\n' ' ' <"$RS_U/w/steps" | sed 's/ *$//')" "$_rsfr"
     rm -rf "$RS_U/walk" "$RS_U/w" "$RS_U/notice"
     rs_umark_clear
+    rs_inbox_now
+}
+
+# rs_inbox_now (R135e): the walk is over, so the next pass reads the store whatever its count says: the
+# count of the last read may not show an SMS that came while the modem was busy with the walk, and a
+# command found only at the next change of the count would wait minutes (NT_FULL_EVERY passes).
+rs_inbox_now() {
+    rm -f "$NT_RUN/count" "$NT_RUN/next_inbox"
+    : >"$NT_RUN/need_recv"
 }
 
 # rs_umark_set ADMIN STEPS (R136g): the walk's record on flash, at its start: the admin number and the
@@ -909,6 +920,7 @@ rs_ussd_cut() {
     [ -z "$_rscu" ] || rs_window_end "$_rscu"
     rm -rf "$RS_U/walk" "$RS_U/w" "$RS_U/notice"
     if [ -n "$_rsco" ]; then rs_cut_owe "$_rsco" "$_rscp"; else rs_umark_clear; fi
+    rs_inbox_now
 }
 
 # rs_ussd_lost (R136g): the service starts and finds the walk's record on flash but none in RAM: the
