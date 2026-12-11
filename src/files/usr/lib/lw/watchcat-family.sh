@@ -160,6 +160,14 @@ lw_wc_settle() {
 
 # lw_wc_round: what the worker runs in place of its loop over the hosts
 lw_wc_round() {
+    # R136a, R136f: while a USSD walk holds the link repair, and for 2 min after a walk that ended (the
+    # data call is back within R136c's 2 min; a hold that ran out has no tail, R136d), no check is made and the silence timer is fed, so the break the walk
+    # causes counts as no silence and the silence counts from the end of that time. The stock test
+    # after this returns finds a timer that has not run out and restarts nothing.
+    if lw_ussd_hold_tail; then
+        time_lastcheck_withinternet="$time_now"
+        return 0
+    fi
     lw_wc_check
     lw_wc_wait
 }

@@ -459,6 +459,8 @@ end_failure() {
     cycles=0 reboots=0 class=none passive=0
     probe='' probe_auto_lte=0 edge_cycles=0
     dry || lw_link_backup_reset
+    # R136i: a warning left for a restart that does not come
+    dry || rm -f "$LW_USSD_WARN_FILE"
 }
 
 do_reboot() {
@@ -569,6 +571,13 @@ act() {
         # R77d: traffic alone cannot hold an EDGE restart.
         [ "$mode" != edge ] && [ "$traffic_ok" = 1 ] || do_reboot "$_th"
         return 0
+    fi
+    # R136i: the next cycle reaches the threshold, and nothing held back so far (the limit, online
+    # LTE in automatic mode and traffic on an LTE-only session were looked at above) holds it back
+    # then: the flag for the service that answers SMS commands, once per restart. The repair sends
+    # nothing itself.
+    if [ -n "$_th" ] && [ $((cycles + 1)) -ge "$_th" ] && { [ "$mode" = edge ] || [ "$traffic_ok" != 1 ]; }; then
+        dry || lw_ussd_restart_warn "$reboots" || :
     fi
     if [ "$online" = 0 ] && [ "$mode" = lte ] && [ "$reboots" -ge 1 ] && [ "$edge_boot" = 0 ] &&
         ! no_edge_class; then
@@ -869,6 +878,17 @@ if ! dry; then
     lock_take
     trap 'lock_release' EXIT
     trap 'say "run cut at its time limit"; exit 1' TERM INT
+fi
+# R136a, R136f: while a USSD walk holds the link repair, and for 2 min after a walk that ended (the
+# data call is back within R136c's 2 min; a hold that ran out has no tail, R136d), this cycle is
+# skipped before any probe or write: it counts toward no limit, probe or run of cycles, does not
+# break such a run, and the failure it would have started does not start. The next cycle after the
+# tail looks at the state it finds and counts from there. Read after the lock is taken, so a walk
+# that writes the hold and then finds this lock free knows no cycle acts during it. The line ends
+# with the fields of R21e, so the state is read for it (and nothing is written).
+if lw_ussd_hold_tail; then
+    say "cycle skipped: a USSD walk holds the link repair (R136a)"
+    exit 0
 fi
 wd_update
 tx0=$(counter tx_packets)
