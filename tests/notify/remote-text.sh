@@ -176,6 +176,17 @@ printf '%s\n%s' "$H" "$(body 700)" | rs_pack 3 "$D" "$END2" >/dev/null
 case $(cat "$D/3") in *"...
 Reply: ussd and a number, or ussd back") ;; *) lw_fail "the last line of R135g is not whole" ;; esac
 [ "$(part_units "$D/3" gsm)" -le 160 ] || lw_fail "part 3 with the line of R135g over 160"
+# the line of R135i after ` [end]` (the fourth argument) is part of the ending: whole after the ..., one SMS
+LINE='
+Next time in one SMS: ussd *1# 2'
+printf '%s\n%s' "$H" "$(body 700)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+case $(cat "$D/3") in *"xxx... [end]
+Next time in one SMS: ussd *1# 2") ;; *) lw_fail "the line of R135i is not whole after ...: $(cat "$D/3")" ;; esac
+[ "$(part_units "$D/3" gsm)" -le 160 ] || lw_fail "part 3 with the line of R135i over 160"
+printf '%s\n%s' "$H" 'Menu' | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+lw_expect_eq "$(cat "$D/1")" "$H
+Menu [end]
+Next time in one SMS: ussd *1# 2" "a short text with the ending and the line"
 # one SMS and an ending
 printf '%s\n%s' "$H" 'Menu' | rs_pack 3 "$D" ' [end]' >/dev/null
 lw_expect_eq "$(cat "$D/1")" "$H
@@ -193,6 +204,15 @@ printf '%s\n%s' "$H2" "$(rep ж 300)" | rs_pack 3 "$D" ' [end]' >/dev/null
 [ -e "$D/3" ] && [ ! -e "$D/4" ] || lw_fail "UCS2: at most 3 SMS"
 for i in 1 2 3; do [ "$(part_units "$D/$i" ucs2)" -le 67 ] || lw_fail "UCS2 part $i over 67"; done
 case $(cat "$D/3") in *'ж... [end]') ;; *) lw_fail "UCS2: ... and the ending: $(cat "$D/3")" ;; esac
+# the line of R135i in UCS2: whole in the last part, and left out where the ending with it would not fit a part
+printf '%s\n%s' "$H2" "$(rep ж 300)" | rs_pack 3 "$D" ' [end]' "$LINE" >/dev/null
+case $(cat "$D/3") in *"ж... [end]
+Next time in one SMS: ussd *1# 2") ;; *) lw_fail "UCS2: the line of R135i: $(cat "$D/3")" ;; esac
+for i in 1 2 3; do [ "$(part_units "$D/$i" ucs2)" -le 67 ] || lw_fail "UCS2 part $i with the line over 67"; done
+LONGLINE='
+Next time in one SMS: ussd *111# 1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7'
+printf '%s\n%s' "$H2" "$(rep ж 300)" | rs_pack 3 "$D" ' [end]' "$LONGLINE" >/dev/null
+case $(cat "$D/3") in *"ж... [end]") ;; *) lw_fail "UCS2: the line that does not fit stays out: $(cat "$D/3")" ;; esac
 # a part of a UCS2 text with no character outside ASCII goes as GSM-7, so its ` becomes '
 printf '%s\n%s' "$H2" "\`x\` $(rep a 40) Ваш" | rs_pack 3 "$D" >/dev/null
 case $(cat "$D/1") in *'`'*) lw_fail "a backtick in a part that goes as GSM-7" ;; esac

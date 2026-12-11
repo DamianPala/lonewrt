@@ -46,7 +46,8 @@ Reply: ussd and a number, or ussd back" "a menu to a path with a choice ends wit
 # a choice that ends the session: the screen and [end], the path is gone
 mark
 ussd "$A1" 'ussd 2'
-lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]" "an answer ends with [end]"
+lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]
+Next time in one SMS: ussd *100# 1 2" "an answer ends with [end]"
 lw_expect_eq "$(steps_sent)" '*100# *100# 1 *100# 1 2' "the path of two choices walked"
 mark
 ussd "$A1" 'ussd 5'
@@ -126,7 +127,8 @@ ussd "$A1" 'ussd *100# 1'
 lw_uptime_add 590
 mark
 ussd "$A1" 'ussd 2'
-lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]" "a path 590 s after its walk is still there"
+lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]
+Next time in one SMS: ussd *100# 1 2" "a path 590 s after its walk is still there"
 fresh
 ussd "$A1" 'ussd *100# 1'
 lw_uptime_add 610
@@ -215,7 +217,8 @@ Main  menu
 EOF
 mark
 ussd "$A1" 'ussd 1'
-lw_expect_eq "$(text_n 1)" "$N: Request accepted. [end]" "runs of spaces are no change (R135f)"
+lw_expect_eq "$(text_n 1)" "$N: Request accepted. [end]
+Next time in one SMS: ussd *100# 3 1" "runs of spaces are no change (R135f)"
 # a changed screen: the path is cut back to it, the choice is not sent
 menu s100h '1 15' <<'EOF'
 Main menu
@@ -243,7 +246,8 @@ lw_expect_eq "$(grep -c 'AT+CUSD=2' "$T/at-calls")" 2 "the router ended the sess
 # the changed screen is the one the next walk compares with
 mark
 ussd "$A1" 'ussd 1'
-lw_expect_eq "$(text_n 1)" "$N: Request accepted. [end]" "the next walk goes on from the new screen"
+lw_expect_eq "$(text_n 1)" "$N: Request accepted. [end]
+Next time in one SMS: ussd *100# 3 1" "the next walk goes on from the new screen"
 menu s100h_3 '1 15' <<'EOF'
 Offers
 1 Weekly pack
@@ -386,9 +390,11 @@ ussd "$A2" 'ussd *100# 3'
 mark
 ussd "$A1" 'ussd 2'
 lw_expect_eq "$(to_n 1)" 48000000001 "reply to A1"
-lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]" "A1's path"
+lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]
+Next time in one SMS: ussd *100# 1 2" "A1's path"
 mark
 ussd "$A2" 'ussd 1'
 lw_expect_eq "$(to_n 1)" 48000000002 "reply to A2"
-lw_expect_eq "$(text_n 1)" "$N: Request accepted. [end]" "A2's path"
+lw_expect_eq "$(text_n 1)" "$N: Request accepted. [end]
+Next time in one SMS: ussd *100# 3 1" "A2's path"
 echo ok

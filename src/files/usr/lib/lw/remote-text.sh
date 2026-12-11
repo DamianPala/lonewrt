@@ -14,18 +14,20 @@
 # "?" (the tool cannot encode it), and every part is within one SMS, so the tool never splits it:
 # 160 septets with "[ \ ] ^ { | } ~" counted as 2, or 67 UCS2 characters.
 
-# rs_pack MAXPARTS DIR [ENDING]: the text on stdin (the router's own line or lines, then the text)
+# rs_pack MAXPARTS DIR [ENDING [AFTER]]: the text on stdin (the router's own line or lines, then the text)
 # into DIR/1 .. DIR/n, n at most MAXPARTS and at most 3 (R133d); prints "<n> <gsm|ucs2>", n 0 when
 # MAXPARTS is below 1. The text goes as GSM-7 made ASCII (R133b), or, when R133b would turn a
 # character other than ` into ?, as UCS2 with its characters as received (R133f). One SMS that fits
 # has no part mark; else each part starts with "(<i>/<n>) " within the limit (R133d). A text that
 # still does not fit in MAXPARTS parts is cut and ends with "...", and ENDING (ASCII, " [end]" of
-# R135b or the last line of R135g) comes after that and stays whole. Trailing spaces and line
-# breaks of the text are dropped, a CR before an LF is dropped and a lone CR is an LF (R133b).
+# R135b or the last line of R135g) comes after that and stays whole; AFTER (ASCII, the line of R135i) is
+# part of that ending, left out when the ending with it would not fit a part (a UCS2 part holds 67).
+# Trailing spaces and line breaks of the text are dropped, a CR before an LF is dropped and a lone CR is
+# an LF (R133b).
 rs_pack() {
     rm -rf "$2"
     mkdir -p "$2"
-    RS_ENDING=${3:-} LC_ALL=C awk -v maxp="${1:-3}" -v dir="$2" '
+    RS_ENDING=${3:-} RS_AFTER=${4:-} LC_ALL=C awk -v maxp="${1:-3}" -v dir="$2" '
 function gu(str,   i, n, u) {
     n = length(str); u = 0
     for (i = 1; i <= n; i++) u += (index("[\\]^{|}~", substr(str, i, 1)) ? 2 : 1)
@@ -100,10 +102,15 @@ END {
     # became ?) the tool would send GSM-7 anyway, so the text is the GSM-7 one, a backtick included
     ucs2 = nbad > 0 && hi > 0
     ending = ENVIRON["RS_ENDING"]
+    after = ENVIRON["RS_AFTER"]
     for (i = 1; i <= m; i++) { T[i] = ucs2 ? W[i] : R[i]; U[i] = ucs2 ? 1 : gu(R[i]) }
     while (m > 0 && (T[m] == "\n" || T[m] == " ")) m--
-    E = ucs2 ? length(ending) : gu(ending)
     L = ucs2 ? 67 : 160
+    # the last part holds a part mark (6), the "..." of a cut text (3) and the ending: with the line of
+    # R135i that is too long for one SMS, the line goes and the ending stays whole
+    E = ucs2 ? length(ending after) : gu(ending after)
+    if (after != "" && E + 9 <= L) ending = ending after
+    else E = ucs2 ? length(ending) : gu(ending)
     if (maxp > 3) maxp = 3
     np = 0
     if (maxp >= 1 && sum(1, m) + E <= L) { np = 1; P[1] = join(1, m) ending }

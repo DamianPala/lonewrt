@@ -116,7 +116,7 @@ lw_expect_eq "$(grep -c 'lw-sms: remote: 30 SMS in the last day' "$T/syslog")" 1
 # SMS control (R46c) goes on: its own count, its own limit
 say "$A1" 'help'
 expect_new 4 'help over the remote limit'
-lw_expect_eq "$(body_n 4)" "$N commands: status, reboot, forward on <min>, forward off, forward last <n>, sms <number> <text>, ussd <code>, ussd <choice>" "help over the remote limit"
+lw_expect_eq "$(body_n 4)" "$N commands: status, reboot, forward on <min>/off, forward last <n>, sms <number> <text>, ussd <code>/<choice>, data off/on" "help over the remote limit"
 lw_expect_eq "$(used)" 30 "count after help"
 # a day later (the entries are 60 s old at the seed, plus the passes) the count starts again
 wall_add 86400

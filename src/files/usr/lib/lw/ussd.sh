@@ -495,9 +495,16 @@ us_start_state() {
         timeout "$1" sh -c '. /etc/init.d/lw-modem-mode; lwmm_check' 7>&- 8>&- 9>&- >/dev/null 2>&1
 }
 
-# us_wwan_up: wwan up again when it was up or being set up before the walk (R136a, R136c).
+# us_wwan_up: wwan up again when it was up or being set up before the walk (R136a, R136c), but not while
+# data is off (R148b): the flag is read here, at the end of the walk, on every path that brings wwan up
+# (the return, a return that did not hold, a walk that stopped before it moved the mode, the recovery of a
+# cut-short walk), so a walk that began on a wwan netifd read as up, or with the autostart of a setup that
+# fails, still leaves it down. `data on` and `data off` do not come during a walk (R135e): the state the
+# walk reads here is the one it began with.
 us_wwan_up() {
-    [ "$US_WWAN" != up ] || ifup wwan 7>&- 8>&- 9>&- >/dev/null 2>&1 || :
+    [ "$US_WWAN" = up ] || return 0
+    ! lw_data_off || return 0
+    ifup wwan 7>&- 8>&- 9>&- >/dev/null 2>&1 || :
 }
 
 # us_back DEADLINE (R136): the character set and the mode back: the mode is written until a read gives

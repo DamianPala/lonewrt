@@ -712,10 +712,22 @@ rs_act_ussd() {
     rs_ustart
 }
 
+# rs_ureplay: the line of R135i for the walk in $RS_U/w, which a path with a choice that the network ended
+# gets: the path as walked, as the command that runs it again in one SMS; none for a path of only a code or
+# for a command of more than 80 characters (D478). Printed with its line break, or nothing.
+rs_ureplay() {
+    [ "$(grep -c '' "$RS_U/w/steps" 2>/dev/null)" -ge 2 ] || return 0
+    _rsrc="ussd $(tr '\n' ' ' <"$RS_U/w/steps")"
+    _rsrc=${_rsrc% }
+    [ "${#_rsrc}" -le 80 ] || return 0
+    printf '\nNext time in one SMS: %s' "$_rsrc"
+}
+
 # rs_ussd_text: the reply of the finished walk in $RS_U/w, as the text for rs_pack on stdout and its
-# ending, which stays whole (R133d), in $RS_UEND. NT_NAME first (R135b).
+# ending, which stays whole (R133d), in $RS_UEND, and the line of R135i that follows ` [end]` in $RS_UOPT
+# (rs_pack leaves it out where it cannot stay whole). NT_NAME first (R135b).
 rs_ussd_text() {
-    RS_UEND=''
+    RS_UEND='' RS_UOPT=''
     _rskind=$(sed -n 's/^kind=//p' "$RS_U/w/out")
     _rsstep=$(sed -n 's/^step=//p' "$RS_U/w/out")
     _rserr=$(sed -n 's/^err=//p' "$RS_U/w/out")
@@ -730,7 +742,12 @@ Reply: ussd and a number, or ussd back'
         ok)
             printf '%s: ' "$NT_NAME"
             cat "$RS_U/w/screen"
-            if [ "$_rsmenu" = 1 ]; then RS_UEND=$_rsg; else RS_UEND=' [end]'; fi
+            if [ "$_rsmenu" = 1 ]; then
+                RS_UEND=$_rsg
+            else
+                RS_UEND=' [end]'
+                RS_UOPT=$(rs_ureplay)
+            fi
             ;;
         changed)
             if [ "$(rs_uwalk action)" = back ]; then
@@ -759,7 +776,7 @@ rs_ussd_reply() {
     [ "$_rsrl" -ge 1 ] || return 0
     # a file, not a pipe: the ending rs_ussd_text sets must stay in this shell
     rs_ussd_text >"$RS_U/text"
-    _rsrn=$(rs_pack "$_rsrl" "$RS_U/pack" "$RS_UEND" <"$RS_U/text")
+    _rsrn=$(rs_pack "$_rsrl" "$RS_U/pack" "$RS_UEND" "$RS_UOPT" <"$RS_U/text")
     _rsrn=${_rsrn%% *}
     _rsrp=1
     while [ "$_rsrp" -le "$_rsrn" ]; do

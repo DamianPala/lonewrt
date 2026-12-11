@@ -67,7 +67,8 @@ wait "$LAD" 2>/dev/null || :
 rm -f /tmp/wwan-recover.lock
 mark
 ussd "$A1" 'ussd 2'
-lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]" "the path stayed for the ussd sent again"
+lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]
+Next time in one SMS: ussd *100# 1 2" "the path stayed for the ussd sent again"
 # a wwan that does not go down (a pass of the watcher began before the hold): no step, the first step fails
 fresh
 : >"$U/ifdown-stuck"

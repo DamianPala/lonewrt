@@ -19,7 +19,7 @@ remote_on
 lw_net up down
 RS=/etc/lw-notify/sms-remote
 N='Home router'
-HELP_REMOTE='commands: status, reboot, forward on <min>, forward off, forward last <n>, sms <number> <text>, ussd <code>, ussd <choice>'
+HELP_REMOTE='commands: status, reboot, forward on <min>/off, forward last <n>, sms <number> <text>, ussd <code>/<choice>, data off/on'
 
 # a text that waited in the store at the first scan: neither a reply nor a run (R46e)
 sms_in 0 +48000000001 '11/07/26 10:00:00' 'ussd *123#'
@@ -177,7 +177,7 @@ sms_runs 'sms +123 Hi! (a+b)=c; 50% off, & <y> [z] {w} ~|^_#@' 123
 # --- R132a / R46: help lists the new commands, one SMS also with a name of 20 characters
 reply_is 'help' "$N $HELP_REMOTE"
 ts_on
-reply_is 'HELP' "$N commands: status, reboot, tailscale, forward on <min>, forward off, forward last <n>, sms <number> <text>, ussd <code>, ussd <choice>"
+reply_is 'HELP' "$N commands: status, reboot, tailscale, forward on <min>/off, forward last <n>, sms <number> <text>, ussd <code>/<choice>, data off/on"
 rm -f /usr/sbin/lw-tailscale
 uci -q set lonewrt.notify.router_name='12345678901234567890'
 uci -q commit lonewrt
@@ -186,7 +186,7 @@ n=$(sms_out)
 ts_on
 sms_cmd "$ADMIN" help
 lw_expect_eq "$(sms_out)" $((n + 1)) "help replies with a 20-character name and tailscale"
-lw_expect_eq "$(sms_body $((n + 1)) | wc -c | tr -d ' ')" 155 "length of the longest help reply, with the newline"
+lw_expect_eq "$(sms_body $((n + 1)) | wc -c | tr -d ' ')" 153 "length of the longest help reply, 152 and the newline (R132)"
 rm -f /usr/sbin/lw-tailscale
 uci -q set lonewrt.notify.router_name='Home router'
 uci -q commit lonewrt
@@ -360,7 +360,7 @@ for t in 'Sms Gate: use sms <number> <text>, the number with + and its country c
     'Ussd Box: a USSD code ends with #. Nothing sent.' \
     'Ussd Box: Box: is not a USSD choice. Nothing sent. Send one number, like ussd 2.' \
     'Ussd Box: send one number at a time, like ussd 2. Nothing sent.' \
-    'Sms Gate commands: status, reboot, forward on <min>, forward off, forward last <n>, sms <number> <text>, ussd <code>, ussd <choice>' \
+    'Sms Gate commands: status, reboot, forward on <min>/off, forward last <n>, sms <number> <text>, ussd <code>/<choice>, data off/on' \
     'Sms Abcdefghijklmnop commands: status, reboot, forward on <min>, forward off' \
     'Sms Home: use sms <number> <text>, the number with + and its country code, or a short number.'; do
     : >"$T/syslog"

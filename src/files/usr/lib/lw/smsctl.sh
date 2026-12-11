@@ -484,7 +484,7 @@ sc_run() {
                 _srt="$NT_NAME commands: status, reboot"
                 ! nt_ts_image || _srt="$_srt, tailscale"
                 [ "${NT_REMOTE:-0}" != 1 ] ||
-                    _srt="$_srt, forward on <min>, forward off, forward last <n>, sms <number> <text>, ussd <code>, ussd <choice>"
+                    _srt="$_srt, forward on <min>/off, forward last <n>, sms <number> <text>, ussd <code>/<choice>, data off/on"
                 ;;
         esac
         sc_reply "$_srn" "$_srt" || :

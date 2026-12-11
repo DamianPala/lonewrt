@@ -71,7 +71,8 @@ for part in ladder negotiating reserve bands wifi modemmode apn; do
     # the action is over: the same ussd walks the stored path
     mark
     ussd "$A1" 'ussd 2'
-    lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]" "$part: the path stayed for the ussd sent again"
+    lw_expect_eq "$(text_n 1)" "$N: Your bonus is 5 units. [end]
+Next time in one SMS: ussd *100# 1 2" "$part: the path stayed for the ussd sent again"
 
     # --- ends inside the wait: the walk goes on
     fresh

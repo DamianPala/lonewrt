@@ -70,7 +70,8 @@ lw_expect_eq "$(tail -n +$((M + 1)) "$T/sms-sent" | grep -c 'busy with a USSD me
 walking || lw_fail "the walk ended early"
 walk_wait
 expect_new 5 'the busy replies and the menu'
-lw_expect_eq "$(text_n 5)" "$N: Slow end [end]" "the walk ended on the right screen"
+lw_expect_eq "$(text_n 5)" "$N: Slow end [end]
+Next time in one SMS: ussd *122# 1 1 1 1 1 1 1" "the walk ended on the right screen"
 lw_expect_eq "$(steps_sent)" '*122# 1 1 1 1 1 1 1' "no step was lost or doubled"
 lw_expect_eq "$(zsets)" '1,0,0 6,0,0' "the mode went back"
 lw_expect_eq "$(grep -c 'lw-sms: remote: command .* busy\|lw-sms: remote: .* refused, a USSD walk runs' "$T/syslog")" 4 "the syslog entries of the busy commands"
