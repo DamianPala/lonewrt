@@ -53,6 +53,10 @@ for js in "$VIEW" "$WIDGET"; do
     ! grep -qE 'exec_direct|fs\.|require fs|rpc\.' "$js" || lw_fail "$js reads in a way of its own, not through lw/internet.js"
     grep -q "require lw.internet as lwi" "$js" || lw_fail "$js does not use lw/internet.js"
 done
+# R148, R110a: the program reads the flag only through lw_data_off (a damaged flag or a link is data on) and names no
+# file of the data-off state itself
+grep -q 'lw_data_off' "$PROG" || lw_fail "the program does not read the data-off state through lw_data_off"
+! grep -qE 'lw-data|LW_DATA' "$PROG" || lw_fail "the program names a file of the data-off state itself"
 cp -a "$SRC/." /
 rc=0
 LW_LINK_WALL=$T/wall "$ACT" state >/dev/null 2>&1 || rc=$?
@@ -91,7 +95,9 @@ for t in 'Internet status unavailable' "The router\\'s status cannot be read rig
     'Internet works, but slower (3G backup)' \
     'The router switches back to 4G by itself when it can.' \
     'The router could not reconnect by itself. If you are near it, unplug it for 10 seconds, then plug it back in.' \
-    'The router is trying to reconnect.' "' Nothing to do yet.'" "'Internet works'"; do
+    'The router is trying to reconnect.' "' Nothing to do yet.'" "'Internet works'" \
+    'Mobile data is off' 'It was turned off by SMS. Send data on from an admin number to turn it back on.' \
+    '4G off by SMS. Send data on from an admin number to turn it back on.' 'Chosen in LuCI. 4G off by SMS.'; do
     grep -qF -- "$t" "$LIB" || lw_fail "the shared words lack: $t"
 done
 for t in 'Connection' 'History' 'Firmware information' 'Last check at ' '. The router checks every 5 minutes; this page updates by itself.' \

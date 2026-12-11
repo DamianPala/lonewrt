@@ -47,6 +47,8 @@ var TXT = {
 var REFUSAL = {
 	unreadable: TXT.unreadable,
 	running: TXT.running,
+	/* R148b: data off by SMS with no backup network in use (owner, 2026-12-11) */
+	data_off: 'Mobile data is off.',
 	edge: TXT.edge,
 	edge_3g: TXT.edge_3g,
 	failure: TXT.failure,

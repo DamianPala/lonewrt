@@ -105,6 +105,7 @@ case_of() { # REASON TEXT
 }
 case_of unreadable "Speed test unavailable right now."
 case_of backup "Speed test unavailable right now."
+case_of data_off "Mobile data is off."
 case_of edge "Speed test unavailable on 2G."
 case_of edge_3g "Speed test unavailable on 3G."
 case_of failure "Reconnect to the internet to run a speed test."
@@ -129,6 +130,7 @@ refused() { # CODE TEXT
     expect "refused $1: no button, no wait" "$(btn)|$(has "$SEC [data-lw=testing]")" "none|false"
 }
 refused running "A speed test is already running."
+refused data_off "Mobile data is off."
 refused edge "Speed test unavailable on 2G."
 refused failure "Reconnect to the internet to run a speed test."
 refused no_signal "Available once the first check is done."

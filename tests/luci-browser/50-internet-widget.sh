@@ -62,6 +62,53 @@ expect "row 7: no sentence" "$(js 'document.querySelectorAll("[data-lw=state] [d
 expect "row 7: green" "$(cls)" "lwi-verdict lwi-ok"
 expect "every verdict marks its row" "$(js 'document.querySelector("[data-lw=verdict]").getAttribute("data-row")')" 7
 
+# --- the data-off row (R110, R110a, R148, R148f) ---------------------------------------------------------------------------------------
+OFFV="Mobile data is off"
+OFFD="It was turned off by SMS. Send data on from an admin number to turn it back on."
+NONE="{ at: 0, local: '', approx: false }"
+bkon() { echo "backup: { active: true, manual: $2, connected: true, ssid_hex: lwbHex($1), since: lwiSince('2027-01-15 07:50'), down: $NONE }"; }
+mount_widget "lwiBase(7, { data_off: true })"
+expect "R110: the data-off row" "$(q "$V")|$(q "$D")" "$OFFV|$OFFD"
+expect "R110: muted, as rows 1 and 2" "$(cls)" "lwi-verdict lwi-muted"
+expect "R110: it marks its row" "$(js 'document.querySelector("[data-lw=verdict]").getAttribute("data-row")')" data-off
+expect "R110: the link to the details stays" "$(has '[data-lw=details]')" true
+# R110a: it needs no status of the repair: none in this boot (row 2) and one older than 15 min (row 1) show it too
+mount_widget "lwiBase(2, { data_off: true })"
+expect "R110a: no status in this boot" "$(q "$V")" "$OFFV"
+mount_widget "lwiBase(1, { data_off: true })"
+expect "R110a: a status older than 15 min (row 1 of the program, data off)" "$(q "$V")|$(q "$D")" "$OFFV|$OFFD"
+# the order: row 1 (a file that cannot be read, no data_off), R128c, R128, the data-off row, R110d, rows 2 to 7
+mount_widget "lwiBase(1, { ok: false, failed: true })"
+expect "row 1 of a failed read has no data-off row" "$(q "$V")" "Internet status unavailable"
+mount_widget "lwiBase(1, { data_off: false })"
+expect "row 1 of an unreadable file stands where the program says data_off false" "$(q "$V")" "Internet status unavailable"
+for r in 3 4 5 6; do
+    mount_widget "lwiBase($r, { data_off: true, since: lwiSince('2027-01-15 07:43') })"
+    expect "the data-off row stands above row $r" "$(q "$V")" "$OFFV"
+done
+mount_widget "lwiBase(7, { data_off: true, lost: { active: true, newer: true, since: lwiSince('2027-01-15 07:58') } })"
+expect "the data-off row stands above R110d" "$(q "$V")" "$OFFV"
+mount_widget "lwiBase(7, { data_off: true, $(bkon "'Hotspot-Phone'" false) })"
+expect "R128 stands above the data-off row, with 4G off by SMS in place of 4G down since (R148f)" "$(q "$V")|$(q "$D")|$(cls)" "Internet works (backup Wi-Fi)|Through Hotspot-Phone. 4G off by SMS. Send data on from an admin number to turn it back on.|lwi-verdict lwi-warn"
+mount_widget "lwiBase(6, { data_off: true, since: lwiSince('2027-01-15 07:43'), $(bkon "'Hotspot-Phone'" false) })"
+expect "R128 with data off over row 6: no 4G down since time" "$(q "$D")" "Through Hotspot-Phone. 4G off by SMS. Send data on from an admin number to turn it back on."
+mount_widget "lwiBase(7, { data_off: true, $(bkon "'Hotspot-Phone'" true) })"
+expect "R131i, R148f: a network in manual use says 4G off by SMS, not 4G works too" "$(q "$D")" "Through Hotspot-Phone. Chosen in LuCI. 4G off by SMS."
+mount_widget "lwiBase(7, { data_off: true, $(bkon "'Hotspot-Phone'" false | sed 's/connected: true/connected: false/') })"
+expect "R128c stands above the data-off row" "$(q "$V")" "Backup Wi-Fi connection lost"
+mount_widget "lwiBase(7, { data_off: false, $(bkon "'Hotspot-Phone'" false) })"
+expect "data on: the old words of R128 stay" "$(q "$D")" "Through Hotspot-Phone. The router returns to 4G by itself."
+for bad in "'yes'" 1 '"true"' null; do
+    mount_widget "lwiBase(7, { data_off: $bad })"
+    expect "a data_off of $bad is not data off" "$(q "$V")" "Internet works"
+done
+mount_widget "lwiBase(7, { ok: false, failed: true, data_off: true })"
+expect "a failed read says nothing of data off" "$(q "$V")" "Internet status unavailable"
+widget_tick "lwiBase(7, { data_off: true })"
+expect "the next read shows the data-off row" "$(q "$V")" "$OFFV"
+widget_tick "lwiBase(7)"
+expect "and the read after data on takes it away" "$(q "$V")" "Internet works"
+
 # --- the link to the page, in every row ------------------------------------------------------------------------------
 for r in 1 2 3 4 5 6 7; do
     mount_widget "lwiBase($r)"
