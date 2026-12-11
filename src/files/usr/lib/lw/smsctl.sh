@@ -51,35 +51,57 @@ sc_is_admin() {
     return 1
 }
 
-# sc_fresh TIMESTAMP: the SMSC time ("MM/DD/YY hh:mm:ss", the router's zone) is at most NT_SMS_AGE
-# minutes before now (R46b, D65). With an NTP-synced clock it is also at most that far ahead; further
-# ahead means the clocks or zones disagree, so the age says nothing, and a time that cannot be read
-# is not fresh. Without NTP the clock is the one the router had at the boot, never ahead of the real
-# time, so an SMS older than the limit by that clock is certainly too old, while the bound towards
-# the future would refuse a fresh SMS: it is skipped, and a time that cannot be read is not judged.
-sc_fresh() {
+# sc_age_class TIMESTAMP: ok, age or future for the SMSC time ("MM/DD/YY hh:mm:ss", the router's
+# zone). ok is at most NT_SMS_AGE minutes before now (R46b, D65). With an NTP-synced clock it is also
+# at most that far ahead; further ahead (future) means the clocks or zones disagree, so the age says
+# nothing, and a time that cannot be read is too old (age). Without NTP the clock is the one the
+# router had at the boot, never ahead of the real time, so an SMS older than the limit by that clock
+# is certainly too old, while the bound towards the future would refuse a fresh SMS: it is skipped,
+# and a time that cannot be read is not judged.
+sc_age_class() {
     _scts=$(printf '%s\n' "$1" | awk '{ if (split($1, d, "/") == 3 && split($2, t, ":") == 3)
         printf "20%s-%s-%s %s:%s:%s\n", d[3], d[1], d[2], t[1], t[2], t[3] }')
-    if [ -z "$_scts" ]; then nt_clock_ok || return 0; return 1; fi
-    _sce=$(date -d "$_scts" +%s 2>/dev/null) || { nt_clock_ok || return 0; return 1; }
+    if [ -z "$_scts" ]; then
+        if nt_clock_ok; then echo age; else echo ok; fi
+        return 0
+    fi
+    _sce=$(date -d "$_scts" +%s 2>/dev/null) || {
+        if nt_clock_ok; then echo age; else echo ok; fi
+        return 0
+    }
     _sce=$(($(nt_wall) - _sce))
-    [ "$_sce" -le $((NT_SMS_AGE * 60)) ] || return 1
-    nt_clock_ok || return 0
-    [ "$_sce" -ge $((-NT_SMS_AGE * 60)) ]
+    if [ "$_sce" -gt $((NT_SMS_AGE * 60)) ]; then echo age; return 0; fi
+    if nt_clock_ok && [ "$_sce" -lt $((-NT_SMS_AGE * 60)) ]; then echo future; return 0; fi
+    echo ok
 }
+
+# sc_fresh TIMESTAMP: sc_age_class says ok (R46b, D65).
+sc_fresh() { [ "$(sc_age_class "$1")" = ok ]; }
 
 # sc_kind CONTENT: status, reboot or help for exactly that word (any case, spaces around it), and
 # tailscale in a tailscale image (R46), own for a text that starts with the router name, like our
-# replies (two routers must not answer each other forever), else other.
+# replies (two routers must not answer each other forever), else other. With remote SIM control on
+# (R132a) forward, sms or ussd for a text whose first word is that command, whatever follows (the
+# grammar is rs_run's), and own also for the shape of R132d.
 sc_kind() {
     _sck=$(printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/^ *//; s/ *$//')
+    if [ "${NT_REMOTE:-0}" = 1 ]; then
+        _scr=$(rs_kind "$_sck")
+        [ -z "$_scr" ] || { echo "$_scr"; return 0; }
+    fi
     case $(nt_lower "$_sck") in
         status) echo status ;;
         reboot) echo reboot ;;
         help) echo help ;;
         tailscale) if nt_ts_image; then echo tailscale; else echo other; fi ;;
         "$(nt_lower "$NT_NAME")"*) echo own ;;
-        *) if sc_other_reply "$(nt_lower "$_sck")"; then echo own; else echo other; fi ;;
+        *)
+            if sc_other_reply "$(nt_lower "$_sck")" || { [ "${NT_REMOTE:-0}" = 1 ] && rs_own "$_sck"; }; then
+                echo own
+            else
+                echo other
+            fi
+            ;;
     esac
 }
 
@@ -97,10 +119,12 @@ sc_other_reply() {
 }
 
 # sc_collect: the message in NT_FROM, NT_TS and NT_TEXT is a command of an admin: note it for
-# sc_run as "KIND NUMBER FLAG". NUMBER is where the reply goes: "+" and the admin number it matched,
+# sc_run as "KIND NUMBER FLAG N". NUMBER is where the reply goes: "+" and the admin number it matched,
 # also for a sender in national form: the installed sms_tool marks every number of 6 or more digits
-# as international (see nt_sms_send). FLAG says why a REBOOT is too old: start (found by the first scan of
-# this run of the service) or age (SMSC time); ok otherwise.
+# as international (see nt_sms_send). FLAG says why a REBOOT, an sms or a ussd is too old (R46b, R132c):
+# start (found by the first scan of this run of the service), age (SMSC time) or future (a time ahead
+# of an NTP-set clock, sms and ussd only); ok otherwise. N is only for forward, sms and ussd (R132):
+# the number of the file $NT_RUN/sc_txt.N that holds their text, which the note must not carry.
 sc_collect() {
     [ -n "$NT_ADMINS" ] || return 0
     sc_is_admin "$NT_FROM" || return 0
@@ -115,7 +139,19 @@ sc_collect() {
             _scf=age
         fi
     fi
-    echo "$_sck $_scn $_scf" >>"$SC_TODO"
+    _scx=
+    case $_sck in
+        sms | ussd)
+            if [ "$SC_OLD" = 1 ]; then _scf=start; else _scf=$(sc_age_class "$NT_TS"); fi
+            ;;
+    esac
+    case $_sck in
+        forward | sms | ussd)
+            _scx=$(($(grep -c '' "$SC_TODO" 2>/dev/null || :) + 1))
+            printf '%s' "$NT_TEXT" >"$NT_RUN/sc_txt.$_scx"
+            ;;
+    esac
+    echo "$_sck $_scn $_scf $_scx" >>"$SC_TODO"
 }
 
 # sc_used FILE: entries of FILE (one wall-clock time each) in the last SC_WINDOW seconds. A time in
@@ -414,8 +450,13 @@ sc_run() {
     # power cut after the reply to a restart command would run it again at the next start
     sync
     _srto=
-    while read -r _srk _srn _srf <&3; do
+    while read -r _srk _srn _srf _srx <&3; do
         case $_srk in
+            forward | sms | ussd | parts)
+                # remote SIM control: its own replies and counter (R137), apart from the 10 of R46c
+                rs_run "$_srk" "$_srn" "$_srf" "$_srx"
+                continue
+                ;;
             status) _srt=$(sc_status_text) ;;
             reboot)
                 sc_reboot_text "$_srf"
@@ -426,11 +467,13 @@ sc_run() {
             *)
                 _srt="$NT_NAME commands: status, reboot"
                 ! nt_ts_image || _srt="$_srt, tailscale"
+                [ "${NT_REMOTE:-0}" != 1 ] ||
+                    _srt="$_srt, forward on <min>, forward off, forward last <n>, sms <number> <text>, ussd <code>, ussd <choice>"
                 ;;
         esac
         sc_reply "$_srn" "$_srt" || :
     done 3<"$SC_TODO"
-    rm -f "$SC_TODO"
+    rm -f "$SC_TODO" "$NT_RUN"/sc_txt.*
     [ -z "$_srto" ] || sc_reboot "$_srto"
 }
 

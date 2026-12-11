@@ -56,8 +56,8 @@ lw_expect_eq "$(cat "$T/modem/zsnt")" 6,0,0 "modem mode"
 lw_expect_eq "$(uci get network.wwan.modes)" lte "network.wwan.modes"
 lw_expect_eq "$(cat "$T/sms-sent" 2>/dev/null)" "" "SMS sent for a command from before the start"
 
-# static: no interface or modem change, and the only SMS are the balance query of the preset and the replies to SMS
-# admins (R27, R46), both through nt_sms_send; the one restart command is the reboot invocation of
+# static: no interface or modem change, and the only SMS are the balance query of the preset, the replies to SMS
+# admins (R27, R46) and those of remote SIM control (R137, library remote.sh), all through nt_sms_send; the one restart command is the reboot invocation of
 # nt_rb_go in reboot.sh, which the tap handler of R45 and the SMS command of R46b call
 N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/etc/init.d/lw-notify /fw/src/files/etc/hotplug.d/iface/95-lw-notify
@@ -65,6 +65,7 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/usr/lib/lw/reboot.sh /fw/src/files/usr/lib/lw/names.sh /fw/src/files/usr/lib/lw/smsctl.sh
 /fw/src/files/usr/lib/lw/operators.sh /fw/src/files/usr/lib/lw/multipart.sh
 /fw/src/files/usr/lib/lw/presence.sh /fw/src/files/usr/lib/lw/botsetup.sh
+/fw/src/files/usr/lib/lw/remote.sh
 /fw/src/files/usr/sbin/lw-heartbeat"
 # (the hotplug's test of "$ACTION" = ifup is the only allowed mention of ifup)
 # shellcheck disable=SC2016  # literal $ACTION and $LW_AT_PORT in the patterns below
@@ -86,11 +87,15 @@ case $hits in
     /fw/src/files/usr/lib/lw/notify.sh:*'sms_tool -d "$LW_AT_PORT" send "$number" "$text"'*) ;;
     *) lw_fail "unexpected send: $hits" ;;
 esac
-# the callers of nt_sms_send: the balance query of the operator preset (R47), and the reply to the
-# sender of an admin's command
+# the callers of nt_sms_send: the balance query of the operator preset (R47), the reply to the
+# sender of an admin's command (R46), and the one send of remote SIM control (rs_xmit, R137), whose
+# replies, notices and forwarded SMS all go through it
 callers=$(grep -rnE '^[^#]*\bnt_sms_send\b' /fw/src/files | grep -v 'nt_sms_send() {' |
     sed 's/^[^:]*:[0-9]*: *//' | sort)
 # shellcheck disable=SC2016
 lw_expect_eq "$callers" 'nt_sms_send "$1" "$(sc_clean "$2")" && return 0
+nt_sms_send "$1" "$2" && return 0
 nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT" locked "$limit" || :' "callers of nt_sms_send"
+lw_expect_eq "$(grep -rlE '^[^#]*\bnt_sms_send\b' /fw/src/files | sort | sed 's|.*/||' | tr '\n' ' ')" \
+    'balance.sh notify.sh remote.sh smsctl.sh ' "files that call nt_sms_send"
 echo ok

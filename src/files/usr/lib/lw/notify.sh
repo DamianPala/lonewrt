@@ -152,7 +152,8 @@ nt_core() {
 
 # nt_config: token, chat, threshold, router name and the SMS admins from uci. NT_TG is 1 with both token and chat
 # (D43); NT_ADMINS lists the admin numbers as digits, space separated (R46). NT_SMS_AGE and
-# NT_SMS_DAY are the REBOOT limits of R46b (minutes, restarts per day). Fails when neither channel
+# NT_SMS_DAY are the REBOOT limits of R46b (minutes, restarts per day); NT_REMOTE is 1 when remote
+# SIM control is on (R132a). Fails when neither channel
 # is on, so the service does nothing at all (R38a, R46d). An entry with fewer than 6 digits is
 # dropped (it could only match a short code such as 1466); one with 6 or 7 is kept, though no
 # sender can match it (the sender needs 8 digits), so the init script and this test agree.
@@ -173,6 +174,9 @@ nt_config() {
     done
     NT_SMS_AGE=$(nt_posint "$(uci -q get lonewrt.notify.sms_reboot_max_age)" 10)
     NT_SMS_DAY=$(nt_posint "$(uci -q get lonewrt.notify.sms_reboot_max_day)" 5)
+    # R132a: remote SIM control needs SMS control (an admin) and the profile's SMS_REMOTE_SIM
+    NT_REMOTE=0
+    [ -z "$NT_ADMINS" ] || [ "$(uci -q get lonewrt.notify.sms_remote_sim)" != 1 ] || NT_REMOTE=1
     [ "$NT_TG" = 1 ] || [ -n "$NT_ADMINS" ]
 }
 
@@ -1148,7 +1152,7 @@ nt_absorb() {
     if [ "$_first" = 1 ] || [ -s "$_keys.new" ]; then
         # without the seen list on flash a command would run again after a restart, and the next
         # scan must still count as the first one (R46b)
-        lw_write_atomic "$NT_DIR/seen" <"$_seen" || { rm -f "$NT_RUN/sc_todo"; _scan=0; }
+        lw_write_atomic "$NT_DIR/seen" <"$_seen" || { rm -f "$NT_RUN/sc_todo" "$NT_RUN"/sc_txt.*; _scan=0; }
     fi
     [ "$_scan" = 0 ] || : >"$NT_RUN/sc_scanned"
     rm -rf "$_keys" "$_seen" "$_keys.new" "$NT_RUN/msgs" "$NT_MP"

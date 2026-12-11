@@ -114,7 +114,9 @@ nt_mp_flush() {
             continue
         fi
         # without a chat (SMS control alone) there is nothing to forward; a command never comes from
-        # parts (R34g), so the parts are just handled
+        # parts (R34g), so the parts are just handled; but an admin who sends an sms or a ussd in
+        # parts is told so (R132e)
+        rs_parts_note
         if [ "$NT_TG" = 1 ] && ! nt_in_queue "$NT_MP_KEY"; then
             nt_enqueue "$NT_MP_KEY" "$(nt_format)"
         fi

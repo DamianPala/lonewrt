@@ -1,5 +1,6 @@
-# R27: no script of the image sends SMS or USSD except the preset's balance query and the replies
-# to admins. R12c: none runs uqmi. R12: none uses the LuCI port or modemband.sh. Checked on the
+# R27: no script of the image sends SMS or USSD except the preset's balance query, the replies to
+# admins and the SMS of remote SIM control (R137, remote.sh, which sends only through nt_sms_send
+# and so never names the tool). R12c: none runs uqmi. R12: none uses the LuCI port or modemband.sh. Checked on the
 # modem scripts and, for R27, on the whole overlay.
 # shellcheck source=tests/lib.sh
 . /fw/tests/lib.sh
@@ -15,6 +16,9 @@ hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' "$F" || :)
 # shellcheck disable=SC2016  # literal $LW_AT_PORT of the source line
 send=$(grep -Hn 'sms_tool -d "$LW_AT_PORT" send "$number" "$text"' "$F/usr/lib/lw/notify.sh" || :)
 [ -z "$hits" ] || [ "$hits" = "$send" ] || lw_fail "R27: send or USSD: $hits"
+# the library of remote SIM control holds no send line of its own and no modem command (R27, R138
+# belongs to the walk script of a later slice, which this check does not yet name)
+! grep -nE '^[^#]*(sms_tool|AT\+|ttyUSB)' "$F/usr/lib/lw/remote.sh" || lw_fail "R27: remote.sh talks to the modem"
 # shellcheck disable=SC2086
 ! grep -nE '^[^#]*\buqmi\b' $MINE || lw_fail "R12c: uqmi"
 # shellcheck disable=SC2086

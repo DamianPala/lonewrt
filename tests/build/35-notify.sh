@@ -67,6 +67,12 @@ grep -qx "P_SMS_ADMINS=''" "$D/$UD" || fail "generic zz-lw-config has a value fo
 grep -qF 'set_or_delete lonewrt.notify.sms_admins "$P_SMS_ADMINS"' "$D/$UD" ||
     fail "zz-lw-config does not write lonewrt.notify.sms_admins"
 
+# R132a: remote SIM control is off in the generic overlay and reaches uci; the full profile has it on
+grep -qx "P_SMS_REMOTE_SIM='0'" "$D/$UD" || fail "generic zz-lw-config: remote SIM control is not 0"
+# shellcheck disable=SC2016  # the $ belongs to the script under test
+grep -qF 'uci set lonewrt.notify.sms_remote_sim="$P_SMS_REMOTE_SIM"' "$D/$UD" ||
+    fail "zz-lw-config does not write lonewrt.notify.sms_remote_sim"
+
 # R46b: the REBOOT limits are in every overlay with the profile's value (the generic ones are the
 # defaults) and zz-lw-config puts them into uci
 grep -qx "P_SMS_REBOOT_MAX_AGE_MIN='10'" "$D/$UD" || fail "generic zz-lw-config: REBOOT age"
@@ -84,6 +90,7 @@ grep -qx "P_SMS_REBOOT_MAX_AGE_MIN='15'" "$R/$UD" || fail "full zz-lw-config lac
 grep -qx "P_SMS_REBOOT_MAX_PER_DAY='3'" "$R/$UD" || fail "full zz-lw-config lacks the REBOOT limit"
 grep -qxF "P_SMS_ADMINS='+15550100123,15550100456'" "$R/$UD" ||
     fail "full zz-lw-config lacks the SMS admins"
+grep -qxF "P_SMS_REMOTE_SIM='1'" "$R/$UD" || fail "full zz-lw-config lacks SMS_REMOTE_SIM"
 ! grep -qF 15550100123 "$SCRATCH/fake-full.err" "$R/$CRON" ||
     fail "the SMS admins leaked to the notes or the crontab"
 grep -qxF "$BALANCE" "$R/$CRON" || fail "full crontab lacks the balance cron line"

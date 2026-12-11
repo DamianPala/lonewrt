@@ -47,6 +47,8 @@ umask 077
 . /usr/lib/lw/names.sh
 # shellcheck source=src/files/usr/lib/lw/smsctl.sh
 . /usr/lib/lw/smsctl.sh
+# shellcheck source=src/files/usr/lib/lw/remote.sh
+. /usr/lib/lw/remote.sh
 # shellcheck source=src/files/usr/lib/lw/presence.sh
 . /usr/lib/lw/presence.sh
 # shellcheck source=src/files/usr/lib/lw/botsetup.sh
@@ -672,7 +674,7 @@ nt_run() {
     nt_st_kill
     NT_ST_WATCH=$$
     rm -f "$NT_RUN/offset" "$NT_RUN/next_inbox" "$NT_RUN/need_recv" "$NT_RUN/count" \
-        "$NT_RUN/sc_todo" "$NT_RUN/sc_scanned" "$NT_RUN/botname" "$NT_RUN/mccmnc" \
+        "$NT_RUN/sc_todo" "$NT_RUN"/sc_txt.* "$NT_RUN/sc_scanned" "$NT_RUN/botname" "$NT_RUN/mccmnc" \
         "$NT_RUN/mccmnc_try" "$NT_RUN/preset_bad" "$NT_RUN/mp_due" "$NT_RUN"/bs_*
     rm -rf "$NT_RUN/mp_first" "$NT_RUN/langmiss"
     # a restart question of the previous run has no buttons that work any more

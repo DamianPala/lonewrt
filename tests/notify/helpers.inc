@@ -185,6 +185,11 @@ admins_set() {
     uci -q commit lonewrt
 }
 
+# remote_on / remote_off: the profile's SMS_REMOTE_SIM (R132a) as the image's first boot writes it to
+# uci; without admins it does nothing either way
+remote_on() { uci -q set lonewrt.notify.sms_remote_sim=1; uci -q commit lonewrt; }
+remote_off() { uci -q set lonewrt.notify.sms_remote_sim=0; uci -q commit lonewrt; }
+
 # sms_cmd SENDER TEXT [TIMESTAMP]: a new SMS arrives in the store and two passes read it (the
 # count, then the list), so a command is answered when this returns. The store indexes run on. The
 # default time is 11:21:00, a minute after the test clock starts.
