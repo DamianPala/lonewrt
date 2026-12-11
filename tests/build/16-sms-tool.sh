@@ -7,7 +7,8 @@ mapfile -t rows < <(awk '$1 == "extra" && $3 ~ /\/sms-tool-/ {print}' "$FW/deps.
 [ "${#rows[@]}" = 1 ] || fail "R138b: expected one sms-tool extra pin"
 read -r _ sum path url <<<"${rows[0]}"
 file=${path##*/}
-[ "$url" = "https://github.com/DamianPala/lonewrt/releases/download/sms-tool-6d84013/$file" ] ||
+# GitHub stores an uploaded asset with the ~ of its name turned into a dot
+[ "$url" = "https://github.com/DamianPala/lonewrt/releases/download/sms-tool-6d84013/${file//\~/.}" ] ||
     fail "R138b: sms-tool must use the project release asset"
 [ "$(sha256sum "$LW_WORK/$path" | cut -d' ' -f1)" = "$sum" ] ||
     fail "R138b: cached sms-tool differs from deps.lst (run tools/build-sms-tool.sh)"
