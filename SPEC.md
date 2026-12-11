@@ -1,6 +1,6 @@
 # lonewrt: spec
 
-Revision 2026-12-11.13 · code 474e4b8 · format spec-writing 0.9
+Revision 2026-12-11.14 · code 474e4b8 · format spec-writing 0.9
 
 ## Problem
 
@@ -186,7 +186,7 @@ The numbers of the profile's SMS admin list can then use the router's SIM by SMS
 `ussd` opens the operator's USSD menu, the numbered list a code like `*111#` shows on a phone, and sends each screen back as an SMS.
 
 `data off` keeps the router from opening a mobile data connection, also through restarts, until `data on`; a flash or a reset turns data on again.
-SMS, forwarding, `sms`, `ussd` and `status` still work and the link repair restarts nothing, while the bot, WireGuard and Tailscale are out of reach unless a backup Wi-Fi network is in use.
+SMS, forwarding, `sms`, `ussd` and `status` still work and the link repair restarts nothing, and a saved backup Wi-Fi network is used as in an outage, so the bot, WireGuard and Tailscale stay in reach only when there is one.
 It is for topping up a SIM with no package: otherwise the router goes online as soon as the credit is there, and the flat's devices spend it at the price per MB before the package is bought.
 
 The network closes a USSD menu within about a minute, and an SMS there and back takes longer, so the router keeps no menu open between the owner's messages.
@@ -243,7 +243,6 @@ Thu Jan  9 11:40:01 2025 daemon.notice wwan-recover: online on LTE, failure over
 
 ## Open
 
-- **O78 Backup Wi-Fi while data is off:** whether the router uses a saved backup network (R118) by itself while data is off, since that costs no SIM credit. Proposal: yes, by its own rules, as when LTE gives no internet. Until decided, data off counts as no failure, so the router starts no backup network by itself while data is off, a click in LuCI still starts one (R131), and a backup network already in use when `data off` comes stays in use.
 - **O76 Separate admin list for `sms` and `ussd`:** a second list beside `SMS_ADMINS`, so some numbers keep only `status` and `reboot`; declined (owner, 2026-12-10).
 - **O75 Acceptance on a second operator:** step 3 of point 23 also on a SIM of a second operator; declined for now, because no such SIM is at hand (owner, 2026-12-10).
 - **O52 Open networks:** refuse open networks as backup networks in the first version; declined.
@@ -1690,10 +1689,12 @@ The expected checks below need the stand-in modem of `tests/stubs/` to answer US
   - *cmd* `tests/rootfs/run.sh tests/notify/remote-data.sh` prints `ok` (expected)
   - *scenario* given a SIM topped up with no package and the flat's devices online, when `data off` comes, then within 60 s `wwan` is down, after a restart of the router it is still down, and the balance query (R35) still gets its answer
   - **R148a:** `data on` ends it within 60 s with the reply `<name>: data on, internet in about 2 min.`, and internet works within 2 min when the operator gives it. The link repair starts afresh, as after a start: a failure from before `data off` is forgotten (R21d), and for 2 min after `data on` watchcat and the recovery ladder wait as after a walk (R136a, R136f). A `data on` while data is on, and a `data off` while it is off, change nothing and get the same reply.
-  - **R148b:** While data is off, nothing on the router starts a data call or acts on the missing internet: netifd and the Auto-APN worker (R13b) start no setup of `wwan`, and the link repair (watchcat, R14; the recovery ladder with its EDGE fallback and LTE probe, R15 to R23), LTE quality's band changes and the session watcher (R49a) take no action and count nothing, as in the hold of a walk (R136a) but with no time limit, and a skipped ladder cycle logs that data is off. `data off` sets this hold before it takes `wwan` down, as a walk does, so a ladder cycle already running restarts nothing after it (D476). A walk while data is off leaves `wwan` down at its end (R136a). Backup Wi-Fi while data is off is open (O78) (D477).
-  - **R148c:** While data is off, SMS control, remote SIM control, forwarding and the balance query (R35, R113a) work. Unless a backup Wi-Fi network is in use (R127d, O78), the SMS `status` reply opens `<name>: data off by SMS, send data on to turn internet back on.` followed by the signal and the last balance as in the status reply (R46a), with no repair step and no backup line. The Overview widget (R110) shows the data-off row.
+  - **R148b:** While data is off, nothing on the router starts a data call or acts on the missing internet: netifd and the Auto-APN worker (R13b) start no setup of `wwan`, and the link repair (watchcat, R14; the recovery ladder with its EDGE fallback and LTE probe, R15 to R23), LTE quality's band changes and the session watcher (R49a) take no action and count nothing, as in the hold of a walk (R136a) but with no time limit, and a skipped ladder cycle logs that data is off. `data off` sets this hold before it takes `wwan` down, as a walk does, so a ladder cycle already running restarts nothing after it (D476). A walk while data is off leaves `wwan` down at its end (R136a). (D477)
+  - **R148c:** While data is off, SMS control, remote SIM control, forwarding and the balance query (R35, R113a) work. Unless a backup Wi-Fi network is in use (R127d, R148f), the SMS `status` reply opens `<name>: data off by SMS, send data on to turn internet back on.` followed by the signal and the last balance as in the status reply (R46a), with no repair step and no backup line. The Overview widget (R110) shows the data-off row.
   - **R148d:** `data off` has no age check, like `forward`; `data on` has the age and start rules of `sms` and `ussd` (R132c), so a `data on` that waited does not turn data on after a later `data off`. Both run also past the daily limit (R137), then with no reply, and their replies count toward the 30 (D479).
   - **R148e:** Each `data off` and `data on` gives one `lw-sms` syslog entry with the last 3 digits of the admin number and the state after it (R137b).
+  - **R148f:** While data is off, backup Wi-Fi acts as in a failure: from the second cycle of the link repair after `data off` the router tries the saved networks (R122) and keeps one in use under the backup rules (R122 to R131k), while cellular stays held (R148b); a backup network already in use when `data off` comes stays in use. Its messages and rows say `4G off by SMS` in place of `4G down since <time>` (R127, R127c, R127d, R128). After `data on` it leaves under the return rule (R126) (D480).
+    - *scenario* given a saved backup network and data on with LTE working, when `data off` comes, then within two cycles of the link repair the router uses that network, the chat gets `🟠 Internet via backup Wi-Fi` with `4G off by SMS`, and after `data on` and LTE back it leaves it (expected)
 
 ### Change guard
 
@@ -1988,6 +1989,7 @@ The guard is **armed** from a `start` that succeeds until `ok`, `undo` or puttin
 | D476 | A walk or `data off` sets its hold first and then waits for the ladder's lock; the ladder reads the hold under its lock (R136a, R148b) | a ladder cycle that checked before the hold and took its lock after it would restart the modem in the middle of a paid walk or after `data off`; the order closes that window, as the IPv4 reservation of R49j does | 2026-12-11 main session, S4a review |
 | D477 | Data off only by an admin's SMS, never by the router itself on a used-up package (R148, R148b) | nothing the router sees tells internet on a package from internet paid by the MB from the credit, and a wrong guess either spends the credit or leaves the flat offline | 2026-12-11 owner |
 | D478 | The reply that ends a path gives the path as one SMS (R135i) | a package found by walking the menu is bought again next season with one SMS | 2026-12-11 owner |
+| D480 | Backup Wi-Fi by itself while data is off (R148f) | it costs no SIM credit and keeps the bot, WireGuard and Tailscale in reach while data is off | 2026-12-11 owner |
 | D479 | `data off` with no age check, `data on` with it, both past the daily limit (R148d) | a `data off` that waited, or came after the 30th SMS, must still protect the credit, while a `data on` that waited could undo a later `data off` | 2026-12-11 delegated |
 | D455 | A walk uses 2G only, with no try in 3G (R136e) | a 3G try is untested: on the one operator tried, 3G-only mode did not register within 25 s (measured: one MF289F, 2026-12-10, one try) | 2026-12-10 owner |
 
@@ -2300,4 +2302,4 @@ A private image is accepted after points 1 to 4 and 6, the generic image after p
 - Two working uplinks for hours (R124, R131f): both links up was seen only for minutes on rh's IPv4-only session (rh, 2026-12-07); a session with IPv6 or IPv6 only (CLAT, R76) next to manual use, the withdrawal of the LAN's IPv6 (R124) on such a session, and LTE quality (R93) judging a link that carries little, are not tried. Next check: an evening of manual use on rh with LTE quality on, then the same with an IPv6 SIM.
 - A sign-in page in practice (R122a): the 204 check is read from the address's answer on an open internet, not from a network with a sign-in page. Next check: by hand on a network with a sign-in page (a hotel or a café).
 
-IDs used: up to R148, D479, O78
+IDs used: up to R148f, D480, O78
