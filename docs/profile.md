@@ -44,10 +44,11 @@ A missing required key, an unknown key, a key given twice, an empty value where 
 | `PRESENCE` | `on` or `off`, exactly: whether the router records when the devices of the flat are home (SPEC R84). The first start stores it as the router's own switch, which LuCI changes afterwards; a flash that keeps settings keeps the router's switch. Every backup of the settings (`sysupgrade -b`, LuCI's backup) holds the presence history (SPEC R92); `sysupgrade -n` and a button reset start without it | not allowed |
 | `HC_PING_URL` | `https` ping address of a healthchecks.io check, called every 5 minutes; set up the check and its alarm as in [The offline alarm](#the-offline-alarm) | no heartbeat |
 | `OP_MCCMNC`, `OP_NAME`, `OP_CURRENCY`, `OP_BALANCE_QUERY_NUMBER`, `OP_BALANCE_QUERY_TEXT`, `OP_BALANCE_REPLY_FROM`, `OP_BALANCE_REPLY_PATTERN`, `OP_SHORT_CODES` | a balance check for an operator the image has no preset for: the first 5 digits of the SIM's IMSI, and the operator's balance query and reply. Set all of them or none; only `OP_SHORT_CODES` may stay empty. The values and the build's check are in [operators.md](operators.md) | only the image's preset (`29702`, Telekom Montenegro) |
-| `SMS_ADMINS` | phone numbers that may control the router by SMS (`status`, `reboot`, `help`), comma list in international form, e.g. `+15550100123,15550100456`, see [SMS control](#sms-control) | no SMS control |
-| `SMS_REBOOT_MAX_AGE_MIN` | an SMS `reboot` older than this many minutes is refused, see [SMS control](#sms-control); `1` to `9999`, `generic.conf` has `10` | not allowed |
+| `SMS_ADMINS` | phone numbers that may control the router by SMS (`status`, `reboot`, `help`, plus remote commands when enabled), comma list in international form, e.g. `+15550100123,15550100456`, see [SMS control](#sms-control) | no SMS control |
+| `SMS_REBOOT_MAX_AGE_MIN` | an SMS `reboot`, `sms`, `ussd` or `data on` older than this many minutes is refused, see [SMS control](#sms-control); `1` to `9999`, `generic.conf` has `10` | not allowed |
 | `SMS_REBOOT_MAX_PER_DAY` | at most this many restarts by SMS in 24 h; `1` to `9999`, `generic.conf` has `5` | not allowed |
 | `ROUTER_NAME` | the router's name at the start of its SMS replies (`<name>: internet OK ...`), so a reply that reaches another router running this image is not answered back; 1 to 20 ASCII letters, digits, spaces and `-`, starting with a letter or digit, e.g. `Home 2-b` | not allowed |
+| `SMS_REMOTE_SIM` | `0` (default): off; `1`: let admin numbers forward and send SMS, use USSD menus and turn mobile data off/on, see [SMS control](#sms-control) | not allowed; an older profile without the key builds with `0` and a warning |
 | `LINK_RESTART_AFTER_S` | seconds without an answer to the pings after which the router restarts its mobile connection, see [Link restart](#link-restart); `120` to `900`, `generic.conf` has `120` | not allowed |
 | `LOG_LEVEL` | `info` or `debug`; `debug` is for a test period, see [Log level](#log-level) | not allowed |
 
@@ -102,10 +103,76 @@ This key has not been tried on a card with a PIN yet.
 
 Each number of `SMS_ADMINS` is an optional `+` and 6 to 15 digits, no spaces.
 Write the numbers in international form; a sender in national form (`0...`) still matches by its last 8 or more digits.
-The commands are read in any case (`status`, `STATUS`).
+Commands work in any letter case (`status`, `STATUS`).
+Send them to the router's SIM from an admin phone.
+`status` asks for the connection, signal and last known balance; `reboot` restarts the router (at most `SMS_REBOOT_MAX_PER_DAY` times in 24 hours, 5 by default); `help` lists the commands.
+An image with Tailscale also accepts `tailscale` for its sign-in link and status.
 
-A `reboot` is refused when its SMS is older than `SMS_REBOOT_MAX_AGE_MIN` minutes, with or without a synced clock.
-The time stamp of the SMS centre is read as the router's local time, so an admin number whose SMS centre stamps in another time zone cannot restart by SMS (`status` still works).
+Set `SMS_REMOTE_SIM='1'` to enable these extra commands; it is off by default.
+The build warns and leaves it off when an older profile has no such key, and warns when it is on without an `SMS_ADMINS` number.
+With it on, the first word of `ROUTER_NAME` cannot be `forward`, `sms`, `ussd` or `data`.
+
+| SMS to send | What happens |
+|---|---|
+| `forward on` or `forward on <minutes>` | Forward new SMS to your admin phone for 30 minutes, or 1 to 240 minutes of your choice. |
+| `forward off` | End that forwarding. A reply window opened by `sms` or `ussd` still runs to its end. |
+| `forward` | Show whether forwarding is on, the minutes left, the last 3 digits of its phone number and the SMS left today. |
+| `forward last` or `forward last <n>` | Send the newest 3 SMS already on the SIM, or 1 to 5 of your choice, oldest first; leave forwarding unchanged. |
+| `sms <number> <text>` | Send the text to a short number or a number with `+` and its country code, then forward replies to your phone. |
+| `ussd <code> [<choice> ...]` | Start the operator's menu, optionally walking several choices in one SMS, for example `ussd *111# 3 2 1`. |
+| `ussd <choice>` | Choose one option in your open menu, for example `ussd 2`. |
+| `ussd back` | Go back one screen without sending the last choice again. |
+| `data off` | Stop mobile data until an admin sends `data on`, even through router restarts. SMS commands still work. |
+| `data on` | Turn mobile data back on; internet should work in about 2 minutes if the SIM has a working package. |
+
+**Costs and access.** The router checks only the sender's number, with no PIN.
+Someone who forges an admin number can spend the SIM's credit, add to a postpaid bill, or turn mobile data off until an admin sends `data on`.
+Outgoing SMS cost what your operator charges, including SMS to your admin phone; premium numbers, international SMS and bought packages can cost more.
+Try the commands once while you are at the router before relying on them from afar.
+These commands work by SMS only, without internet; the Telegram bot cannot run them.
+
+**Forwarding and limits.** Forwarded SMS go only to the admin phone that asked, never to a number typed in a command.
+`sms` and `ussd` send the operator's replies to that admin from their start until 10 minutes after they finish, then any earlier forwarding resumes if its time has not passed.
+Another admin's command can move forwarding to their phone; the previous phone gets a notice.
+The router sends at most 30 remote-control SMS in a rolling 24 hours, including outgoing messages, replies and each part of a long reply.
+At most 20 are ordinary forwarded SMS; `forward last` and replies forwarded in the 10-minute window count only toward the 30, leaving room for a purchase after ordinary forwarding stops.
+At 20 ordinary forwarded SMS, ordinary forwarding ends; at 30, all forwarding ends.
+Each limit gives one extra notice outside the count.
+At 30, remote commands stop until room returns, except `data off` and `data on`, which still run but give no reply.
+`sms` and `ussd` run only while enough SMS are left for their replies; otherwise the reply says how many are left and nothing is sent.
+The count and forwarding survive a restart; an open USSD menu does not.
+
+**Age and message size.** `reboot`, `sms`, `ussd` and `data on` are refused when older than `SMS_REBOOT_MAX_AGE_MIN` minutes (10 by default), with or without a synced clock, or when already waiting as the SMS service starts.
+With a synced clock, a missing time or a time more than that many minutes in the future is refused too.
+`forward` and `data off` have no age check.
+The SMS centre's time stamp is read as the router's local time; a different time zone can make a fresh command fail the age check.
+An `sms` or `ussd` command must fit in one SMS.
+The text sent with `sms` uses letters without accents, digits and common signs, without backticks; the number has 3 to 15 digits, and 6 or more digits need `+` and the country code.
+A long reply or forwarded text can use up to 3 SMS and be cut short.
+
+**USSD menus.** A code starts with `*` or `#`, ends with `#` and contains only digits, `*` and `#`.
+Each walk briefly switches the modem to 2G and stops mobile internet for about a minute, longer for a longer path; allow a few minutes for the answer.
+Where the operator has switched 2G off, `ussd` does not work; `sms` and `forward` still do.
+Commands sent during a walk get a busy reply; send them again a few minutes later.
+The router starts again from the code for each choice and checks the earlier screens; if a screen changed, it stops and shows that screen so you can choose again.
+A path has at most 8 steps, including the code, and closes 10 minutes after its last walk, at a restart or at `[end]`.
+A next choice replays earlier choices, including a purchase if the operator kept its menu open; use `ussd back` to avoid repeating the last choice.
+If a walk is cut short, check the balance before sending it again, because a purchase may already have gone through.
+When a path with a choice ends at `[end]`, the reply adds the line `Next time in one SMS: ussd <code> <choice> ...` (left out when that command would be longer than 80 characters).
+Keep that line to repeat the path next season, after checking the operator's current offer.
+
+**Starting a new season.** Keep new credit from being spent on mobile data before you buy a package:
+
+1. Send `data off` before topping up. With no credit, its reply may not arrive.
+2. Top up the SIM, then send `status` and check that it says data is off.
+3. Buy a package with the operator's `ussd` code or `sms` keyword. The SIM's replies come to your phone.
+4. Check the balance with `sms <number> <text>` using your operator's balance query. If it matches the operator preset, it also updates the balance shown by `status`.
+5. Send `data on` and allow about 2 minutes for internet to return.
+
+While data is off, the router can use a saved backup Wi-Fi network; mobile data stays off.
+Without one, the Telegram bot, WireGuard and Tailscale cannot reach the router until `data on`; SMS commands still work.
+A flash (even with kept settings) or a button reset starts with mobile data on.
+The router never turns data off by itself when a package runs out.
 
 ## Link restart
 

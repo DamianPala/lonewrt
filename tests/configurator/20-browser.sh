@@ -135,6 +135,7 @@ expect "ROOT_PASSWORD_HASH note (the note stands once, at ROOT_PASSWORD)" "$(at_
 save_to "$P/cfg.conf"
 expect "saved file name" "$(js 'window.__saved.join(",")')" router.conf
 diff <(kv "$FW/profiles/generic.conf") <(kv "$P/cfg.conf") >"$SCRATCH/diff" || fail "R56a: the unchanged form differs from generic.conf: $(head -n 3 "$SCRATCH/diff")"
+grep -qx "SMS_REMOTE_SIM='0'" "$P/cfg.conf" || fail "R56a: remote SIM control must default to off"
 render_ok cfg
 
 # R56b, R57: the run fixture typed in: nothing marked, no note, the text equals the fixture
@@ -148,6 +149,12 @@ expect "no LOG_LEVEL note on the fixture" "$(at_key LOG_LEVEL note)" 0
 diff <(grep -E '^[A-Z]' "$FILLED") <(out_text) >"$SCRATCH/diff" || fail "R56b: the text differs from the fixture: $(head -n 3 "$SCRATCH/diff")"
 save_to "$P/typed.conf"
 render_ok typed
+
+ab select '#f-SMS_REMOTE_SIM' 1 >/dev/null
+save_to "$P/remote.conf"
+grep -qx "SMS_REMOTE_SIM='1'" "$P/remote.conf" || fail "R56b: remote SIM choice not exported"
+render_ok remote
+ab select '#f-SMS_REMOTE_SIM' 0 >/dev/null
 
 # R57a: an emptied WIFI_KEY or both root keys: a note, the text still made
 ab fill '#f-WIFI_KEY' '' >/dev/null
@@ -205,22 +212,24 @@ for entry in "${EMPTY_OK[@]}"; do
     esac
 done
 
-# R56d: a profile of the previous release (no SSH_KEYS, a key since removed, CRLF, comments, a blank
-# line), loaded from the text and from a file
+# R56d: an older profile (no SSH_KEYS or SMS_REMOTE_SIM, a removed key, CRLF, comments,
+# a blank line), loaded from the text and from a file
 OLD=$SCRATCH/my-old.conf
 {
     printf '# saved by an older release\r\n\r\n'
-    grep -E '^[A-Z]' "$FILLED" | grep -v '^SSH_KEYS=' | sed 's/$/\r/'
+    grep -E '^[A-Z]' "$FILLED" | grep -vE '^(SSH_KEYS|SMS_REMOTE_SIM)=' | sed 's/$/\r/'
     printf "OLD_REMOVED_KEY_Q7X9='gone'\r\n"
 } >"$OLD"
 EXPECTED=$SCRATCH/expected-old.conf
-sed "s/^SSH_KEYS=.*/SSH_KEYS=''/" "$FILLED" >"$EXPECTED"
+sed -e "s/^SSH_KEYS=.*/SSH_KEYS=''/" -e "s/^SMS_REMOTE_SIM=.*/SMS_REMOTE_SIM='0'/" "$FILLED" >"$EXPECTED"
 ab click '#reset-btn' >/dev/null
 js "document.getElementById('load-text').value = $(jq -Rs . <"$OLD"); 'ok'" >/dev/null
 ab click '#load-btn' >/dev/null
 diff <(grep -E '^[A-Z]' "$EXPECTED") <(out_text) >"$SCRATCH/diff" || fail "R56d: loaded values differ: $(head -n 3 "$SCRATCH/diff")"
-expect "new marks" "$(visible '[data-key] .new')" 1
+expect "new marks" "$(visible '[data-key] .new')" 2
 expect "SSH_KEYS new" "$(at_key SSH_KEYS new)" 1
+expect "SMS_REMOTE_SIM new" "$(at_key SMS_REMOTE_SIM new)" 1
+expect "older profile keeps remote SIM control off" "$(js 'document.getElementById("f-SMS_REMOTE_SIM").value')" 0
 report=$(js 'document.getElementById("load-report").textContent')
 grep -q 'OLD_REMOVED_KEY_Q7X9' <<<"$report" || fail "R56d: the removed key is not named: $report"
 grep -qi 'left out' <<<"$report" || fail "R56d: no 'left out' in the report: $report"
@@ -240,7 +249,7 @@ grep -q 'Nothing loaded' <(js 'document.getElementById("load-report").textConten
 # A field with `when` appears with its condition and stays while it holds a value of its own; the
 # two root keys hide each other
 ab click '#reset-btn' >/dev/null
-for key in WG_PRIVATE_KEY WG_KEEPALIVE WWAN_AUTH WWAN_PASSWORD LOW_BALANCE BOT_LANG BOT_THEME SMS_REBOOT_MAX_AGE_MIN ROUTER_NAME; do
+for key in WG_PRIVATE_KEY WG_KEEPALIVE WWAN_AUTH WWAN_PASSWORD LOW_BALANCE BOT_LANG BOT_THEME SMS_REBOOT_MAX_AGE_MIN SMS_REMOTE_SIM ROUTER_NAME; do
     expect "$key hidden on the defaults" "$(visible "[data-key=$key]")" 0
 done
 ab select '#f-WG_ENABLED' 1 >/dev/null
@@ -275,7 +284,8 @@ grep -qx "BOT_LANG='pl'" <<<"$(out_text)" || fail "R56j: no BOT_LANG line for pl
 grep -qx "BOT_THEME='dark'" <<<"$(out_text)" || fail "D327: no BOT_THEME line for dark"
 grep -qx "PRESENCE='on'" <<<"$(out_text)" || fail "R56j: no PRESENCE line for on"
 ab fill '#f-SMS_ADMINS' +48500000001 >/dev/null
-expect "SMS keys after SMS_ADMINS" "$(visible '[data-key^=SMS_],[data-key=ROUTER_NAME]')" 4
+expect "remote SIM choices" "$(js '[...document.getElementById("f-SMS_REMOTE_SIM").options].map(o => o.value).join(",")')" 0,1
+expect "SMS keys after SMS_ADMINS" "$(visible '[data-key^=SMS_],[data-key=ROUTER_NAME]')" 5
 ab fill '#f-ROOT_PASSWORD' 'fake-pass-q7x9' >/dev/null
 expect "hash hidden after a password" "$(visible '[data-key=ROOT_PASSWORD_HASH]')" 0
 ab fill '#f-ROOT_PASSWORD' '' >/dev/null
