@@ -68,7 +68,7 @@ TS_MARKER_REL=etc/config/tailscale
 # R63g, D153: the upstream versions of the `tailscale` package the tests' stand-in CLI was made from;
 # a package of any other version builds with a warning. Add a version here after checking the
 # stand-in against it.
-TS_STANDIN_VERSIONS=(1.104.1 1.104.6)
+TS_STANDIN_VERSIONS=(1.104.1 1.104.6 1.106.4)
 # R63a, D138: the most the root file system of a tailscale image may take, in bytes
 TS_ROOT_MAX_BYTES=16300000
 
