@@ -40,6 +40,15 @@ The paths in this file (`docs/profile.md`, `README.md`, `./build.sh`) are relati
 6. **One code block is one tool call.** In most harnesses a shell variable does not survive into the next call, so a value you need later (the run id, the backup folder) is written into the later command as text.
    The download of the dependencies, the build and a run on GitHub take minutes: give them a long timeout or run them in the background, and wait for the exit code before you report.
 
+## Enabling remote SIM control (R59j)
+
+Before setting `SMS_REMOTE_SIM` to `1`, explain what it turns on and costs, and set it only after the person's yes.
+Admin numbers can forward the SIM's SMS, send SMS, use USSD menus to buy packages with its credit, and turn mobile data off and on.
+There is no PIN: someone who forges an admin number can spend the credit, add to a postpaid bill, or turn mobile data off until an admin sends `data on`.
+Each USSD walk stops mobile internet for about a minute; the router sends up to 30 SMS a day, charged by the operator, and packages cost extra.
+`sms`, `ussd` and `data on` older than `SMS_REBOOT_MAX_AGE_MIN` do not run.
+Try the commands once at the router before relying on them from afar.
+
 ## A change to a running router (R147a)
 
 A flash is not a change of this kind: it replaces the whole image and has its own steps below. Any other change over SSH to a router that runs, such as a setting, a service, a firewall rule, Wi-Fi, WireGuard or the modem's mode, can cut you off from it. Make it only like this (`docs/guard.md`):

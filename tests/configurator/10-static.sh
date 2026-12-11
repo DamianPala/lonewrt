@@ -61,6 +61,9 @@ mutate "BOT_THEME: the select offers" 's/"options": \["light", "dark"\]/"options
 mutate "BOT_LANG: 'empty' differs" '/"key": "BOT_LANG"/s/"empty": false/"empty": true/'
 mutate "WIFI_COUNTRY: a select needs" '/"key": "WIFI_COUNTRY"/s/"empty": false/"empty": false, "options": ["PL"]/'
 mutate "SMS_ADMINS: no help text" '/"key": "SMS_ADMINS"/,/"help"/s/"help": "[^"]*"/"help": ""/'
+# R56k: remote SIM control has a 0/1 choice and explains its cost.
+mutate "SMS_REMOTE_SIM: no help text" '/"key": "SMS_REMOTE_SIM"/,/"help"/s/"help": "[^"]*"/"help": ""/'
+mutate "SMS_REMOTE_SIM: the select offers" '/"key": "SMS_REMOTE_SIM"/s/"options": \["0", "1"\]/"options": ["0"]/'
 # R58: every way a page can load something or call out
 mutate "<img> can load a resource" 's|</main>|<img src="https://x.example/a.png"></main>|'
 mutate "<script src=" 's|</main>|<script src="https://x.example/a.js"></script></main>|'

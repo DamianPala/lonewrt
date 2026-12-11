@@ -292,13 +292,15 @@ ol { padding-left: 1.4rem; }
    "help": "The operator's short numbers, separated by spaces, for example `1466 1477`: SMS from them show the operator's name. May stay empty."},
 
   {"key": "SMS_ADMINS", "group": "sms", "default": "", "empty": true, "secret": true,
-   "help": "The phone numbers that may control the router by SMS (`status`, `reboot`, `help`, any case): a comma list, each number with an optional `+` and 6 to 15 digits, no spaces, for example `+48500000001,48600000002`. Write them in international form. Empty: no SMS control."},
+   "help": "The phone numbers that may control the router by SMS (`status`, `reboot`, `help`, any case; with `SMS_REMOTE_SIM=1` also `forward`, `sms`, `ussd`, `data off` and `data on`): a comma list, each number with an optional `+` and 6 to 15 digits, no spaces, for example `+48500000001,48600000002`. Write them in international form. Empty: no SMS control."},
   {"key": "SMS_REBOOT_MAX_AGE_MIN", "group": "sms", "default": "10", "empty": false, "when": ["SMS_ADMINS!="],
-   "help": "An SMS `reboot` older than this many minutes is refused. A whole number."},
+   "help": "An SMS `reboot`, or with remote SIM control on, `sms`, `ussd` or `data on`, older than this many minutes is refused. A whole number."},
   {"key": "SMS_REBOOT_MAX_PER_DAY", "group": "sms", "default": "5", "empty": false, "when": ["SMS_ADMINS!="],
    "help": "At most this many restarts by SMS in 24 hours. A whole number."},
   {"key": "ROUTER_NAME", "group": "sms", "default": "Router", "empty": false, "when": ["SMS_ADMINS!="],
-   "help": "The router's name at the start of its SMS replies (`<name>: internet OK ...`), so that a reply reaching another router with this image is not answered back. 1 to 20 ASCII characters: letters, digits, space and `-`, starting with a letter or digit."},
+   "help": "The router's name at the start of its SMS replies (`<name>: internet OK ...`), so that a reply reaching another router with this image is not answered back. 1 to 20 ASCII characters: letters, digits, space and `-`, starting with a letter or digit. With remote SIM control on, the first word cannot be `forward`, `sms`, `ussd` or `data`."},
+  {"key": "SMS_REMOTE_SIM", "group": "sms", "default": "0", "empty": false, "options": ["0", "1"], "when": ["SMS_ADMINS!="],
+   "help": "`0`: off. `1`: admin numbers can forward the SIM's SMS, send SMS, use USSD menus to buy with its credit, and turn mobile data off and on. There is no PIN: someone who forges an admin number can spend the credit, add to a postpaid bill, or turn data off until an admin sends `data on`. Each USSD walk stops mobile internet for about a minute. Up to 30 SMS a day, charged by the operator; packages cost extra. `sms`, `ussd` and `data on` older than `SMS_REBOOT_MAX_AGE_MIN` do not run. Try the commands once at the router."},
 
   {"key": "LINK_RESTART_AFTER_S", "group": "advanced", "default": "120", "empty": false,
    "help": "The seconds without an answer to the pings after which the router restarts its mobile connection. A whole number from `120` to `900`. Shorter heals a dropped data session sooner but restarts on glitches that would pass alone."},
