@@ -241,6 +241,21 @@ vm_have=$(packages_of "$FW/tests/vm/build-image.sh")
 [ "$vm_want" = "$vm_have" ] ||
     fail "tests/vm/build-image.sh PACKAGES differ from build.sh: $(diff <(echo "$vm_want") <(echo "$vm_have") | tr '\n' ' ')"
 
+# R138b: an extra pin must replace the older feed package in both real images.
+check_sms_tool() {
+    local manifest=$1 root=$2 path version text
+    path=$(awk '$1 == "extra" && $3 ~ /\/sms-tool-/ {print $3}' "$FW/deps.lst")
+    version=${path##*/sms-tool-}
+    version=${version%.apk}
+    [ "$(awk '$1 == "sms-tool" {print $3}' "$manifest")" = "$version" ] ||
+        fail "R138b: image sms-tool version differs from deps.lst ($version)"
+    [ -x "$root/usr/bin/sms_tool" ] || fail "R138b: image lacks executable sms_tool"
+    for text in '-t <seconds>' 'Invalid reply timeout:' 'Invalid post-OK wait:' 'sms part %d/%d'; do
+        grep -aFq -- "$text" "$root/usr/bin/sms_tool" ||
+            fail "R138b: image sms_tool lacks upstream string: $text"
+    done
+}
+
 # Generic image, twice; the card and its passwords stay the same (R33)
 DI=$SCRATCH/generic-image
 mkdir -p "$DI"
@@ -255,6 +270,7 @@ check_manifest "$DI/generic.manifest"
 mkdir -p "$SCRATCH/generic"
 unpack_image "$DI/generic-sysupgrade.bin" "$SCRATCH/generic"
 R=$SCRATCH/generic/rootfs
+check_sms_tool "$DI/generic.manifest" "$R"
 check_qmi "$R"
 check_watchcat "$R"
 check_clat "$R"
@@ -309,6 +325,7 @@ check_manifest "$I/fake-full.manifest" ts
 mkdir -p "$SCRATCH/fake"
 unpack_image "$I/fake-full-sysupgrade.bin" "$SCRATCH/fake"
 R=$SCRATCH/fake/rootfs
+check_sms_tool "$I/fake-full.manifest" "$R"
 check_qmi "$R"
 check_watchcat "$R"
 check_clat "$R"

@@ -42,6 +42,12 @@ check_tree() {
     # R59h: the Tailscale archive carries the presence history; R59i: the flash question warns about it
     grep -qF 'echo etc/lw-presence)' "$f" || { echo "R59h: $SKILL lacks the presence history in the Tailscale archive"; return 1; }
     grep -qF 'erases the presence history and the home or guest settings' "$f" || { echo "R59i: $SKILL lacks the presence warning of the flash question"; return 1; }
+    # R59j: enabling paid remote commands needs an explanation and the person's yes.
+    # shellcheck disable=SC2016  # the backticks are literal skill text
+    for phrase in 'Before setting `SMS_REMOTE_SIM` to `1`' \
+        "set it only after the person's yes" 'forges an admin number' '30 SMS a day'; do
+        grep -qF -- "$phrase" "$f" || { echo "R59j: $SKILL lacks '$phrase'"; return 1; }
+    done
     # a secret is never given in an argument of the secret command
     ! grep -qE 'gh secret set LW_PROFILE.*(--body|-b )' "$f" || { echo "R59g: the skill sends the secret in an argument"; return 1; }
     return 0
@@ -96,4 +102,7 @@ damaged "R147a: $SKILL lacks 'lw-guard ok'" "$SKILL" 's/lw-guard ok/lw-guard yes
 damaged "R147a: $SKILL lacks '\`apk\`'" "$SKILL" 's/`apk`/the package tool/g'
 damaged "R59h:" "$SKILL" 's|echo etc/lw-presence)|echo etc/lw-presence-x)|'
 damaged "R59i:" "$SKILL" 's/erases the presence history and the home or guest settings/erases a history/'
+# shellcheck disable=SC2016  # the backticks are literal skill text
+damaged "R59j:" "$SKILL" '/Before setting `SMS_REMOTE_SIM` to `1`/,/Try the commands once at the router/d'
+damaged "R59j:" "$SKILL" "s/set it only after the person's yes/set it automatically/"
 echo "skill file, links and rules ok; $refused damaged copies refused"

@@ -91,7 +91,11 @@ bal_lock() {
 # that waited behind a click joins its window (rate_limited) when the click's SMS went out.
 bal_query() (
     local deadline=''
-    [ "$1" != chat ] || deadline=$(($(nt_now) + NT_SEND_LIMIT))
+    # R135e: a balance query waits for the end of a USSD walk of remote SIM control: it is not sent in
+    # the middle of one, and a caller that cannot wait is told so (the weekly check waits, nt_weekly)
+    [ ! -e "$NT_RUN/ussd/walk" ] || { echo busy; return; }
+    # R134c: an sms of an admin waits for the locks as the bot does; only LuCI's click does not (R113a)
+    [ "$1" = luci ] || deadline=$(($(nt_now) + NT_SEND_LIMIT))
     bal_prepare || { echo state_error; return; }
     exec 7>"$BAL_LOCK" || { echo state_error; return; }
     if ! bal_lock 7 "$deadline"; then
@@ -149,7 +153,12 @@ bal_send() {
     if [ "$limit" -le 0 ]; then
         NT_SEND_RC=124
     else
-        nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT" locked "$limit" || :
+        if [ "$channel" = sms ]; then
+            # R134c, R137: the SMS of an admin's sms command is counted as every SMS of remote SIM control
+            rs_send_balance "$limit" || :
+        else
+            nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT" locked "$limit" || :
+        fi
     fi
     if [ "$NT_SEND_RC" != 0 ]; then
         rm -f "$BAL_RUN/sending" "$BAL_RUN/snapshot.next"

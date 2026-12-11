@@ -1,10 +1,19 @@
 #!/bin/sh
 # Notify tests' wrapper around tests/stubs/sms_tool: adds "send" and lets recv hang or stay silent.
-#   send NUMBER TEXT   recorded in $LW_TEST/sms-sent as "NUMBER TEXT" and answered like the real
+#   send NUMBER TEXT   recorded in $LW_TEST/sms-sent as one line "NUMBER TEXT" (a line break of the
+#                      text as the two characters \n) and in $LW_TEST/sms-sent.d/<n>.{to,txt,enc}, n
+#                      the number of the line: the raw bytes of the text, and enc, ucs2 when any byte
+#                      is 0x80 or more (the real tool then sends UCS2, upstream 6d84013), else gsm;
+#                      answered like the real
 #                      tool ("sms sent sucessfully: 1"); $LW_TEST/at/SEND with HANG never answers,
 #                      with FAIL exits 1, with NOTSENT prints "sms not sent, code: 330" and exits 0
-#                      (the exit code of the real tool on a failure was not measured); SLOW and
-#                      SLOWFAIL hold the call for 2 s once (the file is removed), then send or exit 1
+#                      (the build of the image's feed: its exit code was not measured); SLOW and
+#                      SLOWFAIL hold the call for 2 s once (the file is removed), then send or exit 1.
+#                      The failures of upstream 6d84013 (sms-tool-upstream.md), on stderr: CODE <n>
+#                      prints "sms not sent, code: <n>" (a +CMS ERROR number) and exits 1, CMDERR
+#                      prints "sms not sent, command error" and exits 1, NOANSWER is silent and
+#                      exits 2; each of the three hits one send only (the file is removed), so the
+#                      reply that follows goes out
 #   recv               $LW_TEST/at/RECV with HANG or SILENT, like the modem tests' wrapper
 # $LW_TEST/at/ALL (HANG or SILENT) covers send and recv too. Everything else goes to the shared
 # stub.
@@ -20,7 +29,7 @@ for a in "$@"; do
     fi
     case $a in
         -d) skip=d ;;
-        -s | -b | -f) skip=x ;;
+        -s | -b | -f | -t | -c | -w) skip=x ;;
         -*) ;;
         *) cmd=$a && break ;;
     esac
@@ -31,6 +40,13 @@ case $cmd in
     *) exec /fw/tests/stubs/sms_tool "$@" ;;
 esac
 echo "$port $*" >>"$T/at-calls"
+# the USSD walk's tests (tests/notify/remote-ussd-busy.sh) read the order of reads and sends next to
+# the steps of the stand-in, in $LW_TEST/ussd/log: recv-end, send-begin and send-end with busy or
+# other (a text that holds "busy with a USSD menu" is a busy reply)
+ulog() { [ ! -d "$T/ussd" ] || echo "$1" >>"$T/ussd/log"; }
+kind=other
+case $* in *'busy with a USSD menu'*) kind=busy ;; esac
+[ "$cmd" != send ] || ulog "send-begin $kind"
 for f in "$T/at/ALL" "$T/at/$key"; do
     [ -f "$f" ] || continue
     case $(head -n 1 "$f") in
@@ -43,12 +59,40 @@ for f in "$T/at/ALL" "$T/at/$key"; do
             echo "sms not sent, code: 330"
             exit 0
             ;;
+        CODE\ *)
+            echo "sms not sent, code: $(head -n 1 "$f" | cut -d' ' -f2)" >&2
+            rm -f "$f"
+            exit 1
+            ;;
+        CMDERR)
+            echo "sms not sent, command error" >&2
+            rm -f "$f"
+            exit 1
+            ;;
+        NOANSWER) rm -f "$f"; exit 2 ;;
     esac
 done
 if [ "$cmd" = send ]; then
     shift $(($# - 2))
-    echo "$1 $2" >>"$T/sms-sent"
+    printf '%s %s\n' "$1" "$(printf '%s' "$2" | LC_ALL=C awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')" \
+        >>"$T/sms-sent"
+    n=$(wc -l <"$T/sms-sent" | tr -d ' ')
+    mkdir -p "$T/sms-sent.d"
+    echo "$1" >"$T/sms-sent.d/$n.to"
+    printf '%s' "$2" >"$T/sms-sent.d/$n.txt"
+    if [ -n "$(printf '%s' "$2" | LC_ALL=C tr -d '\000-\177')" ]; then
+        echo ucs2 >"$T/sms-sent.d/$n.enc"
+    else
+        echo gsm >"$T/sms-sent.d/$n.enc"
+    fi
+    ulog "send-end $kind"
     echo "sms sent sucessfully: 1"
     exit 0
+fi
+if [ "$cmd" = recv ]; then
+    rc=0
+    /fw/tests/stubs/sms_tool "$@" || rc=$?
+    ulog recv-end
+    exit "$rc"
 fi
 exec /fw/tests/stubs/sms_tool "$@"

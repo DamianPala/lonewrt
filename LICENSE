@@ -8,6 +8,7 @@ Exceptions:
 1. Version 0.9.0 and everything published before it (up to commit 49da477) was released under the MIT License and stays under it.
 2. The text that the build puts into GPL-2.0 files of OpenWrt packages is licensed under GPL-2.0-only, so the edited files stay GPL-2.0: the files in qmi-edits/ and the lines that qmi-handler.sh and watchcat-handler.sh insert.
 3. The packages the ImageBuilder puts into the image keep their own licences; src/files/usr/share/lw/presence/glyphs.LICENSE covers the font bitmaps of the presence pictures.
+4. third_party/sms_tool/ is the unchanged source of obsy/sms_tool and stays under the Apache License 2.0 (third_party/sms_tool/LICENSE-2.0.txt); tools/sms-tool/ is the OpenWrt package recipe for it, adapted from openwrt/packages, and stays under GPL-2.0 (tools/sms-tool/COPYING).
 
 Additional permission: running lonewrt on your own router at home counts as personal use, also when you work from home, for yourself or for an employer.
 

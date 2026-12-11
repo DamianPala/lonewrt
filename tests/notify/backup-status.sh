@@ -133,4 +133,11 @@ rm -f /etc/wwan-recover.state /tmp/lw-edge
 echo 1000 >"$T/wwan0/rx"
 st_run
 case $(last_text) in *'Through backup'*) lw_fail "through a network that was left: $(last_text)" ;; esac
+# R148f: backup status carries the deliberate off state instead of outage age.
+mkdir -p /etc/lw-data
+echo off >/etc/lw-data/off
+bk_on 'Saved Wi-Fi' "$start" 1
+case $(status) in *'4G off by SMS.'*) ;; *) lw_fail 'R148f Telegram status' ;; esac
+case $(sms_status) in *'4G off by SMS.'*) ;; *) lw_fail 'R148f SMS status' ;; esac
+rm -f /etc/lw-data/off
 echo ok

@@ -56,8 +56,8 @@ lw_expect_eq "$(cat "$T/modem/zsnt")" 6,0,0 "modem mode"
 lw_expect_eq "$(uci get network.wwan.modes)" lte "network.wwan.modes"
 lw_expect_eq "$(cat "$T/sms-sent" 2>/dev/null)" "" "SMS sent for a command from before the start"
 
-# static: no interface or modem change, and the only SMS are the balance query of the preset and the replies to SMS
-# admins (R27, R46), both through nt_sms_send; the one restart command is the reboot invocation of
+# static: no interface or modem change, and the only SMS are the balance query of the preset, the replies to SMS
+# admins (R27, R46) and those of remote SIM control (R137, libraries remote*.sh), all through nt_sms_send; the one restart command is the reboot invocation of
 # nt_rb_go in reboot.sh, which the tap handler of R45 and the SMS command of R46b call
 N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/etc/init.d/lw-notify /fw/src/files/etc/hotplug.d/iface/95-lw-notify
@@ -65,12 +65,15 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/usr/lib/lw/reboot.sh /fw/src/files/usr/lib/lw/names.sh /fw/src/files/usr/lib/lw/smsctl.sh
 /fw/src/files/usr/lib/lw/operators.sh /fw/src/files/usr/lib/lw/multipart.sh
 /fw/src/files/usr/lib/lw/presence.sh /fw/src/files/usr/lib/lw/botsetup.sh
+/fw/src/files/usr/lib/lw/remote.sh /fw/src/files/usr/lib/lw/remote-text.sh
+/fw/src/files/usr/lib/lw/remote-fwd.sh
 /fw/src/files/usr/sbin/lw-heartbeat"
 # (the hotplug's test of "$ACTION" = ifup is the only allowed mention of ifup)
 # shellcheck disable=SC2016  # literal $ACTION and $LW_AT_PORT in the patterns below
 # shellcheck disable=SC2086  # word splitting of the file list is intended
 ! grep -nE '^[^#]*\b(ifup|ifdown|uqmi|uci (set|commit|delete))\b|AT\+[A-Z]+=' $N |
-    grep -v '"\$ACTION" = ifup' || lw_fail "the notification code changes the router or the modem"
+    grep -v '"\$ACTION" = ifup' |
+    grep -vE '/usr/lib/lw/remote.sh:[0-9]+: +if(up|down) wwan$' || lw_fail "the notification code changes the router or the modem"
 # shellcheck disable=SC2086
 restarts=$(grep -nE '^[^#]*\b(reboot|poweroff|halt)\b' $N |
     grep -vE ':[0-9]+:.*(/reboot|nt_reboot|reboot\.sh|reboot_req|NT_DIR/reboot|nt_rb_|nt_bs_add reboot |SC_OPENINGS=|commands: status, reboot|: reboot not done)|:[0-9]+: *reboot\)|= reboot \]' || :)
@@ -79,18 +82,29 @@ case $restarts in
     *) lw_fail "restart commands in the notification code: $restarts" ;;
 esac
 lw_expect_eq "$(printf '%s\n' "$restarts" | wc -l | tr -d ' ')" 1 "restart commands in the notification code"
-hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' /fw/src/files)
-lw_expect_eq "$(printf '%s\n' "$hits" | wc -l)" 1 "SMS or USSD sends in the image"
+# the walk worker's library (ussd.sh, outside list N) has the two USSD lines: a step of the tool's ussd
+# verb under the AT lock and the one that ends the session the network kept open (R135b, R138)
+uhits=$(grep -nE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' /fw/src/files/usr/lib/lw/ussd.sh | sed 's/^[0-9]*://')
+# shellcheck disable=SC2016  # literal source lines
+lw_expect_eq "$uhits" '    timeout "$US_STEP" flock "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" -t "$_uss" -D -R -r ussd "$1" \
+    [ "$US_OPEN" != 1 ] || us_at '"'"'AT+CUSD=2'"'"' 5 >/dev/null || :' "USSD lines of the walk worker"
+hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' /fw/src/files | grep -v '^/fw/src/files/usr/lib/lw/ussd.sh:')
+lw_expect_eq "$(printf '%s\n' "$hits" | wc -l)" 1 "SMS or USSD sends in the image besides the walk worker"
 # shellcheck disable=SC2016  # literal $LW_AT_PORT of the source line
 case $hits in
     /fw/src/files/usr/lib/lw/notify.sh:*'sms_tool -d "$LW_AT_PORT" send "$number" "$text"'*) ;;
     *) lw_fail "unexpected send: $hits" ;;
 esac
-# the callers of nt_sms_send: the balance query of the operator preset (R47), and the reply to the
-# sender of an admin's command
+# the callers of nt_sms_send: the balance query of the operator preset (R47), the reply to the
+# sender of an admin's command (R46), and the one send of remote SIM control (rs_xmit, R137), whose
+# replies, notices, forwarded SMS and the SMS of the sms command all go through it; the balance query
+# of an sms command (R134c) goes through rs_send_balance, which is rs_xmit under the lock bal_send holds
 callers=$(grep -rnE '^[^#]*\bnt_sms_send\b' /fw/src/files | grep -v 'nt_sms_send() {' |
     sed 's/^[^:]*:[0-9]*: *//' | sort)
 # shellcheck disable=SC2016
 lw_expect_eq "$callers" 'nt_sms_send "$1" "$(sc_clean "$2")" && return 0
+nt_sms_send "$1" "$2" "${RS_LOCKED:-}" "${RS_LIMIT:-}" && return 0
 nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT" locked "$limit" || :' "callers of nt_sms_send"
+lw_expect_eq "$(grep -rlE '^[^#]*\bnt_sms_send\b' /fw/src/files | sort | sed 's|.*/||' | tr '\n' ' ')" \
+    'balance.sh notify.sh remote.sh smsctl.sh ' "files that call nt_sms_send"
 echo ok

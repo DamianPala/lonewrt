@@ -4,7 +4,7 @@
 # start and end anchor lines, a teardown function, the 464XLAT and IPv6 settings lines and two blocks
 # that open like the IPv4 child block (the second one ends the setup), the shape the build looks for.
 # Copyright (C) made-up notice of the fixture
-proto_fake_setup() {
+proto_qmi_setup() {
 	[ -n "$modes" ] && {
 		fake -s -d "$device" --set-network-modes "$modes" > /dev/null 2>&1
 		sleep 3

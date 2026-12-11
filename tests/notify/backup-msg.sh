@@ -209,4 +209,13 @@ passes 2
 case $(last_text) in *'2026-01-01'*) ;; *) lw_fail "the marker was resolved: $(last_text)" ;; esac
 case $(last_text) in *'Network: a@ @TL:2026-01-01 10:00@@b'*) ;; *) lw_fail "marker not defused: $(last_text)" ;; esac
 expect_all_html
+# R148f: a new backup use while data is off names the deliberate stop.
+mkdir -p /etc/lw-data
+echo off >/etc/lw-data/off
+rm -f /etc/lw-link.outage /etc/lw-notify/outage-sent /tmp/lw-notify/backup_sent
+wall_add 600
+bk_on 'Saved Wi-Fi' "$(cat "$T/wall")" 1
+passes 2
+case $(last_text) in *'4G off by SMS.'*) ;; *) lw_fail 'R148f backup message' ;; esac
+rm -f /etc/lw-data/off
 echo ok

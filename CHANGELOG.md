@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Optional remote SIM control by SMS (`SMS_REMOTE_SIM='1'`): forward new or recent SMS to an admin phone, send SMS, walk USSD menus to buy a package, and use `data off` / `data on` to protect fresh credit before buying. The configurator and profile guide explain costs and limits; the agent asks before enabling it.
+
+### Changed
+
+- The image uses a project-built `sms_tool` from upstream `6d84013` to read USSD answers over multiple lines and send the characters needed by forwarded SMS.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added

@@ -401,3 +401,6 @@ ts.st.not	🔒 Tailscale: not added yet (/tailscale)
 ts.st.ended	🔒 Tailscale: sign-in ended (/tailscale)
 ts.st.starting	🔒 Tailscale: starting
 ts.st.off	🔒 Tailscale: not running
+
+st.backup.off	4G off by SMS. Send data on to turn it back on.
+backup.off	🟠 Internet via backup Wi-Fi\nNetwork: {1}\n4G off by SMS.

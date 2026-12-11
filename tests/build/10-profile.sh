@@ -194,6 +194,65 @@ for good in 'R' 'Home router' 'Router' 'a-b c-1' '12345678901234567890' 'Trailin
         fail "ROUTER_NAME '$good' not written verbatim"
 done
 
+# R132a, R132i, D457: SMS_REMOTE_SIM is 0 or 1; a profile without the key builds as with 0 and a
+# warning that names the key; 1 with no admin number builds with a warning. A refused value is
+# named by its key, never echoed.
+RW=SMS_REMOTE_SIM
+variant no-remote "/^SMS_REMOTE_SIM=/d"
+build --render-only no-remote "$SCRATCH/no-remote" 2>"$SCRATCH/no-remote.err" ||
+    fail "a profile without SMS_REMOTE_SIM was refused"
+grep -qF "render: warning: key $RW is missing" "$SCRATCH/no-remote.err" ||
+    fail "no warning for a missing SMS_REMOTE_SIM: $(cat "$SCRATCH/no-remote.err")"
+grep -qxF "P_$RW='0'" "$SCRATCH/no-remote/etc/uci-defaults/zz-lw-config" ||
+    fail "a missing SMS_REMOTE_SIM is not built as 0"
+for good in 0 1; do
+    variant "remote-$good" "s/^SMS_REMOTE_SIM=.*/SMS_REMOTE_SIM='$good'/"
+    build --render-only "remote-$good" "$SCRATCH/remote-$good" 2>"$SCRATCH/remote-$good.err" ||
+        fail "SMS_REMOTE_SIM '$good' was rejected"
+    grep -qxF "P_$RW='$good'" "$SCRATCH/remote-$good/etc/uci-defaults/zz-lw-config" ||
+        fail "SMS_REMOTE_SIM '$good' not written verbatim"
+    ! grep -qF "key $RW is missing" "$SCRATCH/remote-$good.err" ||
+        fail "the missing-key warning for a profile that has SMS_REMOTE_SIM '$good'"
+done
+for bad in 2 '' yes q7x9bad; do
+    variant remote-bad "s/^SMS_REMOTE_SIM=.*/SMS_REMOTE_SIM='$bad'/"
+    err=$(build remote-bad 2>&1 || true)
+    grep -qF "key $RW " <<<"$err" || fail "no error naming $RW for '$bad': $err"
+    # quoted, as for WWAN_PIN: a bare 2 can be part of a scratch path in the message
+    [ -z "$bad" ] || ! grep -qF -- "'$bad'" <<<"$err" || fail "error message echoes the SMS_REMOTE_SIM value '$bad'"
+done
+variant remote-noadmin "s/^SMS_ADMINS=.*/SMS_ADMINS=''/"
+build --render-only remote-noadmin "$SCRATCH/remote-noadmin" 2>"$SCRATCH/remote-noadmin.err" ||
+    fail "SMS_REMOTE_SIM 1 with no SMS_ADMINS was refused"
+grep -qF "render: warning: $RW is 1 and SMS_ADMINS is empty" "$SCRATCH/remote-noadmin.err" ||
+    fail "no warning for SMS_REMOTE_SIM 1 with no admin: $(cat "$SCRATCH/remote-noadmin.err")"
+variant remote-off-noadmin "s/^SMS_ADMINS=.*/SMS_ADMINS=''/; s/^SMS_REMOTE_SIM=.*/SMS_REMOTE_SIM='0'/"
+build --render-only remote-off-noadmin "$SCRATCH/remote-off-noadmin" 2>"$SCRATCH/remote-off-noadmin.err" ||
+    fail "SMS_REMOTE_SIM 0 with no SMS_ADMINS was refused"
+! grep -q "warning: .*SMS_REMOTE_SIM" "$SCRATCH/remote-off-noadmin.err" ||
+    fail "a warning for SMS_REMOTE_SIM 0 with no admin"
+! grep -qF 15550100123 "$SCRATCH/no-remote.err" "$SCRATCH/remote-noadmin.err" ||
+    fail "a warning shows an admin number"
+
+# R132k, D473: with remote SIM control on, a router is not named after a command: its replies would
+# have the shape of that command to another router. The error names both keys, never the name.
+for bad in 'Sms 123456 Box' 'SMS box' 'forward' 'Ussd gate' 'Data home'; do
+    variant name-bad "s/^ROUTER_NAME=.*/ROUTER_NAME='$bad'/"
+    err=$(build --render-only name-bad "$SCRATCH/name-bad-out" 2>&1 || true)
+    rm -rf "$SCRATCH/name-bad-out"
+    grep -qF "key ROUTER_NAME starts with forward, sms, ussd or data" <<<"$err" || fail "no refusal for ROUTER_NAME '$bad' with SMS_REMOTE_SIM 1: $err"
+    grep -qF "SMS_REMOTE_SIM" <<<"$err" || fail "the refusal for ROUTER_NAME '$bad' does not name SMS_REMOTE_SIM"
+    ! grep -qF -- "'$bad'" <<<"$err" || fail "the refusal echoes the ROUTER_NAME value '$bad'"
+    variant name-off "s/^ROUTER_NAME=.*/ROUTER_NAME='$bad'/; s/^SMS_REMOTE_SIM=.*/SMS_REMOTE_SIM='0'/"
+    build --render-only name-off "$SCRATCH/name-off" 2>/dev/null || fail "ROUTER_NAME '$bad' refused with SMS_REMOTE_SIM 0"
+    rm -rf "$SCRATCH/name-off"
+done
+for good in 'Smsbox' 'My sms' 'Forwarder' 'Ussd1'; do
+    variant name-good "s/^ROUTER_NAME=.*/ROUTER_NAME='$good'/"
+    build --render-only name-good "$SCRATCH/name-good" 2>/dev/null || fail "ROUTER_NAME '$good' refused with SMS_REMOTE_SIM 1"
+    rm -rf "$SCRATCH/name-good"
+done
+
 # R13e: WWAN_PIN is a key every profile must have; empty or 4 to 8 ASCII digits, anything else stops
 # the build, and the error never shows the value. A PIN lands in the first-boot script as it is.
 variant no-pin '/^WWAN_PIN=/d'

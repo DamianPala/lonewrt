@@ -185,6 +185,11 @@ admins_set() {
     uci -q commit lonewrt
 }
 
+# remote_on / remote_off: the profile's SMS_REMOTE_SIM (R132a) as the image's first boot writes it to
+# uci; without admins it does nothing either way
+remote_on() { uci -q set lonewrt.notify.sms_remote_sim=1; uci -q commit lonewrt; }
+remote_off() { uci -q set lonewrt.notify.sms_remote_sim=0; uci -q commit lonewrt; }
+
 # sms_cmd SENDER TEXT [TIMESTAMP]: a new SMS arrives in the store and two passes read it (the
 # count, then the list), so a command is answered when this returns. The store indexes run on. The
 # default time is 11:21:00, a minute after the test clock starts.
@@ -226,6 +231,21 @@ mv_ok() { rm -f /opt/mvfail/suffix; }
 sms_out() { if [ -f "$T/sms-sent" ]; then wc -l <"$T/sms-sent" | tr -d ' '; else echo 0; fi; }
 sms_to() { sed -n "${1}p" "$T/sms-sent" | cut -d' ' -f1; }
 sms_body() { sed -n "${1}p" "$T/sms-sent" | cut -d' ' -f2-; }
+# sms_text N: the raw text of the Nth send (line breaks and all; $(...) drops the ones at its end);
+# sms_enc N: gsm or ucs2, as the real tool would choose from the bytes (any byte >= 0x80 is ucs2);
+# sms_units N: its septets (GSM-7, "[ \ ] ^ { | } ~" count 2) or its UCS2 characters, which the
+# library keeps within 160 and 67 so the tool never splits (tests/notify/stubs/sms_tool)
+sms_text() { cat "$T/sms-sent.d/$1.txt"; }
+sms_enc() { cat "$T/sms-sent.d/$1.enc"; }
+sms_units() {
+    if [ "$(sms_enc "$1")" = ucs2 ]; then
+        LC_ALL=C tr -d '\200-\277' <"$T/sms-sent.d/$1.txt" | wc -c | tr -d ' '
+    else
+        LC_ALL=C tr '\n' ' ' <"$T/sms-sent.d/$1.txt" | LC_ALL=C awk '{ n = length($0)
+            for (i = 1; i <= n; i++) if (index("[\\]^{|}~", substr($0, i, 1))) n++
+            print n }'
+    fi
+}
 # reboots_n: how often the router was asked to restart
 reboots_n() { grep -c '^reboot' "$T/events" || :; }
 
@@ -401,7 +421,7 @@ st_run() {
 }
 # no_orphans: no helper of the service left running (R12b, R38).
 no_orphans() {
-    ! pgrep -f 'sms_tool|uclient-fetch|flock /tmp/lw-at.lock|lw-notify' >/dev/null || {
+    ! pgrep -f 'sms_tool|uclient-fetch|flock /tmp/lw-at.lock|lw-notify|lw-ussd' >/dev/null || {
         ps >&2
         lw_fail "orphaned process"
     }
@@ -479,4 +499,13 @@ rec_close() {
 
 boot_cause() {
     sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/link-records.sh; lw_link_boot'
+}
+
+# ussd_idle_worker: the walk worker of the image replaced by one that ends at once with the result of
+# a session the network ended and sends nothing (no reply marker), for the tests of the counts, the
+# limits and the grammar of `ussd` that are not about the walk (the walk is tests/notify/remote-ussd*.sh)
+ussd_idle_worker() {
+    printf '%s\n' '#!/bin/sh' 'W=/tmp/lw-notify/ussd/w' \
+        "printf 'kind=ok\\nmenu=0\\n' >\"\$W/out\"" 'echo ok >"$W/done"' >/usr/sbin/lw-ussd
+    chmod +x /usr/sbin/lw-ussd
 }

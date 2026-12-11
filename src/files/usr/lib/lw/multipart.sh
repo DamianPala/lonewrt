@@ -107,14 +107,20 @@ nt_mp_flush() {
         nt_mp_join "$NT_MP" "$_mfg"
         _mfa=$((_mfn - _mfs))
         # shellcheck disable=SC2153  # NT_TG is set by nt_config in notify.sh
-        if [ "$NT_TG" = 1 ] && [ -n "$NT_MP_MISSING" ] && [ "$_mfa" -lt "$NT_MP_WAIT" ]; then
+        # (with remote SIM control on it waits too, so a text is forwarded whole, R133)
+        if { [ "$NT_TG" = 1 ] || [ "${NT_REMOTE:-0}" = 1 ]; } && [ -n "$NT_MP_MISSING" ] &&
+            [ "$_mfa" -lt "$NT_MP_WAIT" ]; then
             _mfe=$((_mfs + NT_MP_WAIT))
             _mfo=$(nt_get "$NT_RUN/mp_due")
             if [ -z "$_mfo" ] || [ "$_mfe" -lt "$_mfo" ]; then echo "$_mfe" >"$NT_RUN/mp_due"; fi
             continue
         fi
         # without a chat (SMS control alone) there is nothing to forward; a command never comes from
-        # parts (R34g), so the parts are just handled
+        # parts (R34g), so the parts are just handled; but an admin who sends an sms or a ussd in
+        # parts is told so (R132e)
+        rs_parts_note
+        # shellcheck disable=SC2046  # the keys are hex words
+        rs_collect $(cat "$NT_MP/$_mfg/keys")
         if [ "$NT_TG" = 1 ] && ! nt_in_queue "$NT_MP_KEY"; then
             nt_enqueue "$NT_MP_KEY" "$(nt_format)"
         fi

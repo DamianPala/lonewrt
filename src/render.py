@@ -35,6 +35,8 @@ DEFAULT_IF_MISSING = {
     "WIFI_ROAM_START_DBM",
     "WIFI_ROAM_DIFF_DB",
     "WIFI_STEER_AGGRESSIVENESS",
+    # R132a: a profile without the key builds as with 0, and says so
+    "SMS_REMOTE_SIM",
 }
 
 MAY_BE_EMPTY = {
@@ -162,6 +164,8 @@ FORMATS = {
     # starts every SMS reply (SPEC R48); it begins with a letter or digit because the reply is the
     # text argument of sms_tool, which would take a leading "-" for an option
     "ROUTER_NAME": r"[A-Za-z0-9][A-Za-z0-9 -]{0,19}",
+    # remote SIM control by SMS (SPEC R132a): 1 turns on forward, sms and ussd for SMS_ADMINS
+    "SMS_REMOTE_SIM": r"[01]",
     # a secret: https only, and no quote, backslash, space or other character a shell could take
     # (the value lands inside single quotes of zz-lw-config)
     "HC_PING_URL": r"https://[A-Za-z0-9._~:/?&=%+-]{4,300}",
@@ -357,6 +361,38 @@ def tailscale_warnings(values: dict[str, str]) -> list[str]:
     ]
 
 
+REMOTE_SIM_WORDS = ("forward", "sms", "ussd", "data")
+
+
+def check_remote_sim_name(values: dict[str, str], name: str) -> None:
+    """R132k, D473: with remote SIM control on, a ROUTER_NAME whose first word is a command word makes
+    the router's own replies look like a command of another router; the error names both keys and
+    never the name."""
+    first = values["ROUTER_NAME"].split(" ", 1)[0].lower()
+    if values["SMS_REMOTE_SIM"] == "1" and first in REMOTE_SIM_WORDS:
+        raise RenderError(
+            f"profile {name}: key ROUTER_NAME starts with forward, sms, ussd or data, which SMS_REMOTE_SIM "
+            "1 does not allow: another router would take its replies for a command; use another name"
+        )
+
+
+def remote_sim_warnings(values: dict[str, str], missing: set[str]) -> list[str]:
+    """R132a, R132i: a profile without SMS_REMOTE_SIM builds as with 0, and remote SIM control with no
+    admin number can never run; both are warnings that name the key, never a stop."""
+    warnings = []
+    if "SMS_REMOTE_SIM" in missing:
+        warnings.append(
+            "warning: key SMS_REMOTE_SIM is missing from the profile and is built as 0 (remote SIM "
+            "control off); add the line SMS_REMOTE_SIM='0' or '1'"
+        )
+    if values["SMS_REMOTE_SIM"] == "1" and not values["SMS_ADMINS"]:
+        warnings.append(
+            "warning: SMS_REMOTE_SIM is 1 and SMS_ADMINS is empty: remote SIM control needs an "
+            "admin number and does nothing without one"
+        )
+    return warnings
+
+
 def check_bot_lang(values: dict[str, str], lang_dir: Path, name: str) -> None:
     """BOT_LANG is the code of a dictionary the image ships (SPEC R3, R91c); the error names the
     key and the codes, never the value."""
@@ -405,6 +441,7 @@ def validate(values: dict[str, str], required: list[str], name: str) -> None:
                 raise RenderError(f"profile {name}: key {key} is empty but WG_ENABLED is 1")
     check_lte_quality(values, name)
     check_tailscale_keys(values, name)
+    check_remote_sim_name(values, name)
     preset = [PRESET_FILE_KEY, *(key for key, _ in PRESET_KEYS)]
     if any(values[key] for key in preset):
         for key in preset:
@@ -813,6 +850,7 @@ def shell_command(rootfs: Path | None) -> list[str]:
 def render(args: argparse.Namespace) -> None:
     template = parse_profile(args.profiles / "generic.conf")
     values = parse_profile(args.profiles / f"{args.name}.conf")
+    missing = {key for key in template.keys() & DEFAULT_IF_MISSING if key not in values}
     for key in template.keys() & DEFAULT_IF_MISSING:
         values.setdefault(key, template[key])
     validate(values, list(template), args.name)
@@ -858,6 +896,7 @@ def render(args: argparse.Namespace) -> None:
         f"operator preset: {'from the profile' if preset is not None else 'only those of the image'}",
         f"tailscale: {'in the image' if tailscale else 'not in the image'}",
         *tailscale_warnings(values),
+        *remote_sim_warnings(values, missing),
     ]
     if card and args.card_out:
         args.card_out.write_text(card[0], encoding="utf-8")

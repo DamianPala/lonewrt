@@ -1,3 +1,8 @@
 #!/bin/sh
 # Test stand-in for ifup: records the call in $LW_TEST/events.
-echo "ifup $*" >>"${LW_TEST:-/lwtest}/events"
+# ussd/ifmodel (the USSD walk's tests): "ifup wwan" brings back the status "ifdown wwan" took away.
+T=${LW_TEST:-/lwtest}
+echo "ifup $*" >>"$T/events"
+if [ -e "$T/ussd/ifmodel" ] && [ "$1" = wwan ] && [ -f "$T/ifstatus/wwan.json.up" ]; then
+    cp "$T/ifstatus/wwan.json.up" "$T/ifstatus/wwan.json"
+fi

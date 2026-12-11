@@ -446,6 +446,7 @@ snapshot() {
 }
 
 switch_mode() {
+    ! lw_data_off && ! lw_ussd_hold_tail || return 0
     "$FALLBACK" "$1" >/dev/null
     dry || mode=$1
 }
@@ -459,9 +460,12 @@ end_failure() {
     cycles=0 reboots=0 class=none passive=0
     probe='' probe_auto_lte=0 edge_cycles=0
     dry || lw_link_backup_reset
+    # R136i: a warning left for a restart that does not come
+    dry || rm -f "$LW_USSD_WARN_FILE"
 }
 
 do_reboot() {
+    ! lw_data_off && ! lw_ussd_hold_tail || return 0
     reboots=$((reboots + 1))
     say "REBOOT $reboots of $(cap): failure reached $1 cycles"
     snapshot append "reboot $reboots"
@@ -481,6 +485,10 @@ do_reboot() {
     rr_published=1
     lw_link_restart selfrepair || :
     sync
+    if lw_data_off || lw_ussd_hold_tail; then
+        rm -f "$LW_LINK_RESTART"
+        return 0
+    fi
     reboot || rm -f "$LW_LINK_RESTART"
 }
 
@@ -543,6 +551,7 @@ probe_step() {
 
 # Actions of a failure cycle after the boot grace: limit first, then ladder, then EDGE (R19, R22).
 act() {
+    ! lw_data_off && ! lw_ussd_hold_tail || return 0
     if [ -n "$probe" ]; then
         probe_step
         return 0
@@ -569,6 +578,13 @@ act() {
         # R77d: traffic alone cannot hold an EDGE restart.
         [ "$mode" != edge ] && [ "$traffic_ok" = 1 ] || do_reboot "$_th"
         return 0
+    fi
+    # R136i: the next cycle reaches the threshold, and nothing held back so far (the limit, online
+    # LTE in automatic mode and traffic on an LTE-only session were looked at above) holds it back
+    # then: the flag for the service that answers SMS commands, once per restart. The repair sends
+    # nothing itself.
+    if [ -n "$_th" ] && [ $((cycles + 1)) -ge "$_th" ] && { [ "$mode" = edge ] || [ "$traffic_ok" != 1 ]; }; then
+        dry || lw_ussd_restart_warn "$reboots" || :
     fi
     if [ "$online" = 0 ] && [ "$mode" = lte ] && [ "$reboots" -ge 1 ] && [ "$edge_boot" = 0 ] &&
         ! no_edge_class; then
@@ -857,6 +873,23 @@ cycle() {
     act
 }
 
+# R148f: backup IPv6 work must finish even while cellular repair is held.
+lan6_retry() {
+    # R74f, R74c: a change of the LAN's IPv6 that did not reach odhcpd stays marked by lan6.sh (a
+    # builtin test; nothing runs on a router that never had one). The watcher finishes it first; this
+    # run does it when the watcher could not, last, so it changes no decision and no timing of the ladder.
+    if [ -e "${LW_LAN6_PENDING:-/var/run/lw-odhcpd/pending}" ] && ! dry; then
+        timeout -k 2 30 "${LW_LAN6_INIT:-/etc/init.d/odhcpd}" reload lan6 >/dev/null 2>&1 || :
+    fi
+    # R124, D426: the lifecycle asked odhcpd for the LAN's IPv6 after a join or a leave of a backup network and
+    # the call did not end (it leaves a mark): the cycle asks again, so the LAN's IPv6 follows within one cycle.
+    if [ -e "$BK_RUN/lan6-owed" ] && ! dry; then
+        if timeout -k 2 30 "${LW_LAN6_INIT:-/etc/init.d/odhcpd}" reload lan6 >/dev/null 2>&1; then
+            rm -f "$BK_RUN/lan6-owed"
+        fi
+    fi
+}
+
 up=$(lw_uptime)
 is_num "$up" || up=0
 load_state
@@ -869,6 +902,48 @@ if ! dry; then
     lock_take
     trap 'lock_release' EXIT
     trap 'say "run cut at its time limit"; exit 1' TERM INT
+fi
+# R148a: consume under the lock, so a finishing pre-off cycle cannot restore old counts.
+if ! lw_data_off && { [ -f "$LW_DATA_DIR/reset" ] || [ -f /var/run/lw-data-reset ]; }; then
+    dry || rm -f "$STATE" "$RUN"
+    load_state
+    load_run
+    dry || rm -f "$LW_DATA_DIR/reset" /var/run/lw-data-reset
+fi
+if lw_data_off; then
+    say "cycle skipped: data off by SMS (R148b)"
+    online=0 radio='' rebooted=0 up0=$up bk_ok=0
+    # shellcheck disable=SC2034 # consumed by sourced repair-records.sh
+    rr_published=0 rr_pending=0 rr_cpin=''
+    # shellcheck disable=SC2034 # consumed by sourced repair-records.sh
+    rr_now=$(lw_link_wall) rr_network=LTE
+    # R148f: only this separate count advances; cellular limits stay untouched.
+    _dc=$(cat /var/run/lw-data-cycles 2>/dev/null)
+    case $_dc in 1 | 2) ;; *) _dc=0 ;; esac
+    [ "$_dc" = 2 ] || _dc=$((_dc + 1))
+    dry || mkdir -p /var/run
+    dry || printf '%s\n' "$_dc" >/var/run/lw-data-cycles
+    _saved_cycles=$cycles
+    cycles=$_dc
+    bk_after
+    cycles=$_saved_cycles
+    _saved_class=$class
+    class=none cycles=0
+    dry || rr_status || :
+    class=$_saved_class
+    lan6_retry
+    exit 0
+fi
+# R136a, R136f: while a USSD walk holds the link repair, and for 2 min after a walk that ended (the
+# data call is back within R136c's 2 min; a hold that ran out has no tail, R136d), this cycle is
+# skipped before any probe or write: it counts toward no limit, probe or run of cycles, does not
+# break such a run, and the failure it would have started does not start. The next cycle after the
+# tail looks at the state it finds and counts from there. Read after the lock is taken, so a walk
+# that writes the hold and then finds this lock free knows no cycle acts during it. The line ends
+# with the fields of R21e, so the state is read for it (and nothing is written).
+if lw_ussd_hold_tail; then
+    say "cycle skipped: a USSD walk holds the link repair (R136a)"
+    exit 0
 fi
 wd_update
 tx0=$(counter tx_packets)
@@ -911,17 +986,5 @@ if { [ "${LW_P_V6ONLY:-0}" = 1 ] || [ -e "${LW_CLAT_DIR:-/var/run/lw-clat}/clean
         timeout -k 2 60 "${LW_CLAT_CHECK:-/usr/sbin/lw-clat-check}" tick >/dev/null 2>&1 || :
     fi
 fi
-# R74f, R74c: a change of the LAN's IPv6 that did not reach odhcpd stays marked by lan6.sh (a
-# builtin test; nothing runs on a router that never had one). The watcher finishes it first; this
-# run does it when the watcher could not, last, so it changes no decision and no timing of the ladder.
-if [ -e "${LW_LAN6_PENDING:-/var/run/lw-odhcpd/pending}" ] && ! dry; then
-    timeout -k 2 30 "${LW_LAN6_INIT:-/etc/init.d/odhcpd}" reload lan6 >/dev/null 2>&1 || :
-fi
-# R124, D426: the lifecycle asked odhcpd for the LAN's IPv6 after a join or a leave of a backup network and
-# the call did not end (it leaves a mark): the cycle asks again, so the LAN's IPv6 follows within one cycle.
-if [ -e "$BK_RUN/lan6-owed" ] && ! dry; then
-    if timeout -k 2 30 "${LW_LAN6_INIT:-/etc/init.d/odhcpd}" reload lan6 >/dev/null 2>&1; then
-        rm -f "$BK_RUN/lan6-owed"
-    fi
-fi
+lan6_retry
 exit 0

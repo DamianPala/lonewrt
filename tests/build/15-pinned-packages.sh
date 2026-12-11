@@ -91,6 +91,12 @@ FAKE_QMI_SH=$SCRATCH/no-scan.sh QMI_PIN_FILE=$SCRATCH/no-scan.sh expect_fail_wit
 [ "$(listing "$PKG")" = "$before" ] || fail "a missing scan line changed packages/"
 [ -z "$(find "$I" -name '*.bin')" ] || fail "a missing scan line left an image"
 
+# R148b: a missing setup anchor must stop the real build path, even with a matching pin.
+sed 's/proto_qmi_setup()/proto_renamed_setup()/' "$FIX/fake-qmi.sh" >"$SCRATCH/no-setup.sh"
+FAKE_QMI_SH=$SCRATCH/no-setup.sh QMI_PIN_FILE=$SCRATCH/no-setup.sh \
+    expect_fail_with "has 0 lines equal to the anchor setup function" build
+[ -z "$(find "$I" -name '*.bin')" ] || fail "a missing setup anchor left an image"
+
 # R12e: a package file that is not the reviewed one (another sha256 than the pin) stops the build the
 # same way, and so does a missing anchor of the edits (R12d)
 FAKE_QMI_SH=$SCRATCH/no-scan.sh expect_fail_with "qmi.sh of uqmi-1.0-r1.apk has sha256 " build

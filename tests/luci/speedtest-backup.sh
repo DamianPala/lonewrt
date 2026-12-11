@@ -60,6 +60,10 @@ echo 50000000 >"$T/wwan0/tx"
 bk_on
 state
 lw_expect_eq "$(jv '@.available')|$(jv '@.reason')|$(jv '@.running')" "true||false" "state while a backup network is in use"
+mkdir -p /etc/lw-data && printf 'off\n' >/etc/lw-data/off
+state
+lw_expect_eq "$(jv '@.available')|$(jv '@.reason')" "true|" "R148f: data off by SMS does not refuse a test over backup Wi-Fi"
+rm -f /etc/lw-data/off && rmdir /etc/lw-data
 runs "the network is in use"
 lw_expect_eq "$(jv '@.result.through_hex')" 43616665 "the network the test went through"
 lw_expect_eq "$(jv '@.result.used_mb')" "" "no data used from wwan0"

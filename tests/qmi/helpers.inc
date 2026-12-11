@@ -7,6 +7,9 @@ export QMI_STATE PATH LW_UPTIME_FILE LW_CLAT_DIR
 # qmi_fixture SCENARIO: a fresh modem. Profile 1 starts as the image's forced IPv4 leaves it (IPv4
 # and the test APN), the SIM is ready, the clock is the file the handler reads (R73h).
 qmi_fixture() {
+    # R148b: setup reads the same persistent hold predicate as the image.
+    mkdir -p /usr/lib/lw
+    cp /fw/src/files/usr/lib/lw/common.sh /usr/lib/lw/common.sh
     # Each test has a fresh rootfs. qmi.sh discovers wwan0 through the USB control node.
     QMI_STATE=$(mktemp -d /tmp/qmi.XXXXXX)
     LW_UPTIME_FILE=$QMI_STATE/uptime

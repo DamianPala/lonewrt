@@ -155,7 +155,8 @@ nt_core() {
 
 # nt_config: token, chat, threshold, router name and the SMS admins from uci. NT_TG is 1 with both token and chat
 # (D43); NT_ADMINS lists the admin numbers as digits, space separated (R46). NT_SMS_AGE and
-# NT_SMS_DAY are the REBOOT limits of R46b (minutes, restarts per day). Fails when neither channel
+# NT_SMS_DAY are the REBOOT limits of R46b (minutes, restarts per day); NT_REMOTE is 1 when remote
+# SIM control is on (R132a). Fails when neither channel
 # is on, so the service does nothing at all (R38a, R46d). An entry with fewer than 6 digits is
 # dropped (it could only match a short code such as 1466); one with 6 or 7 is kept, though no
 # sender can match it (the sender needs 8 digits), so the init script and this test agree.
@@ -176,6 +177,9 @@ nt_config() {
     done
     NT_SMS_AGE=$(nt_posint "$(uci -q get lonewrt.notify.sms_reboot_max_age)" 10)
     NT_SMS_DAY=$(nt_posint "$(uci -q get lonewrt.notify.sms_reboot_max_day)" 5)
+    # R132a: remote SIM control needs SMS control (an admin) and the profile's SMS_REMOTE_SIM
+    NT_REMOTE=0
+    [ -z "$NT_ADMINS" ] || [ "$(uci -q get lonewrt.notify.sms_remote_sim)" != 1 ] || NT_REMOTE=1
     [ "$NT_TG" = 1 ] || [ -n "$NT_ADMINS" ]
 }
 
@@ -1139,6 +1143,8 @@ nt_absorb() {
         # a command is only noted here and runs after the seen list is on flash (sc_run), so a
         # REBOOT can never run twice
         sc_collect
+        # R133: an SMS to forward, noted for the forwarding of rs_tick
+        rs_collect "$_k"
         if ! nt_absorb_balance "$_k" "$_m" && [ "$NT_TG" = 1 ]; then
             ! nt_in_queue "$_k" || continue
             nt_enqueue "$_k" "$(nt_format)"
@@ -1151,7 +1157,7 @@ nt_absorb() {
     if [ "$_first" = 1 ] || [ -s "$_keys.new" ]; then
         # without the seen list on flash a command would run again after a restart, and the next
         # scan must still count as the first one (R46b)
-        lw_write_atomic "$NT_DIR/seen" <"$_seen" || { rm -f "$NT_RUN/sc_todo"; _scan=0; }
+        lw_write_atomic "$NT_DIR/seen" <"$_seen" || { rm -f "$NT_RUN/sc_todo" "$NT_RUN"/sc_txt.*; _scan=0; }
     fi
     [ "$_scan" = 0 ] || : >"$NT_RUN/sc_scanned"
     rm -rf "$_keys" "$_seen" "$_keys.new" "$NT_RUN/msgs" "$NT_MP"
@@ -1171,6 +1177,9 @@ nt_absorb_balance() {
         BAL_FINAL=0
     elif [ "$NT_TG" = 1 ] && ! nt_in_queue "bal$1"; then
         nt_balance "$1" "$amount"
+        # R134c, R36: the answer to an sms of an admin is an ordinary SMS for the chat, unless the
+        # balance rule queued it as its own message (a /balance that joined this query, or a low balance)
+        if [ "${BAL_CHANNEL:-}" = sms ] && ! nt_in_queue "bal$1"; then return 1; fi
     fi
     return 0
 }
@@ -1193,6 +1202,12 @@ nt_list_bad() {
 # for it (R34b): AT+CPMS? for the count, and the full list only in the pass after the count
 # changed (or every NT_FULL_EVERY passes, for a deletion and an arrival in the same window).
 nt_inbox() {
+    # R135e: during a walk of remote SIM control the scan takes its turn at the lock between the steps
+    # instead of skipping its pass, and reads and answers in one hold of it
+    if [ "${NT_REMOTE:-0}" = 1 ] && rs_walking; then
+        rs_walk_inbox
+        return 0
+    fi
     if [ ! -f "$NT_RUN/need_recv" ]; then
         if bal_window && [ "$BAL_AGE" -gt "$BAL_WINDOW" ]; then
             : >"$NT_RUN/need_recv"
@@ -1227,7 +1242,9 @@ nt_balance_inbox_read() (
     flock -n 7 || return 1
     bal_read_started
     _rc=0
-    _json=$(timeout "$NT_AT_LIMIT" flock -n "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" -s ME -j recv \
+    # R135e: the scan of a walk holds the AT lock already (rs_walk_inbox), for this read and its replies
+    if [ "${NT_AT_HELD:-}" = 1 ]; then set --; else set -- flock -n "$LW_AT_LOCK"; fi
+    _json=$(timeout "$NT_AT_LIMIT" "$@" sms_tool -d "$LW_AT_PORT" -s ME -j recv \
         </dev/null 2>/dev/null) || _rc=$?
     # an answer that is not a list, though the exit code is 0, is not a busy modem (R34h)
     _bad=0
@@ -1251,6 +1268,14 @@ nt_balance_inbox_read() (
     nt_absorb "$_json"
     bal_read_done || :
 )
+
+# nt_store_json: the list of the modem's SMS as sms_tool prints it, repaired for jsonfilter (R34h), read
+# under the AT lock within NT_READ_LIMIT; fails when it cannot be read. For forward last (R133g).
+nt_store_json() {
+    _nsj=$(timeout "$NT_READ_LIMIT" flock "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" -s ME -j recv \
+        </dev/null 2>/dev/null) || return 1
+    lw_sms_list "$_nsj"
+}
 
 # nt_sms_send NUMBER TEXT [locked LIMIT]: the only SMS send (R27), for preset queries and the
 # replies to the SMS admins (R46), under the shared lock. Returns 0 when sent, else sms_tool's exit code (1 for
@@ -1281,6 +1306,12 @@ nt_weekly() {
     local result exit_code
     [ -n "$NT_LOW" ] || return 0
     nt_preset_tick
+    # R135e: the weekly query waits for the end of a USSD walk (at most the hold of one, R136a)
+    _nww=0
+    while [ -e "$NT_RUN/ussd/walk" ] && [ "$_nww" -lt "${LW_USSD_HOLD_MAX:-420}" ]; do
+        sleep 1
+        _nww=$((_nww + 1))
+    done
     result=$(bal_query chat)
     case ${result%%|*} in
         ok) lw_log "$NT_TAG" "weekly balance check: $NT_P_QTEXT sent to $NT_P_QTO" ;;
@@ -1505,7 +1536,7 @@ nt_backup_tick() {
     fi
     nt_recover_read || :
     nt_outage_queue backup backup_sent "backup$_bk_id" "$_bk_id" \
-        "$(nt_t backup.msg "$(nt_backup_name)" "$(nt_backup_down)")" 8>"$NT_RUN/queue.lock"
+        "$(nt_backup_message)" 8>"$NT_RUN/queue.lock"
 }
 
 # nt_manual_queue KEY TEXT MARKFILE MARK: R131h. Queues the message under the lock of the hotplug flusher and
@@ -1979,4 +2010,10 @@ nt_ts_tick() {
         [ ! -e "$_tsq" ] || grep -qx "${_tsq##*/}" "$NT_RUN/ts.due" || rm -f "$_tsq"
     done
     rm -f "$NT_RUN/ts.due"
+}
+
+# R148f: a deliberate stop is not a dated cellular outage.
+nt_backup_message() {
+    if lw_data_off; then nt_t backup.off "$(nt_backup_name)"
+    else nt_t backup.msg "$(nt_backup_name)" "$(nt_backup_down)"; fi
 }

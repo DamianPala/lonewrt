@@ -1,3 +1,11 @@
 #!/bin/sh
 # Test stand-in for ifdown: records the call in $LW_TEST/events.
-echo "ifdown $*" >>"${LW_TEST:-/lwtest}/events"
+# ussd/ifmodel (the USSD walk's tests): "ifdown wwan" also turns $LW_TEST/ifstatus/wwan.json to
+# down and its autostart off (netifd's retries stop), and the file ussd/ifdown-stuck makes it do nothing but record, as a netifd that is slow.
+T=${LW_TEST:-/lwtest}
+echo "ifdown $*" >>"$T/events"
+if [ -e "$T/ussd/ifmodel" ] && [ "$1" = wwan ] && [ ! -e "$T/ussd/ifdown-stuck" ] &&
+    [ -f "$T/ifstatus/wwan.json" ]; then
+    [ -f "$T/ifstatus/wwan.json.up" ] || cp "$T/ifstatus/wwan.json" "$T/ifstatus/wwan.json.up"
+    echo '{"up": false, "pending": false, "autostart": false}' >"$T/ifstatus/wwan.json"
+fi

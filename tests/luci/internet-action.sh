@@ -38,6 +38,7 @@ ntp_off() { rm -f /var/state/dnsmasqsec; }
 local_of() { date -d "@$1" '+%Y-%m-%d %H:%M'; }
 clean() {
     rm -rf "$STATUS" "$FAIL_STATE" "$OUTAGE" "$CLOSING" "$BOOT" "$FIRST" "$SIGLOG" "$QDIR" /etc/lw-build /etc/openwrt_release
+    rm -rf /etc/lw-data /var/run/lw-data-off "$T/elsewhere"
     wall "$W"
     lw_uptime_set 5000
     ntp_on
@@ -455,6 +456,86 @@ state
 lw_expect_eq "$(jv '@.firmware.version')|$(jv '@.firmware.profile')|$(jv '@.firmware.built')" '<img src=x onerror=1>|a"b\c|unknown' "markup and quotes stay one string; a built value that is no date is unknown"
 export LW_INTERNET_TS_BIN=/nonexistent/lw-tailscale
 
+# --- data off by SMS (R110, R110a, R111b, R148, R148f, R148c) ---------------------------------------------------------------
+# the flag is read as lw_data_off reads it (S6): /etc/lw-data/off holding `off`, or the RAM flag; a damaged or
+# unreadable flag, a link and a directory are data on
+off_flag() { mkdir -p /etc/lw-data && printf 'off\n' >/etc/lw-data/off; }
+off_of() { state; lw_expect_eq "$(jv '@.data_off')" "$1" "$2"; }
+clean
+off_of false "data on: no flag, data_off is false"
+status $((W - 60)) online LTE
+off_of false "data on with a good status: data_off is false"
+off_flag
+off_of true "R148: the flag on flash"
+lw_expect_eq "$(jv '@.row')|$(jv '@.lte_online')" "7|false" "R148b: the row stays the status's own, but the old sample of 4G says nothing now"
+clean
+off_flag
+row 2 "R110a: data off and no status of the repair in this boot: row 2 under the data-off row"
+lw_expect_eq "$(jv '@.data_off')" true "R110a: data off with no status"
+status $((W - 16 * 60)) online LTE
+row 1 "R110a: a status older than 15 min is row 1 for the table"
+lw_expect_eq "$(jv '@.data_off')" true "R110a: the data-off row stands on a status older than 15 min"
+echo 'not a status' >"$STATUS"
+row 1 "R110a: a status that does not parse is row 1 for the table"
+lw_expect_eq "$(jv '@.data_off')" true "R110a: the data-off row stands on a status that does not parse"
+clean
+rm -rf /etc/lw-data
+printf 'off\n' >/var/run/lw-data-off
+off_of true "R148: the RAM flag (a failed flash write) holds data off"
+status $((W - 60)) offline LTE $((W - 900))
+failure hang 3 1 0
+printf 'x\n' >"$FIRST"
+state
+lw_expect_eq "$(jv '@.data_off')|$(jv '@.repair.active')" "true|false" "R111b: Self-repair is empty while data is off, although a failure state is left"
+rm -f /var/run/lw-data-off "$FIRST"
+off_of false "the flag gone: data is on again"
+lw_expect_eq "$(jv '@.repair.active')" true "R111b: the failure shows again once data is on"
+# a damaged, unreadable or linked flag is data on, the way lw_data_off reads it
+clean
+status $((W - 60)) online LTE
+mkdir -p /etc/lw-data
+for body in '' 'of' 'off off' 'OFF' 'on' ' off'; do
+    printf '%s\n' "$body" >/etc/lw-data/off
+    off_of false "a flag that says '$body' is data on"
+done
+printf 'off' >/etc/lw-data/off
+off_of true "the word without a line end is the flag"
+rm -f /etc/lw-data/off
+mkdir /etc/lw-data/off
+off_of false "a directory in place of the flag is data on"
+rmdir /etc/lw-data/off
+mkdir -p "$T/elsewhere"
+printf 'off\n' >"$T/elsewhere/off"
+ln -s "$T/elsewhere/off" /etc/lw-data/off
+off_of false "a link in place of the flag is data on"
+rm -f /etc/lw-data/off
+rmdir /etc/lw-data
+ln -s "$T/elsewhere" /etc/lw-data
+off_of false "a link in place of /etc/lw-data is data on"
+rm -f /etc/lw-data
+ln -s "$T/elsewhere/off" /var/run/lw-data-off
+off_of true "the RAM flag is read as lw_data_off reads it (a file the link leads to counts)"
+rm -f /var/run/lw-data-off
+# row 1 of a file that exists but cannot be read stands before the data-off row (R110)
+clean
+off_flag
+mkdir "$STATUS"
+row 1 "a status that cannot be read: row 1"
+lw_expect_eq "$(jv '@.data_off')" false "row 1 first: no data-off row over an unreadable file"
+rmdir "$STATUS"
+status $((W - 60)) online LTE
+mkdir "$FAIL_STATE" 2>/dev/null || { rm -f "$FAIL_STATE"; mkdir "$FAIL_STATE"; }
+row 1 "a failure state that cannot be read: row 1"
+lw_expect_eq "$(jv '@.data_off')" false "row 1 first: no data-off row over an unreadable failure state"
+rmdir "$FAIL_STATE"
+# R148f: a backup network in use while data is off keeps its fields; the page words them
+clean
+off_flag
+status $((W - 60)) online EDGE
+printf 'backup=%s\nbackup_since=%s\nbackup_manual=0\n' 486f7473706f74 $((W - 600)) >>"$STATUS"
+state
+lw_expect_eq "$(jv '@.data_off')|$(jv '@.backup.active')|$(jv '@.backup.ssid_hex')|$(jv '@.lte_online')" "true|true|486f7473706f74|false" "R148f: the backup network in use and data off in one reply"
+
 # --- no modem, no network, no write (R109d) --------------------------------------------------------------------------------------
 clean
 failure hang 2 2 0
@@ -465,6 +546,7 @@ printf '%s zsnt=6 net=LTE pb=B3 s1=- rsrp=-90dBm rsrq=-10dB sinr=11dB rssi=-65dB
 mkdir -p "$QDIR"
 q_row 3 held 5600
 printf 'version=0.10.0\nprofile=mine\nbuilt=2026-12-04T10:11:12Z\n' >/etc/lw-build
+off_flag
 listing() {
     find /etc /tmp /root /var /lwtest/bin -exec ls -ldi {} + 2>/dev/null | sort
     find /etc /tmp /root /var /lwtest/bin -type f -exec md5sum {} + 2>/dev/null | sort

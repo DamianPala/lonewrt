@@ -1,0 +1,25 @@
+#!/bin/sh
+# The USSD walk of remote SIM control (SPEC R135 to R138): the worker the service starts for a `ussd`
+# command of an admin (remote.sh, rs_act_ussd), detached like the speed test. It walks the path in
+# $LW_NOTIFY_RUN/ussd/w on the modem in 2G, leaves the last screen for the service, gives the modem
+# its mode back and ends the hold of the link repair it set (R136a). It sends no SMS and keeps no
+# state on flash. The service kills it at its stop and start; the hold ends at its own deadline whatever
+# happens to the worker (R136d). `lw-ussd recover` is the service's way to undo what a walk cut short
+# left (us_recover): the modem's mode and character set, the session, wwan. Not run by hand.
+
+# R34i: what it writes is for root
+umask 077
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/ussd.sh
+. /usr/lib/lw/ussd.sh
+
+case ${1:-} in
+    recover)
+        us_recover
+        exit $?
+        ;;
+esac
+trap us_term TERM INT HUP
+us_main

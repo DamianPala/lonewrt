@@ -167,6 +167,94 @@ lw_v4_reserved() {
     [ "$_lw_rd" -gt "$_lw_rn" ] && [ $((_lw_rd - _lw_rn)) -le "$LW_V4_RESERVE" ]
 }
 
+# R136a, R136d, R136f: the hold of the link repair while a USSD walk runs. One file in a directory of
+# root in RAM, one line `END TAIL`: END is the uptime second at which the hold ends, TAIL the second
+# until which wwan-recover and watchcat's family check also leave the break alone, so the first cycle
+# after the walk, before the data call is back (R136c gives it 2 min), starts no failure. Only a walk
+# that ended and gave the mode back (lw_ussd_hold_clear) leaves a tail; a hold that runs out at its
+# deadline has none (TAIL = END), so a killed walk has the repair acting within 7 min (R136d). Every
+# reader believes the bounds, not the file: an END more than LW_USSD_HOLD_MAX ahead of the uptime
+# read now, a TAIL not between END and END + LW_USSD_TAIL, a link, a file of another owner, or
+# anything but a single plain line is no hold and no tail, so a walk killed at any point ends its hold
+# by its deadline (R136d). The walk writes it with lw_ussd_hold_set and ends it with
+# lw_ussd_hold_clear (slice 4b); the session watcher, LTE quality and Auto-APN read lw_ussd_hold,
+# wwan-recover and watchcat lw_ussd_hold_tail.
+# shellcheck disable=SC2034  # read by the scripts that source this file
+LW_USSD_HOLD_MAX=${LW_USSD_HOLD_MAX:-420}
+LW_USSD_TAIL=${LW_USSD_TAIL:-120}
+LW_USSD_DIR=${LW_USSD_DIR:-/var/run/lw-ussd}
+LW_USSD_HOLD_FILE=$LW_USSD_DIR/hold
+# R136i: written by wwan-recover one cycle before a restart the limit does not hold back
+LW_USSD_WARN_FILE=$LW_USSD_DIR/restart-warn
+
+# lw_ussd_read: the file read and checked; exit 0 with _lw_ue (end of the hold), _lw_ut (end of the
+# tail) and _lw_un (the uptime of this moment) set. A builtin test when there is no file.
+lw_ussd_read() {
+    [ -e "$LW_USSD_HOLD_FILE" ] || [ -L "$LW_USSD_HOLD_FILE" ] || return 1
+    lw_state_dir_ok "$LW_USSD_DIR" && [ -f "$LW_USSD_HOLD_FILE" ] && [ ! -L "$LW_USSD_HOLD_FILE" ] || return 1
+    _lw_ue='' _lw_ut='' _lw_ux='' _lw_uy=''
+    { read -r _lw_ue _lw_ut _lw_ux && ! IFS= read -r _lw_uy && [ -z "$_lw_uy" ]; } <"$LW_USSD_HOLD_FILE" || return 1
+    [ -z "$_lw_ux" ] || return 1
+    case $_lw_ue in '' | 0* | *[!0-9]*) return 1 ;; esac
+    case $_lw_ut in '' | 0* | *[!0-9]*) return 1 ;; esac
+    [ "${#_lw_ue}" -le 9 ] && [ "${#_lw_ut}" -le 9 ] || return 1
+    _lw_un=$(lw_uptime)
+    case $_lw_un in '' | *[!0-9]*) return 1 ;; esac
+    [ $((_lw_ue - _lw_un)) -le "$LW_USSD_HOLD_MAX" ] || return 1
+    [ "$_lw_ut" -ge "$_lw_ue" ] && [ $((_lw_ut - _lw_ue)) -le "$LW_USSD_TAIL" ]
+}
+
+# lw_ussd_hold: exit 0 while a hold holds (the uptime read now is below END).
+lw_ussd_hold() {
+    lw_ussd_read && [ "$_lw_ue" -gt "$_lw_un" ]
+}
+
+# lw_ussd_hold_tail: exit 0 while a hold holds or its tail runs (the uptime is below TAIL).
+lw_ussd_hold_tail() {
+    lw_ussd_read && [ "$_lw_ut" -gt "$_lw_un" ]
+}
+
+# lw_ussd_put END TAIL: the file written whole by a rename; exit 1 when the directory is not root's or
+# the write failed. The caller has checked END and TAIL.
+lw_ussd_put() {
+    (umask 077 && mkdir -p "$LW_USSD_DIR") 2>/dev/null && lw_state_dir_ok "$LW_USSD_DIR" || return 1
+    printf '%s %s\n' "$1" "$2" | lw_write_atomic "$LW_USSD_HOLD_FILE"
+}
+
+# lw_ussd_hold_set [SECONDS]: the hold starts now and ends in SECONDS (default and at most
+# LW_USSD_HOLD_MAX, the 7 min of R136a), counted from this call and not from the wait of R136b. No
+# tail: one comes only with lw_ussd_hold_clear.
+lw_ussd_hold_set() {
+    _lw_hs=${1:-$LW_USSD_HOLD_MAX}
+    case $_lw_hs in '' | 0* | *[!0-9]*) return 1 ;; esac
+    [ "${#_lw_hs}" -le 9 ] && [ "$_lw_hs" -le "$LW_USSD_HOLD_MAX" ] || _lw_hs=$LW_USSD_HOLD_MAX
+    _lw_hn=$(lw_uptime)
+    case $_lw_hn in '' | *[!0-9]*) return 1 ;; esac
+    lw_ussd_put $((_lw_hn + _lw_hs)) $((_lw_hn + _lw_hs))
+}
+
+# lw_ussd_hold_clear: the hold ends now and its tail of LW_USSD_TAIL seconds starts (R136f). The file
+# stays, so the readers of the tail see it; it is no hold from this moment.
+lw_ussd_hold_clear() {
+    _lw_hn=$(lw_uptime)
+    case $_lw_hn in '' | *[!0-9]*) return 1 ;; esac
+    lw_ussd_put "$_lw_hn" $((_lw_hn + LW_USSD_TAIL))
+}
+
+# lw_ussd_restart_warn KEY: R136i. The flag that tells the service answering SMS commands that the link
+# repair restarts the router one cycle from now: one line `KEY UPTIME`, KEY the repair's restart count,
+# written once per KEY (a file that already holds the KEY is left alone, so the service can remove it
+# after it sent the warning). Exit 1 when the directory is not root's or the write failed.
+lw_ussd_restart_warn() {
+    if [ -f "$LW_USSD_WARN_FILE" ] && [ ! -L "$LW_USSD_WARN_FILE" ] && lw_state_dir_ok "$LW_USSD_DIR"; then
+        _lw_wk='' _lw_wu=''
+        read -r _lw_wk _lw_wu <"$LW_USSD_WARN_FILE" || :
+        [ "$_lw_wk" != "$1" ] || return 0
+    fi
+    (umask 077 && mkdir -p "$LW_USSD_DIR") 2>/dev/null && lw_state_dir_ok "$LW_USSD_DIR" || return 1
+    printf '%s %s\n' "$1" "$(lw_uptime)" | lw_write_atomic "$LW_USSD_WARN_FILE"
+}
+
 # lw_negotiation_deadline FILE NOW: active setup deadline on the uptime clock (R14f, R49a).
 lw_negotiation_deadline() {
     lw_state_dir_ok "${1%/*}" && [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -244,4 +332,14 @@ lw_state_set() {
         uci -q revert lw_state || :
         exit 1
     ) 4>"$LW_STATE_LOCK"
+}
+
+# R148, R141a: outside keep.d and the guard snapshot; RAM covers a failed flash write.
+LW_DATA_DIR=${LW_DATA_DIR:-/etc/lw-data}
+LW_DATA_RAM=/var/run/lw-data-off
+lw_data_off() {
+    [ -f "$LW_DATA_RAM" ] || {
+        [ ! -L "$LW_DATA_DIR" ] && [ -f "$LW_DATA_DIR/off" ] &&
+            [ ! -L "$LW_DATA_DIR/off" ] && [ "$(cat "$LW_DATA_DIR/off")" = off ]
+    }
 }
