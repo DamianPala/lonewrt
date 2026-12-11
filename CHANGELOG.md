@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.13.0] - 2026-12-11
+
+### Added
+
+- `lw-guard` gives a change made over SSH a way back: run `lw-guard start` before the change, and unless `lw-guard ok` comes from a new SSH connection within 10 minutes (or the 1 to 60 you give), the router puts its settings back and restarts, so a change that cuts you off undoes itself. A change that makes the router restart twice before `ok` is put back too. How to use it: `docs/guard.md`
+- When the guard has put the settings back, the chat says so and why, and **Status › Internet** and `/status` name `settings put back by lw-guard` as the cause of the restart
+
+### Changed
+
+- Images with Tailscale take Tailscale 1.106.4, the version in the package feed now, without a build warning
+
 ## [0.12.3] - 2026-12-10
 
 ### Added
@@ -275,6 +286,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.13.0]: https://github.com/DamianPala/lonewrt/compare/v0.12.3...v0.13.0
 [0.12.3]: https://github.com/DamianPala/lonewrt/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/DamianPala/lonewrt/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/DamianPala/lonewrt/compare/v0.12.0...v0.12.1
