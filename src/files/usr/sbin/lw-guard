@@ -13,7 +13,7 @@
 # `snapshot.tar.gz` and `mark` (the bot's message, R146). Test knobs, all optional: LW_GUARD_DIR,
 # LW_GUARD_STAGE (where putting back unpacks), LW_GUARD_LOCK, LW_GUARD_RUN, LW_GUARD_POLL (countdown
 # poll, s), LW_GUARD_FORCE_AFTER (s before `reboot -f`, R144e), LW_GUARD_LOCK_WAIT, LW_GUARD_LOG_WAIT,
-# LW_GUARD_LOG_FILE, plus LW_UPTIME_FILE and LW_LINK_BOOT_ID of the image's other scripts. Everything
+# LW_GUARD_LOG_FILE, LW_GUARD_WORK (the directory of the work lists), plus LW_UPTIME_FILE and LW_LINK_BOOT_ID of the image's other scripts. Everything
 # else it uses comes from /usr/lib/lw/common.sh and link-records.sh of the image.
 
 umask 077
@@ -32,7 +32,7 @@ LG_MANIFEST=$LG_DIR/manifest
 LG_STAGE=${LW_GUARD_STAGE:-/tmp/lw-guard-stage}
 LG_LOCK=${LW_GUARD_LOCK:-/tmp/lw-guard.lock}
 LG_RUN=${LW_GUARD_RUN:-/tmp/lw-guard.run}
-LG_WORK=/tmp/lw-guard-work.$$
+LG_WORK=${LW_GUARD_WORK:-/tmp/lw-guard-work.$$}
 LG_POLL=${LW_GUARD_POLL:-5}
 LG_FORCE_AFTER=${LW_GUARD_FORCE_AFTER:-180}
 LG_LOCK_WAIT=${LW_GUARD_LOCK_WAIT:-30}
@@ -133,7 +133,7 @@ lg_running() {
     read -r _rid _rpid <"$LG_RUN" || return 1
     [ "$_rid" = "$1" ] && lg_num "$_rpid" || return 1
     [ -r "/proc/$_rpid/cmdline" ] || return 1
-    tr '\0' ' ' <"/proc/$_rpid/cmdline" | grep -qF "_count $1"
+    tr '\0' ' ' <"/proc/$_rpid/cmdline" | grep -qF "_count $1 "
 }
 
 # lg_spawn ARG...: R144a, a process of its own that outlives the SSH session (own session, no terminal,
@@ -189,13 +189,6 @@ lg_excluded() {
     case $1 in
         /etc/config/lw_state | /etc/config/lw_state.* | /etc/config/.lw_state.* | /etc/wwan-recover.state | /etc/wwan-recover.state.* | /etc/nlbwmon | /etc/nlbwmon/* | /etc/tailscale | /etc/tailscale/* | /etc/lw-*) return 0 ;;
     esac
-    return 1
-}
-
-# lg_odd PATH: a name the line lists of this script cannot carry (it ends in a space or a tab, which `read`
-# drops); the guard neither saves nor removes it. A line break in a name is kept out by find itself (-path below).
-lg_odd() {
-    case $1 in *' ' | *'	') return 0 ;; esac
     return 1
 }
 
@@ -256,6 +249,13 @@ lg_tree() {
     find "$1" -mindepth 1 ! -path "*$NL*" 2>/dev/null
 }
 
+# lg_lines FILE: the number of lines of FILE; nothing when it cannot be read. The lists of the guard are written
+# through commands that report a full file system (cat, sort, sed, cut, cp, printf; find, awk and grep do not),
+# and each is checked against the number of lines it must have.
+lg_lines() {
+    wc -l <"$1" 2>/dev/null | tr -d ' '
+}
+
 # lg_parent_ok DIR: DIR is a real directory and no part of its path is a link (R144, R141b). Every write and
 # every removal of putting back is checked against it, as a guarded change can put a link where a directory was.
 lg_parent_ok() {
@@ -280,51 +280,106 @@ lg_free() {
     lg_num "$LG_FREE"
 }
 
-# lg_scan1 PATH: the entry of PATH into the list of the snapshot ($LG_WORK/man), unless R141a leaves it out
+# lg_scan1 PATH: the entry of PATH into the list of the snapshot ($LG_WORK/man), unless R141a leaves it out;
+# fails when the list cannot be written
 lg_scan1() {
     lg_excluded "$1" && return 0
-    lg_odd "$1" && return 0
     lg_meta "$1" || return 0
     [ "$LG_T" != '?' ] || return 0
-    printf '%s %s %s %s %s\n' "$LG_T" "$LG_M" "$LG_U" "$LG_G" "$1" >>"$LG_WORK/man"
+    printf '%s %s %s %s %s\n' "$LG_T" "$LG_M" "$LG_U" "$LG_G" "$1" 2>/dev/null >>"$LG_WORK/man"
 }
 
+LG_WERR="cannot write the work files"
 # lg_snapshot: R141, R141d. The files, links and directories under /etc (R141a left out) and each named path
 # go into $LG_SNAP, with a list of their owners and modes inside it. The directories are in that list only,
 # as busybox tar recurses into a directory named to it. Sets LG_ENTRIES and LG_SUM; on a failure LG_ERROR.
+# A full /tmp is a failure too (R140: it prints nothing but the line of `start`): every list is written through
+# a command that reports it, the numbers of lines that must agree are compared, and each list goes as soon as
+# it is used.
 lg_snapshot() {
     rm -rf "$LG_WORK"
-    mkdir -p "$LG_DIR" "$LG_WORK" || {
+    mkdir -p "$LG_DIR" 2>/dev/null || {
         LG_ERROR="cannot make $LG_DIR"
         return 1
     }
-    : >"$LG_WORK/man"
-    lg_tree /etc >"$LG_WORK/all"
-    while IFS= read -r _sp; do lg_scan1 "$_sp"; done <"$LG_WORK/all"
-    printf '%s\n' "$LG_PATHS" | while IFS= read -r _sq; do
+    mkdir -p "$LG_WORK" 2>/dev/null || {
+        LG_ERROR="cannot make the work directory"
+        return 1
+    }
+    true 2>/dev/null >"$LG_WORK/man" || {
+        LG_ERROR=$LG_WERR
+        return 1
+    }
+    lg_tree /etc | cat 2>/dev/null >"$LG_WORK/all" || {
+        LG_ERROR=$LG_WERR
+        return 1
+    }
+    while IFS= read -r _sp; do
+        lg_scan1 "$_sp" || {
+            LG_ERROR=$LG_WERR
+            return 1
+        }
+    done <"$LG_WORK/all"
+    rm -f "$LG_WORK/all"
+    printf '%s\n' "$LG_PATHS" 2>/dev/null >"$LG_WORK/paths" || {
+        LG_ERROR=$LG_WERR
+        return 1
+    }
+    while IFS= read -r _sq; do
         [ -n "$_sq" ] || continue
-        lg_scan1 "$_sq"
+        lg_scan1 "$_sq" || {
+            LG_ERROR=$LG_WERR
+            return 1
+        }
         if [ -d "$_sq" ] && [ ! -L "$_sq" ]; then
-            lg_tree "$_sq" >"$LG_WORK/sub"
-            while IFS= read -r _sp; do lg_scan1 "$_sp"; done <"$LG_WORK/sub"
+            lg_tree "$_sq" | cat 2>/dev/null >"$LG_WORK/sub" || {
+                LG_ERROR=$LG_WERR
+                return 1
+            }
+            while IFS= read -r _sp; do
+                lg_scan1 "$_sp" || {
+                    LG_ERROR=$LG_WERR
+                    return 1
+                }
+            done <"$LG_WORK/sub"
         fi
-    done
+    done <"$LG_WORK/paths"
+    rm -f "$LG_WORK/paths" "$LG_WORK/sub"
     # a path named twice, or inside another, is listed once
-    awk '!seen[$0]++' "$LG_WORK/man" >"$LG_WORK/man2"
+    awk '!seen[$0]++' "$LG_WORK/man" 2>/dev/null | cat 2>/dev/null >"$LG_WORK/man2" || {
+        LG_ERROR=$LG_WERR
+        return 1
+    }
+    rm -f "$LG_WORK/man"
     if [ ! -s "$LG_WORK/man2" ]; then
         LG_ERROR="nothing to save"
         return 1
     fi
-    cp "$LG_WORK/man2" "$LG_MANIFEST" 2>/dev/null || {
+    _sn=$(lg_lines "$LG_WORK/man2")
+    cp "$LG_WORK/man2" "$LG_MANIFEST" 2>/dev/null && [ "$(lg_lines "$LG_MANIFEST")" = "$_sn" ] || {
         LG_ERROR="cannot write the list of the snapshot"
         return 1
     }
     {
         sed -n 's/^[fl] [^ ]* [^ ]* [^ ]* //p' "$LG_WORK/man2"
         printf '%s\n' "$LG_MANIFEST"
-    } >"$LG_WORK/files"
+    } 2>/dev/null >"$LG_WORK/files" || {
+        LG_ERROR=$LG_WERR
+        return 1
+    }
+    # the members of the tar: each file and link of the list, and the list itself
+    _sf=$(grep -c '^[fl] ' "$LG_WORK/man2" 2>/dev/null)
+    lg_num "$_sf" && [ "$(lg_lines "$LG_WORK/files")" = $((_sf + 1)) ] || {
+        LG_ERROR=$LG_WERR
+        return 1
+    }
+    rm -f "$LG_WORK/man2"
+    true 2>/dev/null >"$LG_WORK/err" || {
+        LG_ERROR=$LG_WERR
+        return 1
+    }
     if ! tar -czf "$LG_SNAP.tmp" -T "$LG_WORK/files" 2>"$LG_WORK/err"; then
-        LG_ERROR=$(grep -v 'removing leading' "$LG_WORK/err" | head -n 1)
+        LG_ERROR=$(grep -v 'removing leading' "$LG_WORK/err" 2>/dev/null | head -n 1)
         LG_ERROR=${LG_ERROR:-tar failed}
         return 1
     fi
@@ -335,7 +390,7 @@ lg_snapshot() {
     }
     LG_ENTRIES=$(tar -tzf "$LG_SNAP" 2>/dev/null | wc -l | tr -d ' ')
     LG_SUM=$(sha256sum "$LG_SNAP" 2>/dev/null | cut -d' ' -f1)
-    if [ -z "$LG_SUM" ] || [ "$LG_ENTRIES" -lt 1 ]; then
+    if [ -z "$LG_SUM" ] || [ "$LG_ENTRIES" != $((_sf + 1)) ]; then
         LG_ERROR="the snapshot cannot be read back"
         return 1
     fi
@@ -484,27 +539,63 @@ lg_rm1() {
     fi
 }
 
-# lg_remove_extra: R144. What is under /etc and under each named directory now and the snapshot does not
-# hold goes, the deepest first. Only entries found by find below those directories can be named here.
-lg_remove_extra() {
-    mkdir -p "$LG_WORK"
-    sed 's/^[^ ]* [^ ]* [^ ]* [^ ]* //' "$LG_STAGE$LG_MANIFEST" >"$LG_WORK/held"
-    if [ ! -s "$LG_WORK/held" ]; then
+# lg_order: the entries of the snapshot ordered by depth, in $LG_WORK/order, a parent before its children
+# whatever the order of the named paths. Prepared before anything is removed, and compared with the list of the
+# snapshot, so a list cut short by a full /tmp stops putting back before it has changed a file (R144c).
+lg_order() {
+    mkdir -p "$LG_WORK" 2>/dev/null || {
+        LG_ERR="cannot make the work directory"
+        return 1
+    }
+    _on=$(lg_lines "$LG_STAGE$LG_MANIFEST")
+    if ! lg_num "$_on" || [ "$_on" -lt 1 ]; then
         LG_ERR="the snapshot holds no entry"
         return 1
     fi
-    {
+    if ! awk '{ p = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ [^ ]+ /, "", p); printf "%d %s\n", gsub(/\//, "/", p), $0 }' \
+        "$LG_STAGE$LG_MANIFEST" 2>/dev/null | sort -n -s 2>/dev/null >"$LG_WORK/depth" ||
+        ! cut -d' ' -f2- "$LG_WORK/depth" 2>/dev/null >"$LG_WORK/order" ||
+        [ "$(lg_lines "$LG_WORK/order")" != "$_on" ]; then
+        LG_ERR="cannot prepare the list of the entries to put back"
+        return 1
+    fi
+    rm -f "$LG_WORK/depth"
+}
+
+# lg_remove_extra: R144. What is under /etc and under each named directory now and the snapshot does not
+# hold goes, the deepest first. Only entries found by find below those directories can be named here. The lists
+# are complete before the first removal, or nothing is removed; they go when the removal is done.
+lg_remove_extra() {
+    mkdir -p "$LG_WORK" 2>/dev/null || {
+        LG_ERR="cannot make the work directory"
+        return 1
+    }
+    _rn=$(lg_lines "$LG_STAGE$LG_MANIFEST")
+    if ! lg_num "$_rn" || [ "$_rn" -lt 1 ]; then
+        LG_ERR="the snapshot holds no entry"
+        return 1
+    fi
+    if ! sed 's/^[^ ]* [^ ]* [^ ]* [^ ]* //' "$LG_STAGE$LG_MANIFEST" 2>/dev/null >"$LG_WORK/held" ||
+        [ "$(lg_lines "$LG_WORK/held")" != "$_rn" ]; then
+        LG_ERR="cannot prepare the list of the entries to keep"
+        return 1
+    fi
+    # a path in two named directories is listed once (sort -u): it is removed, and fails, once
+    if ! {
         lg_tree /etc
         lg_dirs | while IFS= read -r _rd; do lg_tree "$_rd"; done
-    } >"$LG_WORK/cur"
-    grep -Fxv -f "$LG_WORK/held" "$LG_WORK/cur" | sort -r >"$LG_WORK/del"
+    } | sort -u 2>/dev/null >"$LG_WORK/cur" ||
+        ! grep -Fxv -f "$LG_WORK/held" "$LG_WORK/cur" 2>/dev/null | sort -ru 2>/dev/null >"$LG_WORK/del"; then
+        LG_ERR="cannot prepare the list of the entries to remove"
+        return 1
+    fi
+    rm -f "$LG_WORK/held" "$LG_WORK/cur"
     if [ -n "$(find /etc -path "*$NL*" 2>/dev/null | head -n 1)" ]; then
         lw_log "$LG_TAG" "a name with a line break under /etc stays as it is"
     fi
     _rlast=
     while IFS= read -r _rp; do
         lg_excluded "$_rp" && continue
-        lg_odd "$_rp" && continue
         if [ "${_rp%/*}" != "$_rlast" ]; then
             if lg_parent_ok "${_rp%/*}"; then
                 _rlast=${_rp%/*}
@@ -516,6 +607,8 @@ lg_remove_extra() {
         fi
         lg_rm1 "$_rp" || lg_note "cannot remove $_rp"
     done <"$LG_WORK/del"
+    rm -f "$LG_WORK/del"
+    return 0
 }
 
 # lg_clear PATH: a place for another type: a directory (or a link to one) in the way goes, a file or link
@@ -571,20 +664,44 @@ lg_restore1() {
     esac
     # same type and content: only the owner or the mode may differ, and that is changed in place
     lg_meta "$_p" || return 1
-    [ "$LG_U:$LG_G" = "$_u:$_g" ] || chown "$_u:$_g" "$_p" || return 1
-    [ "$LG_M" = "$_m" ] || chmod "$_m" "$_p"
+    # chown takes the setuid and setgid bits off a file, so the mode is set after it whatever lg_meta read
+    if [ "$LG_U:$LG_G" != "$_u:$_g" ]; then
+        chown "$_u:$_g" "$_p" || return 1
+        chmod "$_m" "$_p"
+    elif [ "$LG_M" != "$_m" ]; then
+        chmod "$_m" "$_p"
+    fi
 }
 
 # lg_write_back: R144, R144c. A parent goes back before its children whatever the order of the named paths
-# (the entries are ordered by depth), and an entry whose parent is not a real directory with no link in its
-# path is not written: that is a failure, and nothing outside the saved paths is touched.
+# (the entries are in $LG_WORK/order by depth, from lg_order), and an entry whose parent is not a real directory
+# with no link in its path is not written: that is a failure, and nothing outside the saved paths is touched.
+# The lines are read whole and cut by their blanks, so a name that ends in a space or a tab is kept.
 lg_write_back() {
-    mkdir -p "$LG_WORK"
-    awk '{ p = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ [^ ]+ /, "", p); printf "%d %s\n", gsub(/\//, "/", p), $0 }' \
-        "$LG_STAGE$LG_MANIFEST" | sort -n -s | cut -d' ' -f2- >"$LG_WORK/order"
+    _wn=$(lg_lines "$LG_WORK/order")
+    if ! lg_num "$_wn" || [ "$_wn" -lt 1 ]; then
+        LG_ERR="cannot read the list of the entries to put back"
+        return 1
+    fi
     _wlast=
-    while read -r _wt _wm _wu _wg _wp; do
-        [ -n "$_wp" ] || continue
+    _wc=0
+    while IFS= read -r _wl; do
+        _wc=$((_wc + 1))
+        _wt=${_wl%% *}
+        _wl=${_wl#* }
+        _wm=${_wl%% *}
+        _wl=${_wl#* }
+        _wu=${_wl%% *}
+        _wl=${_wl#* }
+        _wg=${_wl%% *}
+        _wp=${_wl#* }
+        case $_wp in
+            /?*) ;;
+            *)
+                lg_note "cannot read an entry of the snapshot"
+                continue
+                ;;
+        esac
         lg_excluded "$_wp" && continue
         if [ "${_wp%/*}" != "$_wlast" ]; then
             if lg_parent_ok "${_wp%/*}"; then
@@ -597,6 +714,10 @@ lg_write_back() {
         fi
         lg_restore1 "$_wt" "$_wm" "$_wu" "$_wg" "$_wp" || lg_note "cannot write $_wp"
     done <"$LG_WORK/order"
+    rm -f "$LG_WORK/order"
+    # a loop that ended before the last line did not put everything back
+    [ "$_wc" = "$_wn" ] || lg_note "cannot read the list of the entries to put back"
+    return 0
 }
 
 # lg_files_back: steps b to e of putting back; LG_ERR says what failed first
@@ -604,8 +725,9 @@ lg_files_back() {
     LG_ERR='' LG_FAILS=0
     lg_verify || return 1
     lg_extract || return 1
+    lg_order || return 1
     lg_remove_extra || return 1
-    lg_write_back
+    lg_write_back || return 1
     [ "$LG_FAILS" -eq 0 ] && return 0
     [ "$LG_FAILS" -eq 1 ] || LG_ERR="$LG_ERR (and $((LG_FAILS - 1)) more)"
     return 1
@@ -620,17 +742,28 @@ lg_has_bot() {
 # The boot id keeps the router that is going down from sending it before the restart.
 lg_mark() {
     lg_has_bot || return 0
-    printf 'kind=%s\nmin=%s\nboot=%s\n' "$1" "$LG_MIN" "$(lg_boot_id)" | lw_write_atomic "$LG_MARK" 2>/dev/null || :
+    if printf 'kind=%s\nmin=%s\nboot=%s\n' "$1" "$LG_MIN" "$(lg_boot_id)" | lw_write_atomic "$LG_MARK" 2>/dev/null; then
+        LG_MARKED=1
+    fi
 }
 
-# lg_flush_log LINE: R144. The line reaches the persistent log (R29) before the restart: logread writes it
-# to the file a moment after logd took it, so wait for it, at most LG_LOG_WAIT s.
+# lg_log_count LINE: how many times LINE is in the persistent log (R29) now; 0 without one
+lg_log_count() {
+    _lf=${LW_GUARD_LOG_FILE-$(uci -q get 'system.@system[0].log_file' 2>/dev/null)}
+    _lk=0
+    [ -z "$_lf" ] || _lk=$(grep -cF -- "$1" "$_lf" 2>/dev/null)
+    echo "${_lk:-0}"
+}
+
+# lg_flush_log LINE BEFORE: R144. The line reaches the persistent log (R29) before the restart: logread writes
+# it to the file a moment after logd took it, so wait for it, at most LG_LOG_WAIT s. BEFORE is how often the
+# same line was in the log before this one was written (a line of an earlier putting back is no answer).
 lg_flush_log() {
-    _fl=${LW_GUARD_LOG_FILE-$(uci -q get 'system.@system[0].log_file' 2>/dev/null)}
-    [ -n "$_fl" ] || return 0
+    _lf=${LW_GUARD_LOG_FILE-$(uci -q get 'system.@system[0].log_file' 2>/dev/null)}
+    [ -n "$_lf" ] || return 0
     _fi=0
     while [ "$_fi" -lt "$LG_LOG_WAIT" ]; do
-        ! grep -qF -- "$1" "$_fl" 2>/dev/null || return 0
+        [ "$(lg_log_count "$1")" -le "$2" ] || return 0
         sleep 1
         _fi=$((_fi + 1))
     done
@@ -650,10 +783,14 @@ lg_putback() {
     LG_PUTS=$((LG_PUTS + 1))
     LG_PHASE=putting-back
     LG_ERROR=
+    LG_MARKED=0
     lg_save || {
         lw_log "$LG_TAG" "cannot record the state on flash, no restart"
         return 1
     }
+    # the countdown of an `undo` stops once the record says that putting back has begun, not before: a record
+    # that cannot be written leaves the guard armed with its countdown
+    [ "$LG_CAUSE" != hand ] || lg_stop_count
     if lg_files_back; then
         _line=
         case $LG_CAUSE in
@@ -670,8 +807,9 @@ lg_putback() {
     lg_unstage
     # R144b: the cause of the start that follows
     lw_link_restart guard || :
+    _lb=$(lg_log_count "$_line")
     lw_log "$LG_TAG" "$_line"
-    lg_flush_log "$_line"
+    lg_flush_log "$_line" "$_lb"
     case $LG_PHASE:$LG_CAUSE in
         complete:deadline) lg_mark deadline ;;
         complete:boot) lg_mark boot ;;
@@ -679,7 +817,8 @@ lg_putback() {
     esac
     # R144d: the record before the restart; the snapshot goes only after a successful one
     lg_save || {
-        rm -f "$LG_MARK"
+        # only the mark this putting back wrote: an earlier one that was not sent yet stays (R146)
+        [ "$LG_MARKED" != 1 ] || rm -f "$LG_MARK"
         lg_nostate
         return 1
     }
@@ -729,7 +868,6 @@ lg_undo() {
     fi
     LG_SAY=1
     LG_PUTS=0
-    lg_stop_count
     # R140: one line; a failed step is in the record and the log, not on the terminal
     lg_putback hand 2>/dev/null || {
         LG_SAY=0
@@ -836,7 +974,7 @@ case ${1:-} in
         for _a in "$@"; do
             # a link in the path of the parent would let a later write leave the saved paths (R141b)
             lg_path_ok "$_a" || lg_usage
-            [ -e "$_a" ] || lg_usage
+            [ -e "$_a" ] || [ -L "$_a" ] || lg_usage
             lg_parent_ok "${_a%/*}" || lg_usage
         done
         lg_run_locked lg_start "$_min" "$@"

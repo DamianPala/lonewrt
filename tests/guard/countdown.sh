@@ -22,7 +22,14 @@ kill -HUP "$cpid"
 sleep 2
 countdown_alive || lw_fail "a hang-up ended the countdown"
 [ ! -e "/proc/$cpid/fd/9" ] || lw_fail "the countdown holds the lock descriptor"
-lw_expect_eq "$(readlink "/proc/$cpid/fd/0")" /dev/null "stdin of the countdown"
+# each poll reads the state with `<state` on the loop, so fd 0 points at it for a moment: sample until it does not
+_in= _i=0
+while [ "$_i" -lt 50 ]; do
+    _in=$(readlink "/proc/$cpid/fd/0")
+    [ "$_in" != /dev/null ] || break
+    _i=$((_i + 1))
+done
+lw_expect_eq "$_in" /dev/null "stdin of the countdown"
 lw_expect_eq "$(readlink "/proc/$cpid/fd/1")" /dev/null "stdout of the countdown"
 expect_g 0 'lw-guard: armed, 5 min left' status
 
@@ -108,12 +115,21 @@ wait
 sleep 3
 lw_expect_eq "$(reboots)" 0 "a restart for a guard that ended while the countdown waited for the lock"
 lw_expect_eq "$(cat /etc/config/guard-a)" changed "a file put back for a guard that ended"
-# and the other way round: the countdown has the lock, ok is too late
+# and the other way round: the countdown has the lock, ok is too late. The stand-in sync holds putting back for
+# 3 s after the files are back, still with the lock, so ok is sent while it is in flight: it waits for the lock,
+# finds the guard done and keeps nothing
 guard_setup
+guard_stubs
 : >"$T/events"
+echo 3 >"$T/sync-hold"
 expect_g 0 "$STARTED1" start 1
+echo changed >/etc/config/guard-b
 tick 100
-wait_for 8 reboot_seen || lw_fail "no restart at the deadline"
+wait_for 8 sh -c '[ ! -e /etc/config/guard-b ]' || lw_fail "putting back did not begin"
+begin=$(date +%s)
 SSH_CONNECTION=$CONN_B run_g ok
-case $RC:$OUT in 1:'lw-guard: nothing to confirm.' | 1:'lw-guard: too late, the settings are being put back.') ;; *) lw_fail "ok after the deadline: $RC $OUT" ;; esac
+case $RC:$OUT in 1:'lw-guard: nothing to confirm.' | 1:'lw-guard: too late, the settings are being put back.') ;; *) lw_fail "ok while putting back: $RC $OUT" ;; esac
+[ $(($(date +%s) - begin)) -ge 1 ] || lw_fail "ok did not wait for the lock that putting back holds"
+[ ! -e /etc/config/guard-b ] || lw_fail "ok kept a change while it was being put back"
+lw_expect_eq "$(reboots)" 1 "restarts"
 echo ok

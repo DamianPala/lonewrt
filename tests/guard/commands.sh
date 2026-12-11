@@ -68,8 +68,8 @@ expect_g 0 'lw-guard: armed, 10 min left' status
 lw_expect_eq "$(state_get deadline)" $(($(cut -d. -f1 "$T/uptime") + 600)) "default minutes"
 SSH_CONNECTION=$CONN_B expect_g 0 'lw-guard: changes kept.' ok
 mkdir -p "/usr/lib/lw/dir with space"
-expect_g 0 'lw-guard: armed for 60 min. Confirm with lw-guard ok from a new connection, or /etc goes back and the router restarts.' start 60 /usr/sbin/lw-notify /usr/lib/lw/common.sh
-expect_g 0 'lw-guard: armed, 60 min left, also /usr/sbin/lw-notify /usr/lib/lw/common.sh' status
+expect_g 0 'lw-guard: armed for 60 min. Confirm with lw-guard ok from a new connection, or /etc goes back and the router restarts.' start 60 /usr/sbin/lw-notify /usr/lib/lw/common.sh "/usr/lib/lw/dir with space"
+expect_g 0 'lw-guard: armed, 60 min left, also /usr/sbin/lw-notify /usr/lib/lw/common.sh /usr/lib/lw/dir with space' status
 SSH_CONNECTION=$CONN_B expect_g 0 'lw-guard: changes kept.' ok
 mkdir -p /var/state
 echo ntp >/var/state/dnsmasqsec
