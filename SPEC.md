@@ -1,6 +1,6 @@
 # lonewrt: spec
 
-Revision 2026-12-11.18 · code 474e4b8 · format spec-writing 0.9
+Revision 2026-12-11.19 · code 474e4b8 · format spec-writing 0.9
 
 ## Problem
 
@@ -693,7 +693,7 @@ The LAN is `lan`, the one LAN of the image. A global prefix is an IPv6 prefix of
   - **R18b:** The last class from a cycle in LTE-only mode, also from a cycle of the LTE probe after the limit (R23), is saved in the failure state as the limit class, and it decides about EDGE after the limit and after a restart (D31, D41).
   - **R18c:** The operator DNS from Terms counts as answering only if `timeout 5 nslookup <fixed name> <operator DNS>` exits 0. Send it only when a successful route lookup shows the session's cellular device for that server's family. No server, no confirmed cellular route, or an answer through the router's own resolver, the tunnel or Tailscale gives no evidence. Count packets sent on `wwan0` before the query (D31).
     - *cmd* `tests/ladder/classes.sh` and `tests/ladder/account.sh` expect the classes of the failure classification rule (R18) for an IPv4-only session, a dual-stack session and an IPv6-only session, with the operator DNS of `wwan_4` and of the IPv6 settings (expected)
-  - **R18d:** The class `sim` acts in the limit and EDGE rules like `account` (R19, R22, R22a, R25), and its syslog entry gives the answer of `AT+CPIN?` and says that the PIN is entered in LuCI (D38). On this modem a missing SIM answers `+CME ERROR: SIM not inserted`, which `sms_tool` passes on only in its debug mode `-D` (from: `sms_main.c` of `obsy/sms_tool` at `491ffdb0`, the version the image ships until the project's own build (R138b), read 2026-12-10).
+  - **R18d:** The class `sim` acts in the limit and EDGE rules like `account` (R19, R22, R22a, R25), and its syslog entry gives the answer of `AT+CPIN?` and says that the PIN is entered in LuCI (D38). On this modem a missing SIM answers `+CME ERROR: SIM not inserted`, which `sms_tool` passes on only in its debug mode `-D` (from: `sms_main.c` of `obsy/sms_tool` at `6d84013`, the version the image builds (R138b), read 2026-12-11).
     - *scenario* given an offline LTE-only cycle whose `AT+CPIN?` gets `+CME ERROR: SIM not inserted` from the modem, when the cycle classifies, then the class is `sim`, the widget shows row 3 with `The SIM card is not ready. Check the card.`, and the restarts stop at 2 (R19); given `+CME ERROR: SIM busy`, then not `sim` (expected)
     - *cmd* `tests/ladder/sim-missing.sh` expects class `sim`, reboots only at cycles 6 and 18, `LIMIT:` and the answer in the status; `tests/ladder/classes.sh` expects `account` for `SIM busy` and a numeric `+CME ERROR`; `tests/luci/internet-action.sh` expects row 3 for the stored error line (expected)
   - **R18e:** In the persistent log and `logread`, count `NETDEV WATCHDOG` only on a kernel line with a 24-character date followed by facility `kern`, then `kernel:` and the watchdog text (R18, R21d). A service message containing the words or even the whole kernel prefix cannot change the classification.
