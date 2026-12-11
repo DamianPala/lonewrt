@@ -18,7 +18,7 @@ A build and the VM image also need the network: they fetch the `uqmi` package fr
 Run `TMPDIR=/path/to/disk-scratch tools/build-sms-tool.sh` to rebuild the unchanged upstream source with the pinned OpenWrt SDK (R138b, D474); [provenance and hashes](../third_party/sms_tool.md) describe the inputs.
 The SDK also needs a C/C++ compiler and ncurses development headers; `LW_SMS_HOST_DEPS` can point to an unpacked host dependency tree instead of a system installation.
 The script keeps downloads and the SDK under `${LW_SMS_SDK_WORK:-${TMPDIR:-/var/tmp}/sdk}`, compiles offline under bubblewrap without the host home, and writes the `.apk` to `$LW_WORK/dl/extra/` (default `work/dl/extra/`) and its SHA-256 file under the SDK work directory.
-Before changing `deps.lst`, compare the new checksum; the owner publishes `sms-tool-2026.11.13~6d840134-r1.apk` as the asset of tag `sms-tool-6d84013` before any image release needing it.
+Before changing `deps.lst`, compare the new checksum. The built file is published as the asset of a pre-release named after its source (tag `sms-tool-6d84013`, published 2026-12-11), before any image release that needs it; a pre-release keeps it off "Latest" and out of the Pages deployment. GitHub stores `sms-tool-2026.11.13~6d840134-r1.apk` as `sms-tool-2026.11.13.6d840134-r1.apk` (it turns `~` into a dot), so the URL in `deps.lst` names the asset that way while the local file keeps the package's name.
 Until publication, a matching cached file works with both `fetch-deps.sh extra` and `build.sh`; a clean GitHub build needs the published asset and fails if it is absent.
 
 ## Where things are
