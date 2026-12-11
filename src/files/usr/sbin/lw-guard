@@ -1,0 +1,860 @@
+#!/bin/sh
+# The change guard (SPEC R140 to R147a, D465 to D472): a way back for a change made to the running router
+# over SSH.
+#
+#   lw-guard start [minutes] [path...]   save /etc (minus R141a) and the named paths, count down
+#   lw-guard ok                          keep the change; only from a new SSH connection (R142a)
+#   lw-guard undo                        put the snapshot back now
+#   lw-guard status
+#   lw-guard _boot | _count ID | _force  internal: the boot check of the init script, the countdown
+#                                        process and the forced restart
+#
+# State lives in $LW_GUARD_DIR (default /root/lw-guard): `state` (key=value lines, written atomically),
+# `snapshot.tar.gz` and `mark` (the bot's message, R146). Test knobs, all optional: LW_GUARD_DIR,
+# LW_GUARD_STAGE (where putting back unpacks), LW_GUARD_LOCK, LW_GUARD_RUN, LW_GUARD_POLL (countdown
+# poll, s), LW_GUARD_FORCE_AFTER (s before `reboot -f`, R144e), LW_GUARD_LOCK_WAIT, LW_GUARD_LOG_WAIT,
+# LW_GUARD_LOG_FILE, plus LW_UPTIME_FILE and LW_LINK_BOOT_ID of the image's other scripts. Everything
+# else it uses comes from /usr/lib/lw/common.sh and link-records.sh of the image.
+
+umask 077
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
+
+LG_TAG=lw-guard
+LG_DIR=${LW_GUARD_DIR:-/root/lw-guard}
+LG_STATE=$LG_DIR/state
+LG_SNAP=$LG_DIR/snapshot.tar.gz
+LG_MARK=$LG_DIR/mark
+LG_MANIFEST=$LG_DIR/manifest
+LG_STAGE=${LW_GUARD_STAGE:-/tmp/lw-guard-stage}
+LG_LOCK=${LW_GUARD_LOCK:-/tmp/lw-guard.lock}
+LG_RUN=${LW_GUARD_RUN:-/tmp/lw-guard.run}
+LG_WORK=/tmp/lw-guard-work.$$
+LG_POLL=${LW_GUARD_POLL:-5}
+LG_FORCE_AFTER=${LW_GUARD_FORCE_AFTER:-180}
+LG_LOCK_WAIT=${LW_GUARD_LOCK_WAIT:-30}
+LG_LOG_WAIT=${LW_GUARD_LOG_WAIT:-5}
+LG_BUILD=/etc/lw-build
+LG_SAY=0
+# R141c: the free flash the snapshot must leave (the target of the overlay guard, R104c)
+LG_MIN_FREE=1024
+LG_USAGE='usage: lw-guard start [minutes] [path...] | ok | undo | status'
+NL='
+'
+LG_SELF=$0
+case $LG_SELF in */*) ;; *) LG_SELF=$(command -v "$0") ;; esac
+
+say() { printf 'lw-guard: %s\n' "$*"; }
+lg_usage() {
+    echo "$LG_USAGE" >&2
+    exit 2
+}
+lg_num() {
+    case $1 in '' | *[!0-9]*) return 1 ;; esac
+}
+
+# ---- state ------------------------------------------------------------------------------------------
+
+# lg_load: the state file into LG_*; fails without a state or with a phase this script does not know.
+lg_load() {
+    LG_ID='' LG_PHASE='' LG_MIN='' LG_DEADLINE='' LG_BOOT='' LG_SSH='' LG_WALL='' LG_BUILDSUM=''
+    LG_ENTRIES='' LG_SUM='' LG_PUTS=0 LG_CAUSE='' LG_ERROR='' LG_REARMED=0 LG_PATHS=''
+    [ -f "$LG_STATE" ] || return 1
+    while IFS='=' read -r _lk _lv; do
+        case $_lk in
+            id) LG_ID=$_lv ;;
+            phase) LG_PHASE=$_lv ;;
+            minutes) LG_MIN=$_lv ;;
+            deadline) LG_DEADLINE=$_lv ;;
+            boot) LG_BOOT=$_lv ;;
+            ssh) LG_SSH=$_lv ;;
+            wall) LG_WALL=$_lv ;;
+            build) LG_BUILDSUM=$_lv ;;
+            entries) LG_ENTRIES=$_lv ;;
+            sha256) LG_SUM=$_lv ;;
+            puts) LG_PUTS=$_lv ;;
+            cause) LG_CAUSE=$_lv ;;
+            error) LG_ERROR=$_lv ;;
+            rearmed) LG_REARMED=$_lv ;;
+            path) LG_PATHS=${LG_PATHS:+$LG_PATHS$NL}$_lv ;;
+        esac
+    done <"$LG_STATE"
+    lg_num "$LG_PUTS" || LG_PUTS=0
+    case $LG_PHASE in armed | putting-back | failed | complete) ;; *) return 1 ;; esac
+}
+
+# lg_save: LG_* to the state file, atomically (R144d: a failure is the caller's to handle).
+lg_save() {
+    {
+        printf 'id=%s\nphase=%s\nminutes=%s\ndeadline=%s\nboot=%s\nssh=%s\nwall=%s\nbuild=%s\n' \
+            "$LG_ID" "$LG_PHASE" "$LG_MIN" "$LG_DEADLINE" "$LG_BOOT" "$LG_SSH" "$LG_WALL" "$LG_BUILDSUM"
+        printf 'entries=%s\nsha256=%s\nputs=%s\ncause=%s\nrearmed=%s\n' \
+            "$LG_ENTRIES" "$LG_SUM" "$LG_PUTS" "$LG_CAUSE" "$LG_REARMED"
+        printf 'error=%s\n' "$(printf '%s' "$LG_ERROR" | tr '\n' ' ')"
+        if [ -n "$LG_PATHS" ]; then printf '%s\n' "$LG_PATHS" | sed 's/^/path=/'; fi
+    } | lw_write_atomic "$LG_STATE" 2>/dev/null
+}
+
+lg_boot_id() { head -n 1 "$LW_LINK_BOOT_ID" 2>/dev/null; }
+
+# R145a: the identity of the image, as the hash of its build file
+lg_buildsum() { sha256sum <"$LG_BUILD" 2>/dev/null | cut -d' ' -f1; }
+
+# lg_left: whole minutes to the deadline, rounded up
+lg_left() {
+    _ll=$((LG_DEADLINE - $(lw_uptime)))
+    [ "$_ll" -gt 0 ] || _ll=0
+    echo $(((_ll + 59) / 60))
+}
+
+# lg_clean: the snapshot and the record go; the mark of R146 stays (a later start keeps it)
+lg_clean() {
+    rm -f "$LG_SNAP" "$LG_SNAP.tmp" "$LG_MANIFEST" "$LG_STATE"
+    rm -f "$LG_STATE".tmp.*
+}
+
+# ---- lock and countdown process ---------------------------------------------------------------------
+
+# lg_locked COMMAND...: R142b. One lock orders start, ok, undo, the countdown's putting back and the boot
+# check. A lock held for too long is a refusal (75), never a wait without end.
+lg_locked() {
+    (
+        timeout "$LG_LOCK_WAIT" flock -x 9 || exit 75
+        "$@"
+    ) 9>"$LG_LOCK"
+}
+
+# lg_running ID: the countdown process of guard ID lives
+lg_running() {
+    [ -f "$LG_RUN" ] || return 1
+    read -r _rid _rpid <"$LG_RUN" || return 1
+    [ "$_rid" = "$1" ] && lg_num "$_rpid" || return 1
+    [ -r "/proc/$_rpid/cmdline" ] || return 1
+    tr '\0' ' ' <"/proc/$_rpid/cmdline" | grep -qF "_count $1"
+}
+
+# lg_spawn ARG...: R144a, a process of its own that outlives the SSH session (own session, no terminal,
+# no inherited lock descriptor); its pid is in $LG_RUN, which lives in RAM
+lg_spawn() {
+    setsid "$LG_SELF" "$@" >/dev/null 2>&1 </dev/null 9>&- &
+    [ "$1" != _count ] || printf '%s %s\n' "$2" "$!" | lw_write_atomic "$LG_RUN" 2>/dev/null || :
+}
+
+lg_stop_count() {
+    [ -f "$LG_RUN" ] || return 0
+    read -r _sid _spid <"$LG_RUN" || :
+    if lg_num "$_spid" && lg_running "$_sid"; then kill "$_spid" 2>/dev/null || :; fi
+    rm -f "$LG_RUN"
+}
+
+# lg_count ID: the countdown process (R144a). It compares the uptime with the deadline (D470) and acts only
+# for the guard it was started for.
+lg_count() {
+    trap '' HUP
+    while :; do
+        sleep "$LG_POLL"
+        lg_load || exit 0
+        [ "$LG_ID" = "$1" ] && [ "$LG_PHASE" = armed ] && lg_num "$LG_DEADLINE" || exit 0
+        [ "$(lw_uptime)" -ge "$LG_DEADLINE" ] || continue
+        _lc=0
+        lg_locked lg_deadline "$1" || _lc=$?
+        [ "$_lc" = 75 ] || exit 0
+    done
+}
+
+# lg_deadline ID: under the lock; the guard may have ended while this process waited for it
+lg_deadline() {
+    lg_load || return 0
+    [ "$LG_ID" = "$1" ] && [ "$LG_PHASE" = armed ] || return 0
+    [ "$(lw_uptime)" -ge "$LG_DEADLINE" ] || return 0
+    lg_putback deadline || :
+}
+
+# lg_force: R144e, the restart by force when the clean one did not end the router
+lg_force() {
+    sleep "$LG_FORCE_AFTER"
+    lw_log "$LG_TAG" "the router still runs after the restart was asked, restarting it by force"
+    reboot -f
+}
+
+# ---- what is under /etc -----------------------------------------------------------------------------
+
+# lg_excluded PATH: R141a, the one list of what changes on its own while the router runs. The snapshot leaves
+# it out and putting back neither writes nor removes it. `/etc/lw-*` is an entry directly in /etc, so
+# `/etc/init.d/lw-*` (the image's init scripts, this one too) is put back like any file.
+lg_excluded() {
+    case $1 in
+        /etc/config/lw_state | /etc/config/lw_state.* | /etc/config/.lw_state.* | /etc/wwan-recover.state | /etc/wwan-recover.state.* | /etc/nlbwmon | /etc/nlbwmon/* | /etc/tailscale | /etc/tailscale/* | /etc/lw-*) return 0 ;;
+    esac
+    return 1
+}
+
+# lg_odd PATH: a name the line lists of this script cannot carry (it ends in a space or a tab, which `read`
+# drops); the guard neither saves nor removes it. A line break in a name is kept out by find itself (-path below).
+lg_odd() {
+    case $1 in *' ' | *'	') return 0 ;; esac
+    return 1
+}
+
+# lg_path_ok PATH: R141b, a path the guard may be asked to save: absolute, clean, inside one of five trees
+# and not one of them
+lg_path_ok() {
+    case $1 in
+        /usr | /lib | /bin | /sbin | /www) return 1 ;;
+        /usr/* | /lib/* | /bin/* | /sbin/* | /www/*) ;;
+        *) return 1 ;;
+    esac
+    case $1 in
+        *"$NL"* | *//* | */./* | */../* | */. | */.. | */) return 1 ;;
+    esac
+    return 0
+}
+
+# lg_meta PATH: LG_T (d, f, l or ?), LG_M (octal mode, 0 for a link), LG_U and LG_G of the entry itself
+lg_meta() {
+    _lm=$(ls -ldn "$1" 2>/dev/null) || return 1
+    read -r _lmode _lnl LG_U LG_G _lrest <<EOF
+$_lm
+EOF
+    [ -n "$LG_G" ] || return 1
+    _lbits=${_lmode#?}
+    LG_T=${_lmode%"$_lbits"}
+    case $LG_T in - | d | l) ;; *) LG_T='?' ;; esac
+    [ "$LG_T" != - ] || LG_T=f
+    if [ "$LG_T" = l ]; then
+        LG_M=0
+        return 0
+    fi
+    _lsp=0
+    _lo=${_lbits%??????}
+    _lg=${_lbits#???}
+    _lg=${_lg%???}
+    _lw=${_lbits#??????}
+    case $_lo in ??[sS]) _lsp=4 ;; esac
+    case $_lg in ??[sS]) _lsp=$((_lsp + 2)) ;; esac
+    case $_lw in ??[tT]) _lsp=$((_lsp + 1)) ;; esac
+    lg_tri "$_lo"
+    _ld=$LG_D
+    lg_tri "$_lg"
+    _ld=$_ld$LG_D
+    lg_tri "$_lw"
+    LG_M=$_lsp$_ld$LG_D
+}
+
+lg_tri() {
+    LG_D=0
+    case $1 in r??) LG_D=4 ;; esac
+    case $1 in ?w?) LG_D=$((LG_D + 2)) ;; esac
+    case $1 in ??[xst]) LG_D=$((LG_D + 1)) ;; esac
+}
+
+# lg_tree DIR: every entry below DIR, without a name with a line break
+lg_tree() {
+    find "$1" -mindepth 1 ! -path "*$NL*" 2>/dev/null
+}
+
+# lg_parent_ok DIR: DIR is a real directory and no part of its path is a link (R144, R141b). Every write and
+# every removal of putting back is checked against it, as a guarded change can put a link where a directory was.
+lg_parent_ok() {
+    [ -d "$1" ] && [ "$(readlink -f "$1")" = "$1" ]
+}
+
+# lg_dirs: the paths of the state that are directories reached without a link in any part of the path, one per
+# line (R144: removing never follows a link, so nothing outside the named trees goes)
+lg_dirs() {
+    [ -n "$LG_PATHS" ] || return 0
+    printf '%s\n' "$LG_PATHS" | while IFS= read -r _dp; do
+        lg_path_ok "$_dp" && [ -d "$_dp" ] && [ "$(readlink -f "$_dp")" = "$_dp" ] && printf '%s\n' "$_dp"
+    done
+    return 0
+}
+
+# ---- snapshot ----------------------------------------------------------------------------------------
+
+# lg_free: the free KiB of /overlay in LG_FREE; fails when df fails or prints no number (R141c)
+lg_free() {
+    LG_FREE=$(df -k /overlay 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
+    lg_num "$LG_FREE"
+}
+
+# lg_scan1 PATH: the entry of PATH into the list of the snapshot ($LG_WORK/man), unless R141a leaves it out
+lg_scan1() {
+    lg_excluded "$1" && return 0
+    lg_odd "$1" && return 0
+    lg_meta "$1" || return 0
+    [ "$LG_T" != '?' ] || return 0
+    printf '%s %s %s %s %s\n' "$LG_T" "$LG_M" "$LG_U" "$LG_G" "$1" >>"$LG_WORK/man"
+}
+
+# lg_snapshot: R141, R141d. The files, links and directories under /etc (R141a left out) and each named path
+# go into $LG_SNAP, with a list of their owners and modes inside it. The directories are in that list only,
+# as busybox tar recurses into a directory named to it. Sets LG_ENTRIES and LG_SUM; on a failure LG_ERROR.
+lg_snapshot() {
+    rm -rf "$LG_WORK"
+    mkdir -p "$LG_DIR" "$LG_WORK" || {
+        LG_ERROR="cannot make $LG_DIR"
+        return 1
+    }
+    : >"$LG_WORK/man"
+    lg_tree /etc >"$LG_WORK/all"
+    while IFS= read -r _sp; do lg_scan1 "$_sp"; done <"$LG_WORK/all"
+    printf '%s\n' "$LG_PATHS" | while IFS= read -r _sq; do
+        [ -n "$_sq" ] || continue
+        lg_scan1 "$_sq"
+        if [ -d "$_sq" ] && [ ! -L "$_sq" ]; then
+            lg_tree "$_sq" >"$LG_WORK/sub"
+            while IFS= read -r _sp; do lg_scan1 "$_sp"; done <"$LG_WORK/sub"
+        fi
+    done
+    # a path named twice, or inside another, is listed once
+    awk '!seen[$0]++' "$LG_WORK/man" >"$LG_WORK/man2"
+    if [ ! -s "$LG_WORK/man2" ]; then
+        LG_ERROR="nothing to save"
+        return 1
+    fi
+    cp "$LG_WORK/man2" "$LG_MANIFEST" 2>/dev/null || {
+        LG_ERROR="cannot write the list of the snapshot"
+        return 1
+    }
+    {
+        sed -n 's/^[fl] [^ ]* [^ ]* [^ ]* //p' "$LG_WORK/man2"
+        printf '%s\n' "$LG_MANIFEST"
+    } >"$LG_WORK/files"
+    if ! tar -czf "$LG_SNAP.tmp" -T "$LG_WORK/files" 2>"$LG_WORK/err"; then
+        LG_ERROR=$(grep -v 'removing leading' "$LG_WORK/err" | head -n 1)
+        LG_ERROR=${LG_ERROR:-tar failed}
+        return 1
+    fi
+    rm -f "$LG_MANIFEST"
+    mv -f "$LG_SNAP.tmp" "$LG_SNAP" 2>/dev/null || {
+        LG_ERROR="cannot write $LG_SNAP"
+        return 1
+    }
+    LG_ENTRIES=$(tar -tzf "$LG_SNAP" 2>/dev/null | wc -l | tr -d ' ')
+    LG_SUM=$(sha256sum "$LG_SNAP" 2>/dev/null | cut -d' ' -f1)
+    if [ -z "$LG_SUM" ] || [ "$LG_ENTRIES" -lt 1 ]; then
+        LG_ERROR="the snapshot cannot be read back"
+        return 1
+    fi
+    return 0
+}
+
+# lg_start MINUTES [PATH...]: R140a to R141d, under the lock
+lg_start() {
+    _smin=$1
+    shift
+    if lg_load; then
+        case $LG_PHASE in
+            armed)
+                say "already armed, $(lg_left) min left. Send lw-guard ok or lw-guard undo first."
+                return 1
+                ;;
+            failed)
+                say "a failed putting back is waiting. Send lw-guard undo to try again or lw-guard ok to drop it."
+                return 1
+                ;;
+            *)
+                say "the settings are being put back, the router restarts."
+                return 1
+                ;;
+        esac
+    fi
+    # what an earlier start that never armed, or a restart in the middle of one, left behind
+    lg_clean
+    LG_ID='' LG_PHASE='' LG_DEADLINE='' LG_BOOT='' LG_SSH='' LG_WALL='' LG_BUILDSUM='' LG_ENTRIES=''
+    LG_SUM='' LG_PUTS=0 LG_CAUSE='' LG_ERROR='' LG_REARMED=0 LG_MIN=$_smin LG_PATHS=
+    for _a in "$@"; do LG_PATHS=${LG_PATHS:+$LG_PATHS$NL}$_a; done
+    # R141c: the room is checked before and after; what was written is deleted on every refusal
+    if ! lg_free; then
+        say "the snapshot failed: df gave no free space. Nothing armed."
+        return 1
+    fi
+    _need=0
+    for _a in "$@"; do
+        _du=$(du -sk "$_a" 2>/dev/null | cut -f1)
+        lg_num "$_du" || _du=0
+        _need=$((_need + _du))
+    done
+    if [ "$LG_FREE" -lt "$LG_MIN_FREE" ] || { [ "$#" -gt 0 ] && [ "$_need" -gt $((LG_FREE - LG_MIN_FREE)) ]; }; then
+        say "not enough free flash for the snapshot ($LG_FREE KiB free). Nothing armed."
+        return 1
+    fi
+    if ! lg_snapshot; then
+        _err=$LG_ERROR
+        lg_clean
+        rm -rf "$LG_WORK"
+        say "the snapshot failed: $_err. Nothing armed."
+        return 1
+    fi
+    rm -rf "$LG_WORK"
+    if ! lg_free; then
+        lg_clean
+        say "the snapshot failed: df gave no free space. Nothing armed."
+        return 1
+    fi
+    if [ "$LG_FREE" -lt "$LG_MIN_FREE" ]; then
+        lg_clean
+        say "not enough free flash for the snapshot ($LG_FREE KiB free). Nothing armed."
+        return 1
+    fi
+    LG_ID=$(lw_uptime).$$
+    LG_PHASE=armed
+    LG_DEADLINE=$(($(lw_uptime) + LG_MIN * 60))
+    LG_BOOT=$(lg_boot_id)
+    LG_SSH=${SSH_CONNECTION:-}
+    LG_WALL=
+    if lw_link_clock_ok; then LG_WALL=$(lw_link_wall); fi
+    LG_BUILDSUM=$(lg_buildsum)
+    if ! lg_save; then
+        lg_clean
+        say "the snapshot failed: cannot write the state. Nothing armed."
+        return 1
+    fi
+    lg_spawn _count "$LG_ID"
+    lw_log "$LG_TAG" "armed for $LG_MIN min"
+    say "armed for $LG_MIN min. Confirm with lw-guard ok from a new connection, or /etc goes back and the router restarts."
+}
+
+# ---- putting back ------------------------------------------------------------------------------------
+
+LG_ERR=
+LG_FAILS=0
+# lg_note WHAT: one failed step of putting back; the first is the error shown, the count follows it
+lg_note() {
+    LG_FAILS=$((LG_FAILS + 1))
+    [ -n "$LG_ERR" ] || LG_ERR=$1
+}
+
+# lg_verify: R141d, D471. The snapshot must be the one that was written, before anything is removed.
+lg_verify() {
+    if [ ! -f "$LG_SNAP" ]; then
+        LG_ERR="the snapshot is missing"
+        return 1
+    fi
+    _vs=$(sha256sum "$LG_SNAP" 2>/dev/null | cut -d' ' -f1)
+    if [ -z "$LG_SUM" ] || [ "$_vs" != "$LG_SUM" ]; then
+        LG_ERR="the snapshot does not match its record (checksum)"
+        return 1
+    fi
+    _vn=$(tar -tzf "$LG_SNAP" 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$_vn" != "$LG_ENTRIES" ]; then
+        LG_ERR="the snapshot does not match its record (entries)"
+        return 1
+    fi
+}
+
+# lg_unstage: the unpacked copy and the lists go; the staging directory is only ever an absolute path
+lg_unstage() {
+    case $LG_STAGE in /?*) rm -rf "$LG_STAGE" ;; esac
+    rm -rf "$LG_WORK"
+}
+
+lg_extract() {
+    case $LG_STAGE in /?*) ;; *)
+        LG_ERR="no staging directory"
+        return 1
+        ;;
+    esac
+    rm -rf "$LG_STAGE"
+    if ! mkdir -p "$LG_STAGE" 2>/dev/null || ! tar -xzf "$LG_SNAP" -C "$LG_STAGE" 2>/dev/null; then
+        LG_ERR="cannot unpack the snapshot"
+        return 1
+    fi
+    if [ ! -s "$LG_STAGE$LG_MANIFEST" ]; then
+        LG_ERR="the snapshot has no list of its entries"
+        return 1
+    fi
+}
+
+# lg_rm1 PATH: remove one entry without following a link; a directory only when it is empty (a non-empty
+# one holds something that stays, R141a, and is no failure)
+lg_rm1() {
+    if [ -L "$1" ]; then
+        rm -f -- "$1"
+    elif [ -d "$1" ]; then
+        rmdir -- "$1" 2>/dev/null && return 0
+        [ -n "$(ls -A "$1" 2>/dev/null)" ]
+    elif [ -f "$1" ]; then
+        rm -f -- "$1"
+    else
+        return 0
+    fi
+}
+
+# lg_remove_extra: R144. What is under /etc and under each named directory now and the snapshot does not
+# hold goes, the deepest first. Only entries found by find below those directories can be named here.
+lg_remove_extra() {
+    mkdir -p "$LG_WORK"
+    sed 's/^[^ ]* [^ ]* [^ ]* [^ ]* //' "$LG_STAGE$LG_MANIFEST" >"$LG_WORK/held"
+    if [ ! -s "$LG_WORK/held" ]; then
+        LG_ERR="the snapshot holds no entry"
+        return 1
+    fi
+    {
+        lg_tree /etc
+        lg_dirs | while IFS= read -r _rd; do lg_tree "$_rd"; done
+    } >"$LG_WORK/cur"
+    grep -Fxv -f "$LG_WORK/held" "$LG_WORK/cur" | sort -r >"$LG_WORK/del"
+    if [ -n "$(find /etc -path "*$NL*" 2>/dev/null | head -n 1)" ]; then
+        lw_log "$LG_TAG" "a name with a line break under /etc stays as it is"
+    fi
+    _rlast=
+    while IFS= read -r _rp; do
+        lg_excluded "$_rp" && continue
+        lg_odd "$_rp" && continue
+        if [ "${_rp%/*}" != "$_rlast" ]; then
+            if lg_parent_ok "${_rp%/*}"; then
+                _rlast=${_rp%/*}
+            else
+                _rlast=
+                lg_note "cannot remove $_rp"
+                continue
+            fi
+        fi
+        lg_rm1 "$_rp" || lg_note "cannot remove $_rp"
+    done <"$LG_WORK/del"
+}
+
+# lg_clear PATH: a place for another type: a directory (or a link to one) in the way goes, a file or link
+# is replaced by the rename that follows
+lg_clear() {
+    [ -d "$1" ] || return 0
+    if [ -L "$1" ]; then rm -f -- "$1"; else rmdir -- "$1"; fi
+}
+
+# lg_restore1 TYPE MODE UID GID PATH: R144. Writes the entry back only when its type, content, owner or
+# mode differs from the snapshot's; a file or link goes through a temp file in its own directory and a
+# rename, so a failed write leaves the old one whole.
+lg_restore1() {
+    _t=$1 _m=$2 _u=$3 _g=$4 _p=$5
+    _src=$LG_STAGE$_p
+    _tmp=${_p%/*}/.lw-guard.$$
+    case $_t in
+        d)
+            if [ ! -d "$_p" ] || [ -L "$_p" ]; then
+                rm -f -- "$_p"
+                mkdir -- "$_p" || return 1
+            fi
+            ;;
+        l)
+            _want=$(readlink "$_src") || return 1
+            if [ -L "$_p" ] && [ "$(readlink "$_p")" = "$_want" ]; then
+                lg_meta "$_p" || return 1
+                [ "$LG_U:$LG_G" = "$_u:$_g" ] || chown -h "$_u:$_g" "$_p"
+                return
+            fi
+            lg_clear "$_p" || return 1
+            rm -f "$_tmp"
+            if ln -s -- "$_want" "$_tmp" && chown -h "$_u:$_g" "$_tmp" && mv -fT -- "$_tmp" "$_p"; then
+                return 0
+            fi
+            rm -f "$_tmp"
+            return 1
+            ;;
+        f)
+            if [ -f "$_p" ] && [ ! -L "$_p" ] && cmp -s "$_src" "$_p"; then
+                :
+            else
+                lg_clear "$_p" || return 1
+                rm -f "$_tmp"
+                if cp "$_src" "$_tmp" && chown "$_u:$_g" "$_tmp" && chmod "$_m" "$_tmp" && mv -fT -- "$_tmp" "$_p"; then
+                    return 0
+                fi
+                rm -f "$_tmp"
+                return 1
+            fi
+            ;;
+        *) return 0 ;;
+    esac
+    # same type and content: only the owner or the mode may differ, and that is changed in place
+    lg_meta "$_p" || return 1
+    [ "$LG_U:$LG_G" = "$_u:$_g" ] || chown "$_u:$_g" "$_p" || return 1
+    [ "$LG_M" = "$_m" ] || chmod "$_m" "$_p"
+}
+
+# lg_write_back: R144, R144c. A parent goes back before its children whatever the order of the named paths
+# (the entries are ordered by depth), and an entry whose parent is not a real directory with no link in its
+# path is not written: that is a failure, and nothing outside the saved paths is touched.
+lg_write_back() {
+    mkdir -p "$LG_WORK"
+    awk '{ p = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ [^ ]+ /, "", p); printf "%d %s\n", gsub(/\//, "/", p), $0 }' \
+        "$LG_STAGE$LG_MANIFEST" | sort -n -s | cut -d' ' -f2- >"$LG_WORK/order"
+    _wlast=
+    while read -r _wt _wm _wu _wg _wp; do
+        [ -n "$_wp" ] || continue
+        lg_excluded "$_wp" && continue
+        if [ "${_wp%/*}" != "$_wlast" ]; then
+            if lg_parent_ok "${_wp%/*}"; then
+                _wlast=${_wp%/*}
+            else
+                _wlast=
+                lg_note "cannot write $_wp"
+                continue
+            fi
+        fi
+        lg_restore1 "$_wt" "$_wm" "$_wu" "$_wg" "$_wp" || lg_note "cannot write $_wp"
+    done <"$LG_WORK/order"
+}
+
+# lg_files_back: steps b to e of putting back; LG_ERR says what failed first
+lg_files_back() {
+    LG_ERR='' LG_FAILS=0
+    lg_verify || return 1
+    lg_extract || return 1
+    lg_remove_extra || return 1
+    lg_write_back
+    [ "$LG_FAILS" -eq 0 ] && return 0
+    [ "$LG_FAILS" -eq 1 ] || LG_ERR="$LG_ERR (and $((LG_FAILS - 1)) more)"
+    return 1
+}
+
+# lg_has_bot: the image has the bot (a token and a chat, R38a)
+lg_has_bot() {
+    [ -n "$(uci -q get lonewrt.notify.token 2>/dev/null)" ] && [ -n "$(uci -q get lonewrt.notify.chat 2>/dev/null)" ]
+}
+
+# lg_mark KIND: R146. The bot's message, in a file of its own that start keeps and the bot deletes once sent.
+# The boot id keeps the router that is going down from sending it before the restart.
+lg_mark() {
+    lg_has_bot || return 0
+    printf 'kind=%s\nmin=%s\nboot=%s\n' "$1" "$LG_MIN" "$(lg_boot_id)" | lw_write_atomic "$LG_MARK" 2>/dev/null || :
+}
+
+# lg_flush_log LINE: R144. The line reaches the persistent log (R29) before the restart: logread writes it
+# to the file a moment after logd took it, so wait for it, at most LG_LOG_WAIT s.
+lg_flush_log() {
+    _fl=${LW_GUARD_LOG_FILE-$(uci -q get 'system.@system[0].log_file' 2>/dev/null)}
+    [ -n "$_fl" ] || return 0
+    _fi=0
+    while [ "$_fi" -lt "$LG_LOG_WAIT" ]; do
+        ! grep -qF -- "$1" "$_fl" 2>/dev/null || return 0
+        sleep 1
+        _fi=$((_fi + 1))
+    done
+}
+
+# lg_nostate: R144d, the record cannot be written: nothing more is touched and the router does not restart
+lg_nostate() {
+    rm -f "$LW_LINK_RESTART"
+    lw_log "$LG_TAG" "cannot record the state on flash, no restart"
+    return 1
+}
+
+# lg_putback CAUSE: R144 to R144e. CAUSE is deadline, boot or hand; the lock is held and the state loaded.
+# Returns 0 when the restart was asked for, 1 when it was not (R144d).
+lg_putback() {
+    LG_CAUSE=$1
+    LG_PUTS=$((LG_PUTS + 1))
+    LG_PHASE=putting-back
+    LG_ERROR=
+    lg_save || {
+        lw_log "$LG_TAG" "cannot record the state on flash, no restart"
+        return 1
+    }
+    if lg_files_back; then
+        _line=
+        case $LG_CAUSE in
+            deadline) _line="settings put back, not confirmed within $LG_MIN min" ;;
+            boot) _line="settings put back, the router restarted twice before ok" ;;
+            *) _line="settings put back by hand" ;;
+        esac
+        LG_PHASE=complete
+    else
+        _line="putting back failed: $LG_ERR"
+        LG_PHASE=failed
+        LG_ERROR=$LG_ERR
+    fi
+    lg_unstage
+    # R144b: the cause of the start that follows
+    lw_link_restart guard || :
+    lw_log "$LG_TAG" "$_line"
+    lg_flush_log "$_line"
+    case $LG_PHASE:$LG_CAUSE in
+        complete:deadline) lg_mark deadline ;;
+        complete:boot) lg_mark boot ;;
+        failed:deadline | failed:boot) lg_mark failed ;;
+    esac
+    # R144d: the record before the restart; the snapshot goes only after a successful one
+    lg_save || {
+        rm -f "$LG_MARK"
+        lg_nostate
+        return 1
+    }
+    if [ "$LG_PHASE" = complete ]; then
+        lg_clean
+    fi
+    [ "$LG_SAY" != 1 ] || say "putting back now, the router restarts."
+    lg_spawn _force
+    sync
+    reboot || rm -f "$LW_LINK_RESTART"
+    return 0
+}
+
+# ---- commands ----------------------------------------------------------------------------------------
+
+lg_ok() {
+    if ! lg_load; then
+        say "nothing to confirm."
+        return 1
+    fi
+    case $LG_PHASE in
+        putting-back | complete)
+            say "too late, the settings are being put back."
+            return 1
+            ;;
+        failed)
+            lg_clean
+            say "snapshot dropped, the settings stay as they are."
+            return 0
+            ;;
+    esac
+    # R142a: the connection that started the guard cannot confirm it; a shell without one can
+    if [ -n "${SSH_CONNECTION:-}" ] && [ "${SSH_CONNECTION:-}" = "$LG_SSH" ]; then
+        say "confirm from a new SSH connection; this one was open before the change."
+        return 1
+    fi
+    lg_stop_count
+    lg_clean
+    lw_log "$LG_TAG" "changes kept"
+    say "changes kept."
+}
+
+lg_undo() {
+    if ! lg_load || [ "$LG_PHASE" = complete ]; then
+        say "nothing to undo."
+        return 1
+    fi
+    LG_SAY=1
+    LG_PUTS=0
+    lg_stop_count
+    # R140: one line; a failed step is in the record and the log, not on the terminal
+    lg_putback hand 2>/dev/null || {
+        LG_SAY=0
+        say "cannot record the state on flash, no restart"
+        return 1
+    }
+}
+
+lg_status() {
+    if ! lg_load || [ "$LG_PHASE" = complete ]; then
+        say "not armed."
+        return 0
+    fi
+    case $LG_PHASE in
+        failed)
+            say "putting back failed: $LG_ERROR. lw-guard undo tries again."
+            ;;
+        putting-back)
+            say "the settings are being put back."
+            ;;
+        *)
+            if [ "$LG_BOOT" = "$(lg_boot_id)" ] && lg_running "$LG_ID"; then
+                _st="armed, $(lg_left) min left"
+                if lg_num "$LG_WALL"; then _st="$_st, since $(date -d "@$LG_WALL" +%H:%M)"; fi
+                _sp=$(printf '%s\n' "$LG_PATHS" | tr '\n' ' ' | sed 's/ *$//')
+                if [ -n "$_sp" ]; then _st="$_st, also $_sp"; fi
+                say "$_st"
+            else
+                say "armed, but the countdown is not running. Send lw-guard ok or lw-guard undo."
+            fi
+            ;;
+    esac
+    return 0
+}
+
+# lg_boot_check: R145, R145a, R144d, under the lock, at each start of the router
+lg_boot_check() {
+    lg_load || return 0
+    if [ "$LG_BUILDSUM" != "$(lg_buildsum)" ]; then
+        lg_clean
+        lw_log "$LG_TAG" "a guard of another image was dropped"
+        return 0
+    fi
+    case $LG_PHASE in
+        complete) lg_clean ;;
+        putting-back)
+            if [ "$LG_PUTS" -ge 2 ]; then
+                LG_PHASE=failed
+                LG_ERROR="putting back was interrupted twice"
+                lg_save || :
+                lw_log "$LG_TAG" "putting back failed: $LG_ERROR"
+                return 0
+            fi
+            lg_putback "${LG_CAUSE:-hand}" || :
+            ;;
+        armed)
+            if [ "$LG_BOOT" = "$(lg_boot_id)" ]; then
+                lg_running "$LG_ID" || lg_spawn _count "$LG_ID"
+            elif [ "$LG_REARMED" = 1 ]; then
+                lg_putback boot || :
+            else
+                LG_BOOT=$(lg_boot_id)
+                LG_REARMED=1
+                LG_DEADLINE=$(($(lw_uptime) + LG_MIN * 60))
+                if lg_save; then
+                    lg_spawn _count "$LG_ID"
+                    lw_log "$LG_TAG" "armed again after a restart, $LG_MIN min"
+                else
+                    lw_log "$LG_TAG" "cannot record the state on flash, the countdown does not start"
+                fi
+            fi
+            ;;
+    esac
+    return 0
+}
+
+# ---- main --------------------------------------------------------------------------------------------
+
+lg_run_locked() {
+    _rc=0
+    lg_locked "$@" || _rc=$?
+    if [ "$_rc" = 75 ]; then
+        say "busy, another lw-guard command is running. Try again."
+        _rc=1
+    fi
+    exit "$_rc"
+}
+
+case ${1:-} in
+    start)
+        shift
+        _min=10
+        case ${1:-} in
+            /*) ;;
+            '') ;;
+            *)
+                _min=$1
+                shift
+                lg_num "$_min" || lg_usage
+                _min=${_min#"${_min%%[!0]*}"}
+                [ -n "$_min" ] && [ "${#_min}" -le 2 ] && [ "$_min" -ge 1 ] && [ "$_min" -le 60 ] || lg_usage
+                ;;
+        esac
+        for _a in "$@"; do
+            # a link in the path of the parent would let a later write leave the saved paths (R141b)
+            lg_path_ok "$_a" || lg_usage
+            [ -e "$_a" ] || lg_usage
+            lg_parent_ok "${_a%/*}" || lg_usage
+        done
+        lg_run_locked lg_start "$_min" "$@"
+        ;;
+    ok)
+        [ $# -eq 1 ] || lg_usage
+        lg_run_locked lg_ok
+        ;;
+    undo)
+        [ $# -eq 1 ] || lg_usage
+        lg_run_locked lg_undo
+        ;;
+    status)
+        [ $# -eq 1 ] || lg_usage
+        lg_status
+        ;;
+    _boot) lg_run_locked lg_boot_check ;;
+    _count) lg_count "${2:-}" ;;
+    _force) lg_force ;;
+    *) lg_usage ;;
+esac

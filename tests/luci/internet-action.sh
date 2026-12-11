@@ -415,6 +415,9 @@ lw_expect_eq "$(jv '@.restart.start.approx')$(jv '@.restart.uptime')" "false7200
 echo selfrepair >"$BOOT"
 state
 lw_expect_eq "$(jv '@.restart.cause')" selfrepair "restarted by the repair"
+echo guard >"$BOOT"
+state
+lw_expect_eq "$(jv '@.restart.cause')|$(jv '@.restart.who')" "guard|" "put back by the change guard (R144b)"
 echo 'sms +15550100' >"$BOOT"
 state
 lw_expect_eq "$(jv '@.restart.cause')|$(jv '@.restart.who')" "sms|+15550100" "restarted by SMS"

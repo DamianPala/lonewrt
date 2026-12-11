@@ -1,0 +1,10 @@
+#!/bin/sh
+# Test stand-in for rm: with $LW_TEST/rm-fail it fails for an argument that holds the text of that file (a
+# removal that fails in the middle of putting back); everything else is the real rm.
+T=${LW_TEST:-/lwtest}
+if [ -s "$T/rm-fail" ]; then
+    for a in "$@"; do
+        case $a in *"$(cat "$T/rm-fail")"*) echo "rm: cannot remove '$a'" >&2; exit 1 ;; esac
+    done
+fi
+exec /bin/rm "$@"

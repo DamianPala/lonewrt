@@ -1,0 +1,10 @@
+#!/bin/sh
+# Test stand-in for cp: with $LW_TEST/cp-fail it fails for a source whose path holds the text of that file
+# (a write that fails in the middle of putting back); everything else is the real cp.
+T=${LW_TEST:-/lwtest}
+if [ -s "$T/cp-fail" ]; then
+    for a in "$@"; do
+        case $a in *"$(cat "$T/cp-fail")"*) echo "cp: write error" >&2; exit 1 ;; esac
+    done
+fi
+exec /bin/cp "$@"

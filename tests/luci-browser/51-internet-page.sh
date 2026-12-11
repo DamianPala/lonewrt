@@ -109,6 +109,7 @@ expect "restarted by the repair" "$(restart "{ start: $RS, uptime: 9999, cause: 
 expect "from Telegram" "$(restart "{ start: $RS, uptime: 9999, cause: 'tg', who: 'Ann' }")" "Last restart=today at 05:13 · Restarted from Telegram (Ann)"
 expect "from Telegram, no name" "$(restart "{ start: $RS, uptime: 9999, cause: 'tg', who: '' }")" "Last restart=today at 05:13 · Restarted from Telegram"
 expect "by SMS" "$(restart "{ start: $RS, uptime: 9999, cause: 'sms', who: '+15550100' }")" "Last restart=today at 05:13 · Restarted by SMS from +15550100"
+expect "put back by the change guard (R144b, R111c)" "$(restart "{ start: $RS, uptime: 9999, cause: 'guard', who: '' }")" "Last restart=today at 05:13 · Settings put back by lw-guard"
 expect "without a synced clock: Up <span>" "$(restart "{ start: { at: 0, local: '', approx: true }, uptime: 9999, cause: 'power', who: '' }")" "Last restart=Up 2 h 47 min · Power cut or manual restart"
 expect "Up two days" "$(restart "{ start: { at: 0, local: '', approx: true }, uptime: 190000, cause: 'selfrepair', who: '' }")" "Last restart=Up 2 d 4 h · Router restarted itself to reconnect"
 expect "a cause the page does not know" "$(restart "{ start: $RS, uptime: 9999, cause: 'ufo', who: '' }")" "Last restart=unknown"

@@ -486,7 +486,7 @@ uci commit lw_state
 # lw-firstboot logs /etc/lw-build once syslog and the persistent log run (SPEC R7b)
 touch /etc/lw-firstboot.pending
 
-for s in lw-modem-mode lw-quality lw-firstboot watchcat cron nlbwmon; do
+for s in lw-modem-mode lw-quality lw-firstboot lw-guard watchcat cron nlbwmon; do
     [ -x /etc/init.d/$s ] && /etc/init.d/$s enable
 done
 

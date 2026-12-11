@@ -30,6 +30,15 @@ check_tree() {
         'Recovery'; do
         grep -qF -- "$phrase" "$f" || { echo "R59: $SKILL lacks '$phrase'"; return 1; }
     done
+    # R147, R147a: the guard's page is linked from the README, and the skill makes a change over SSH under the guard
+    grep -qF '](docs/guard.md)' "$d/README.md" || { echo "R147: README.md does not link to docs/guard.md"; return 1; }
+    [ -f "$d/docs/guard.md" ] || { echo "R147: docs/guard.md is missing"; return 1; }
+    for phrase in 'lw-guard start' 'lw-guard ok' 'ControlPath=none' '`apk`'; do
+        grep -qF -- "$phrase" "$f" || { echo "R147a: $SKILL lacks '$phrase'"; return 1; }
+    done
+    for phrase in 'ControlPath=none' 'lw-guard undo' 'apk'; do
+        grep -qF -- "$phrase" "$d/docs/guard.md" || { echo "R147: docs/guard.md lacks '$phrase'"; return 1; }
+    done
     # R59h: the Tailscale archive carries the presence history; R59i: the flash question warns about it
     grep -qF 'echo etc/lw-presence)' "$f" || { echo "R59h: $SKILL lacks the presence history in the Tailscale archive"; return 1; }
     grep -qF 'erases the presence history and the home or guest settings' "$f" || { echo "R59i: $SKILL lacks the presence warning of the flash question"; return 1; }
@@ -61,13 +70,14 @@ for f in README.md AGENTS.md; do
 done
 
 # expect_refused TREE-CHANGE MESSAGE: a copy of the three files with one change must fail the check
-mkdir -p "$SCRATCH/t/skills/lonewrt"
+mkdir -p "$SCRATCH/t/skills/lonewrt" "$SCRATCH/t/docs"
 refused=0
 damaged() { # damaged MESSAGE FILE SED-ARGS...
     local message=$1 file=$2 got
     shift 2
     cp "$FW/README.md" "$FW/AGENTS.md" "$SCRATCH/t/"
     cp "$FW/$SKILL" "$SCRATCH/t/$SKILL"
+    cp "$FW/docs/guard.md" "$SCRATCH/t/docs/guard.md"
     sed -i "$@" "$SCRATCH/t/$file"
     refused=$((refused + 1))
     if got=$(check_tree "$SCRATCH/t"); then fail "the check passed although '$message' was expected"; fi
@@ -79,6 +89,11 @@ damaged "AGENTS.md does not link" AGENTS.md 's|](skills/lonewrt/SKILL.md)|](docs
 damaged "lacks 'sysupgrade -T'" "$SKILL" 's/sysupgrade -T/sysupgrade -X/g'
 damaged "lacks 'someone is at the router'" "$SKILL" 's/someone is at the router/anyone/g'
 damaged "sends the secret in an argument" "$SKILL" 's|gh secret set LW_PROFILE --repo <owner>/<repo> <|gh secret set LW_PROFILE --body x <|'
+damaged "R147: README.md does not link" README.md 's|](docs/guard.md)|](docs/x.md)|g'
+damaged "R147a: $SKILL lacks 'ControlPath=none'" "$SKILL" 's/ControlPath=none/ControlPath=yes/g'
+damaged "R147a: $SKILL lacks 'lw-guard start'" "$SKILL" 's/lw-guard start/lw-guard begin/g'
+damaged "R147a: $SKILL lacks 'lw-guard ok'" "$SKILL" 's/lw-guard ok/lw-guard yes/g'
+damaged "R147a: $SKILL lacks '\`apk\`'" "$SKILL" 's/`apk`/the package tool/g'
 damaged "R59h:" "$SKILL" 's|echo etc/lw-presence)|echo etc/lw-presence-x)|'
 damaged "R59i:" "$SKILL" 's/erases the presence history and the home or guest settings/erases a history/'
 echo "skill file, links and rules ok; $refused damaged copies refused"

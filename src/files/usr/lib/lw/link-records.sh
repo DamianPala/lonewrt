@@ -24,6 +24,7 @@ lw_link_wall() {
 # R40b: the first stratum event is the first wall-clock reading trusted in this boot.
 lw_link_clock_ok() { [ -f "${LW_NOTIFY_NTP:-/var/state/dnsmasqsec}" ]; }
 
+# R112a: the cause is one word or a word and a name: selfrepair, guard (R144b), sms <number>, tg <name>.
 lw_link_restart() (
     umask 077
     printf 'time=%s\nboot=%s\nup=%s\ncause=%s\n' \

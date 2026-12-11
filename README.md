@@ -148,6 +148,7 @@ In Tailscale, **[limit what the router can reach](docs/tailscale.md#limit-what-t
 
 - Reference for the profile keys: [docs/profile.md](docs/profile.md).
 - Set up remote access and its access policy with [Tailscale](docs/tailscale.md).
+- Change the running router over SSH with a way back: [docs/guard.md](docs/guard.md).
 - Balance checks for your operator: [docs/operators.md](docs/operators.md).
 - What ends up in the image: [packages.md](packages.md).
 - What changed in each release: [CHANGELOG.md](CHANGELOG.md).
