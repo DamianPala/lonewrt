@@ -7,8 +7,8 @@
 # The flow: sc_collect (smsctl.sh) notes a command as "KIND NUMBER FLAG N" in $NT_RUN/sc_todo, the
 # free text in $NT_RUN/sc_txt.N (never on the note line: it holds spaces, quotes and line breaks),
 # and sc_run calls rs_run once the seen list is on flash. A command that passes its checks reaches
-# one of the rs_act_* functions at the end of this file: this slice leaves them empty, they only
-# write the syslog entry, and the later slices fill them (forwarding, the send, the USSD walk).
+# one of the rs_act_* functions: forward is in remote-fwd.sh, sms is at the end of this file, and
+# the USSD walk of a later slice fills rs_act_ussd, which only writes the syslog entry until then.
 # Nothing here knows an operator: the codes, numbers and texts come from the owner's SMS (R139).
 #
 # The counter (R137) is a file on flash with one line per SMS sent: "<wall-clock time> <f|o>", f for
@@ -92,10 +92,57 @@ rs_log() {
     lw_log "$RS_TAG" "remote: $1 from ...$(rs_tail3 "$2")${3:+ $3}: $4"
 }
 
+# rs_err_words RC OUT (R134): the words for a failed send, from the exit code and the output of
+# sms_tool (upstream 6d84013: "sms not sent, code: <n>" with a +CMS ERROR number, or "sms not sent,
+# command error", exit 1; no answer, exit 2). A timeout of ours is the same as no answer. The codes
+# are those of 3GPP TS 27.005, section 3.2.5; one this table lacks is named by its number.
+rs_err_words() {
+    case $1 in 2 | 124) echo 'the modem did not answer'; return 0 ;; esac
+    _rscd=$(printf '%s' "$2" | grep -Eo 'code: *[0-9]+' | head -n 1 | tr -cd '0-9' | sed 's/^0*//')
+    if [ -n "$_rscd" ] && [ "${#_rscd}" -le 4 ]; then
+        case $_rscd in
+            1) echo 'the number is not in use' ;;
+            8 | 10) echo 'barred by the operator' ;;
+            21) echo 'rejected by the network' ;;
+            27) echo 'the destination is out of service' ;;
+            28) echo 'unknown number' ;;
+            29) echo 'the network refused it' ;;
+            30) echo 'unknown subscriber' ;;
+            38) echo 'network out of order' ;;
+            41) echo 'temporary network failure' ;;
+            42) echo 'network busy' ;;
+            47) echo 'network resources used up' ;;
+            50) echo "not allowed by the SIM's plan" ;;
+            69) echo 'not supported by the network' ;;
+            300) echo 'modem failure' ;;
+            302) echo 'not allowed now' ;;
+            303) echo 'not supported by the modem' ;;
+            304 | 305) echo 'the modem refused the text' ;;
+            310) echo 'no SIM' ;;
+            311) echo 'the SIM needs a PIN' ;;
+            313) echo 'SIM failure' ;;
+            314) echo 'SIM busy' ;;
+            320) echo 'modem memory failure' ;;
+            322) echo 'the modem memory is full' ;;
+            330) echo 'no message centre number' ;;
+            331) echo 'no network' ;;
+            332) echo 'network timeout' ;;
+            500) echo 'modem error' ;;
+            *) echo "the modem gave error $_rscd" ;;
+        esac
+        return 0
+    fi
+    case $2 in
+        *'command error'*) echo 'the modem refused the command' ;;
+        *) echo 'the modem gave an error' ;;
+    esac
+}
+
 # rs_xmit NUMBER TEXT: the one SMS send of this library, through nt_sms_send (R27). A failed send
-# leaves one syslog entry and is not tried again (R46c).
+# leaves one syslog entry and is not tried again (R46c). RS_LOCKED=locked and RS_LIMIT are set only
+# by the balance query of an sms (rs_send_balance), whose caller holds the AT lock already.
 rs_xmit() {
-    nt_sms_send "$1" "$2" && return 0
+    nt_sms_send "$1" "$2" "${RS_LOCKED:-}" "${RS_LIMIT:-}" && return 0
     _rsdet=$(printf '%s' "$NT_SEND_OUT" | tr '\n' ' ' | tr -cd ' -~' | cut -c1-80)
     lw_log "$RS_TAG" "remote: SMS not sent (exit $NT_SEND_RC: $_rsdet)"
     return 1
@@ -107,8 +154,10 @@ rs_xmit() {
 # count does not include (R137c, R137f). NUMBER is where the SMS goes; ADMIN, which defaults to
 # NUMBER, is the admin number whose command or forwarding made it, so a caller that sends to a
 # third party (the `sms` command: ADMIN is the sender of the command) names it. After the 30 it
-# sends nothing, whoever calls it (R137).
+# sends nothing, whoever calls it (R137). The words for the failure of this SMS itself (not of a
+# notice after it) are left in $NT_RUN/rs_senderr (rs_err_words); none when it went out.
 rs_send() {
+    rm -f "$NT_RUN/rs_senderr"
     [ "$(rs_used all)" -lt "$RS_MAX" ] || return 1
     if ! rs_note "$3"; then
         lw_log "$RS_TAG" "remote: the SMS counter cannot be saved, no SMS sent"
@@ -116,6 +165,7 @@ rs_send() {
     fi
     _rsrc=0
     rs_xmit "$1" "$2" || _rsrc=1
+    [ "$_rsrc" = 0 ] || rs_err_words "$NT_SEND_RC" "$NT_SEND_OUT" >"$NT_RUN/rs_senderr"
     if [ "$3" = f ] && [ "$(rs_used f)" -eq "$RS_FWD_MAX" ]; then
         rs_forward_end limit
         rs_xmit "${4:-$1}" "$NT_NAME: $RS_FWD_MAX SMS forwarded today, forwarding off. sms and ussd still work." || :
@@ -125,6 +175,20 @@ rs_send() {
         rs_xmit "${4:-$1}" "$NT_NAME: $RS_MAX SMS today, the daily limit. No replies until tomorrow." || :
     fi
     return "$_rsrc"
+}
+
+# rs_send_balance LIMIT (R134c): the send of bal_send for an sms that is the preset's balance query,
+# which holds the AT lock: the same counted send as any other SMS of an sms command (rs_send, to the
+# admin in RS_ADMIN), under that lock and within LIMIT s. Sets NT_SEND_RC as nt_sms_send does.
+rs_send_balance() {
+    RS_LOCKED=locked RS_LIMIT=$1
+    if rs_send "$NT_P_QTO" "$NT_P_QTEXT" o "${RS_ADMIN:-}"; then
+        NT_SEND_RC=0
+    else
+        [ "${NT_SEND_RC:-0}" != 0 ] || NT_SEND_RC=1
+    fi
+    RS_LOCKED='' RS_LIMIT=''
+    [ "$NT_SEND_RC" = 0 ]
 }
 
 # rs_reply NUMBER TEXT: a reply to a command, counted as "o"; after the 30 of the day none goes out.
@@ -372,7 +436,7 @@ rs_sms() {
         return 0
     fi
     rs_room sms "$_rsn" || { rs_log sms "$_rsn" "$_rsd" 'refused, no room'; return 0; }
-    rs_act_sms "$_rsn" "${_rsd#+}" "$_rstext"
+    rs_act_sms "$_rsn" "$_rsd" "$_rstext"
 }
 
 # rs_ussd WORD...: the words after "ussd" (R132, R132g, R132j). A code may be attached to the word
@@ -437,14 +501,63 @@ rs_ussd() {
     esac
 }
 
-# The functions below are where the later slices act: they only write the entry of R137b with the
-# result "not built yet" and send nothing, so a command that is well formed and has room does nothing
-# (and gets no reply) until they are filled. forward is in remote-fwd.sh.
+# The function below is where a later slice acts: it only writes the entry of R137b with the result
+# "not built yet" and sends nothing, so a well formed ussd that has room does nothing (and gets no
+# reply) until it is filled. forward is in remote-fwd.sh, sms is below.
 
-# rs_act_sms ADMIN NUMBER TEXT: send TEXT to NUMBER and answer ADMIN (R134 to R134c); the send slice
-# fills it. TEXT is printable ASCII on one line.
+# rs_is_balance NUMBER TEXT (R134c): the sms is the balance query of the SIM's operator preset (R47,
+# R47d): the same number, a "+" aside, and exactly the same text.
+rs_is_balance() {
+    nt_preset_ok || return 1
+    [ "${1#+}" = "${NT_P_QTO#+}" ] && [ "$2" = "$NT_P_QTEXT" ]
+}
+
+# rs_sms_balance ADMIN: the sms goes out as the balance query of the preset (R134c), through
+# bal_query, so its pending record, its rate limit and its 10 min window exist (R36, R113c) with the
+# channel sms; the send itself is rs_send's (rs_send_balance). Prints the reason it did not go out,
+# nothing when it did.
+rs_sms_balance() {
+    RS_ADMIN=$1
+    # bal_send can give up before rs_send (its deadline passed): no words of an earlier send then
+    rm -f "$NT_RUN/rs_senderr"
+    _rsbr=$(bal_query sms)
+    case ${_rsbr%%|*} in
+        ok) ;;
+        rate_limited) echo 'a balance query went out a moment ago' ;;
+        busy | modem_busy) echo 'the modem is busy' ;;
+        read_failed) echo 'the modem did not answer' ;;
+        send_failed) rs_senderr ;;
+        *) echo 'the router could not send it' ;;
+    esac
+}
+
+# rs_senderr: the words for the failure of the last rs_send.
+rs_senderr() {
+    cat "$NT_RUN/rs_senderr" 2>/dev/null || echo 'the router could not send it'
+}
+
+# rs_act_sms ADMIN NUMBER TEXT (R134 to R134c): send TEXT to NUMBER, as the admin wrote it with its "+",
+# and answer ADMIN. TEXT is printable ASCII on one line, sent as it is: it came in one SMS, so it
+# fits one. A send that went out starts the window of R134a, so the operator's answer comes back to
+# ADMIN, and the reply, then the notice of R133h when the window moved forwarding (rs_move_notice).
+# One that did not sends nothing else: the reason in words, and no window.
 rs_act_sms() {
-    rs_log sms "$1" "$2" 'not built yet'
+    _rssn=${2#+}
+    if rs_is_balance "$2" "$3"; then
+        _rssw=$(rs_sms_balance "$1")
+    else
+        _rssw=''
+        rs_send "$_rssn" "$3" o "$1" || _rssw=$(rs_senderr)
+    fi
+    if [ -n "$_rssw" ]; then
+        rs_reply "$1" "$NT_NAME: SMS to $2 not sent, $_rssw." || :
+        rs_log sms "$1" "$_rssn" "not sent, $_rssw"
+        return 0
+    fi
+    rs_window_start "$1"
+    rs_reply "$1" "$NT_NAME: SMS sent to $2." || :
+    rs_move_notice "$1"
+    rs_log sms "$1" "$_rssn" sent
 }
 
 # rs_act_ussd ADMIN ACTION PATH: ACTION is code (PATH is the code and its choices), choice (PATH is

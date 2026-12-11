@@ -2,7 +2,8 @@
 # From an admin number, `forward`, `sms` and `ussd` are recognised (any case, one or more spaces,
 # `ussd*123#` without a space); a text that has the first word but no shape gets that command's usage
 # reply and the special refusals their own text; a well-formed one leaves one `lw-sms` syslog entry
-# (forward runs, sms and ussd run nothing yet, tests/notify/remote-forward.sh covers the forwarding); the age and start rules of `reboot` apply to `sms` and `ussd`; a text of
+# (forward and sms run, ussd runs nothing yet; tests/notify/remote-forward.sh covers the forwarding,
+# tests/notify/remote-sms.sh the send); the age and start rules of `reboot` apply to `sms` and `ussd`; a text of
 # several SMS is refused; a text that looks like a router's own gets no reply; with the key at 0
 # the three words are like any other text. All numbers and codes here are made up.
 # shellcheck source=tests/lib.sh
@@ -44,7 +45,21 @@ no_reply() {
     sms_cmd "$ADMIN" "$1"
     lw_expect_eq "$(sms_out)" "$_n0" "SMS for '$1'"
 }
-# runs TEXT KIND DETAIL: a well-formed command passes its checks and sends nothing, and the one
+# sms_runs TEXT NUMBER: a well-formed sms passes its checks and goes out: the SMS to NUMBER and the
+# reply to the admin, and one syslog entry of R137b for the command, which names the kind, the last
+# 3 digits of the admin and the number (and one more for the window it starts)
+sms_runs() {
+    : >"$T/syslog"
+    rm -f "$RS" /etc/lw-notify/fwd
+    _n0=$(sms_out)
+    sms_cmd "$ADMIN" "$1"
+    lw_expect_eq "$(sms_out)" $((_n0 + 2)) "SMS for '$1'"
+    lw_expect_eq "$(sms_to $((_n0 + 1)))" "$2" "number of the SMS of '$1'"
+    lw_expect_eq "$(sms_to $((_n0 + 2)))" "${ADMIN#+}" "number of the reply to '$1'"
+    lw_expect_eq "$(grep -c 'lw-sms: remote: sms from' "$T/syslog")" 1 "syslog entries for '$1'"
+    lw_expect_grep "$T/syslog" "lw-sms: remote: sms from \.\.\.001 $2: sent"
+}
+# runs TEXT KIND DETAIL: a well-formed ussd passes its checks and sends nothing, and the one
 # syslog entry of R137b names the kind, the last 3 digits of the admin and the detail
 runs() {
     : >"$T/syslog"
@@ -75,9 +90,9 @@ fwd_runs 'forward on 15' 'on 15' started
 fwd_runs 'FORWARD off' off 'was off'
 fwd_runs 'forward last' 'last 3' 'nothing to send'
 fwd_runs 'forward   last   3' 'last 3' 'nothing to send'
-runs 'sms +15550100123 hello there' sms 15550100123
-runs 'SMS   4040    BAL' sms 4040
-runs 'sms 123 a b' sms 123
+sms_runs 'sms +15550100123 hello there' 15550100123
+sms_runs 'SMS   4040    BAL' 4040
+sms_runs 'sms 123 a b' 123
 runs 'ussd *123#' ussd '\*123#'
 runs 'ussd*123#' ussd '\*123#'
 runs 'USSD  #12#   1   2' ussd '#12# 1 2'
@@ -89,7 +104,8 @@ runs 'ussd *' ussd '\*'
 runs 'Ussd Back' ussd back
 # the text of an sms stays out of the syslog (R137b)
 : >"$T/syslog"
-no_reply 'sms 4040 SECRETWORD'
+rm -f "$RS"
+sms_cmd "$ADMIN" 'sms 4040 SECRETWORD'
 lw_expect_no_grep "$T/syslog" SECRETWORD
 
 # --- R132: the usage replies, exact, and never the help reply
@@ -140,8 +156,8 @@ CHARS="$N: SMS not sent, use only letters without accents, digits and common sig
 refused 'sms 4155550100 hello' "$NOPLUS"
 refused 'sms 123456 hi' "$NOPLUS"
 refused 'sms 123456789012345 hi' "$NOPLUS"
-runs 'sms 12345 hi' sms 12345
-runs 'sms +4155550100 hello' sms 4155550100
+sms_runs 'sms 12345 hi' 12345
+sms_runs 'sms +4155550100 hello' 4155550100
 refused 'sms +123 a`b' "$CHARS"
 refused 'sms 123 čau' "$CHARS"
 refused 'sms 123 Ваш' "$CHARS"
@@ -152,7 +168,7 @@ refused 'sms 123 cost 5€' "$CHARS"
 # both wrong: the number comes first
 refused 'sms 4155550100 čau' "$NOPLUS"
 # printable ASCII with every sign stays
-runs 'sms +123 Hi! (a+b)=c; 50% off, & <y> [z] {w} ~|^_#@' sms 123
+sms_runs 'sms +123 Hi! (a+b)=c; 50% off, & <y> [z] {w} ~|^_#@' 123
 
 # --- R132a / R46: help lists the new commands, one SMS also with a name of 20 characters
 reply_is 'help' "$N $HELP_REMOTE"
@@ -189,7 +205,8 @@ reply_is 'x forward on' "$N $HELP_REMOTE"
 # --- R132e: a command in several SMS is refused, once
 sms_part 60 "$ADMIN" '11/07/26 11:21:00' 170 2 2 ' and more'
 sms_part 61 "$ADMIN" '11/07/26 11:21:00' 170 1 2 'sms 4040 a long text'
-rm -f "$RS"
+# the window of the last sms would forward the stranger's SMS below
+rm -f "$RS" /etc/lw-notify/fwd
 n=$(sms_out)
 passes 3
 lw_expect_eq "$(sms_out)" $((n + 1)) "replies to an sms in two parts"
@@ -369,8 +386,10 @@ lw_expect_eq "$(sms_body $((n + 3)))" "Sms Home: sms not done, the SMS is older 
 # a text with a shape and a colon in it is a command
 : >"$T/syslog"
 sms_cmd "$ADMIN" 'sms 123 Hi: there' "$(smsc_ts -5)"
-lw_expect_eq "$(sms_out)" $((n + 3)) "replies to sms 123 Hi: there"
-lw_expect_grep "$T/syslog" 'lw-sms: remote: sms from \.\.\.001 123: not built yet'
+lw_expect_eq "$(sms_out)" $((n + 5)) "the SMS and the reply to sms 123 Hi: there"
+lw_expect_eq "$(sms_to $((n + 4)))" 123 "number of the SMS of sms 123 Hi: there"
+lw_expect_eq "$(sms_text $((n + 4)))" 'Hi: there' "text of the SMS of sms 123 Hi: there"
+lw_expect_grep "$T/syslog" 'lw-sms: remote: sms from \.\.\.001 123: sent'
 uci -q set lonewrt.notify.router_name='Home router'
 uci -q commit lonewrt
 

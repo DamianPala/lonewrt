@@ -7,8 +7,13 @@
 #                      answered like the real
 #                      tool ("sms sent sucessfully: 1"); $LW_TEST/at/SEND with HANG never answers,
 #                      with FAIL exits 1, with NOTSENT prints "sms not sent, code: 330" and exits 0
-#                      (the exit code of the real tool on a failure was not measured); SLOW and
-#                      SLOWFAIL hold the call for 2 s once (the file is removed), then send or exit 1
+#                      (the build of the image's feed: its exit code was not measured); SLOW and
+#                      SLOWFAIL hold the call for 2 s once (the file is removed), then send or exit 1.
+#                      The failures of upstream 6d84013 (sms-tool-upstream.md), on stderr: CODE <n>
+#                      prints "sms not sent, code: <n>" (a +CMS ERROR number) and exits 1, CMDERR
+#                      prints "sms not sent, command error" and exits 1, NOANSWER is silent and
+#                      exits 2; each of the three hits one send only (the file is removed), so the
+#                      reply that follows goes out
 #   recv               $LW_TEST/at/RECV with HANG or SILENT, like the modem tests' wrapper
 # $LW_TEST/at/ALL (HANG or SILENT) covers send and recv too. Everything else goes to the shared
 # stub.
@@ -47,6 +52,17 @@ for f in "$T/at/ALL" "$T/at/$key"; do
             echo "sms not sent, code: 330"
             exit 0
             ;;
+        CODE\ *)
+            echo "sms not sent, code: $(head -n 1 "$f" | cut -d' ' -f2)" >&2
+            rm -f "$f"
+            exit 1
+            ;;
+        CMDERR)
+            echo "sms not sent, command error" >&2
+            rm -f "$f"
+            exit 1
+            ;;
+        NOANSWER) rm -f "$f"; exit 2 ;;
     esac
 done
 if [ "$cmd" = send ]; then

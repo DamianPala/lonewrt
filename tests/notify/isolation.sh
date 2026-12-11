@@ -90,12 +90,13 @@ case $hits in
 esac
 # the callers of nt_sms_send: the balance query of the operator preset (R47), the reply to the
 # sender of an admin's command (R46), and the one send of remote SIM control (rs_xmit, R137), whose
-# replies, notices and forwarded SMS all go through it
+# replies, notices, forwarded SMS and the SMS of the sms command all go through it; the balance query
+# of an sms command (R134c) goes through rs_send_balance, which is rs_xmit under the lock bal_send holds
 callers=$(grep -rnE '^[^#]*\bnt_sms_send\b' /fw/src/files | grep -v 'nt_sms_send() {' |
     sed 's/^[^:]*:[0-9]*: *//' | sort)
 # shellcheck disable=SC2016
 lw_expect_eq "$callers" 'nt_sms_send "$1" "$(sc_clean "$2")" && return 0
-nt_sms_send "$1" "$2" && return 0
+nt_sms_send "$1" "$2" "${RS_LOCKED:-}" "${RS_LIMIT:-}" && return 0
 nt_sms_send "$NT_P_QTO" "$NT_P_QTEXT" locked "$limit" || :' "callers of nt_sms_send"
 lw_expect_eq "$(grep -rlE '^[^#]*\bnt_sms_send\b' /fw/src/files | sort | sed 's|.*/||' | tr '\n' ' ')" \
     'balance.sh notify.sh remote.sh smsctl.sh ' "files that call nt_sms_send"

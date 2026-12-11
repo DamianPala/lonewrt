@@ -68,12 +68,15 @@ mark
 say "$A2" 'forward off'
 say "$A2" 'forward'
 say "$A2" 'forward last 2'
-say "$A2" 'sms 4040 hi'
 say "$A2" 'ussd *123#'
-expect_new 3 'commands at 20 forwarded'
+say "$A2" 'sms 4040 hi'
+expect_new 5 'commands at 20 forwarded'
 lw_expect_eq "$(body_n 1)" "$N: forwarding off." "forward off at 20 forwarded"
 lw_expect_eq "$(body_n 3)" "$N: no SMS to forward." "forward last at 20 forwarded"
-lw_expect_eq "$(grep -c 'not built yet' "$T/syslog")" 2 "entries of sms and ussd, which run at 20 forwarded"
+lw_expect_eq "$(body_n 4)" "hi" "the sms at 20 forwarded"
+lw_expect_eq "$(body_n 5)" "$N: SMS sent to 4040." "the reply of the sms at 20 forwarded"
+lw_expect_grep "$T/syslog" 'lw-sms: remote: sms from \.\.\.002 4040: sent'
+lw_expect_eq "$(grep -c 'not built yet' "$T/syslog")" 1 "entry of the ussd, which runs at 20 forwarded"
 # entries older than a day are not counted
 rm -f "$RS"
 seed f 20 86500
@@ -126,8 +129,8 @@ seed o 27
 : >"$T/syslog"
 mark
 say "$A1" 'sms 4040 hi'
-expect_new 0 'sms with 3 left'
-lw_expect_grep "$T/syslog" 'lw-sms: remote: sms from \.\.\.001 4040: not built yet'
+expect_new 2 'sms with 3 left: the SMS and its reply'
+lw_expect_grep "$T/syslog" 'lw-sms: remote: sms from \.\.\.001 4040: sent'
 rm -f "$RS"
 seed o 28
 mark
@@ -186,7 +189,6 @@ lw_expect_eq "$(used)" 30 "count after a restart"
 # --- written only for a sent SMS; SMS control keeps its own file
 rm -f "$RS" /etc/lw-notify/sms-replies
 mark
-say "$A1" 'sms 4040 hi'
 say "$A1" 'ussd *123#'
 say "$A1" 'status'
 say "$A1" 'help'

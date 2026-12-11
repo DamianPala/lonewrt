@@ -1174,6 +1174,9 @@ nt_absorb_balance() {
         BAL_FINAL=0
     elif [ "$NT_TG" = 1 ] && ! nt_in_queue "bal$1"; then
         nt_balance "$1" "$amount"
+        # R134c, R36: the answer to an sms of an admin is an ordinary SMS for the chat, unless the
+        # balance rule queued it as its own message (a /balance that joined this query, or a low balance)
+        if [ "${BAL_CHANNEL:-}" = sms ] && ! nt_in_queue "bal$1"; then return 1; fi
     fi
     return 0
 }
