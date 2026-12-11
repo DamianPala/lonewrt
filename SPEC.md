@@ -339,6 +339,7 @@ Someone without a Linux machine builds in the user's repository, with a profile 
 - **R56:** The configurator is one HTML file in the repository that works when opened from disk in a browser. It has a field for every key of `profiles/generic.conf`, filled with that file's value and explained as in `docs/profile.md`.
   - **R56c:** The same file works on the project's GitHub Pages. It uses no browser storage or cookies. Reloading or reopening clears entered values and restores every field to its `generic.conf` default.
   - **R56e:** The Pages workflow deploys the configurator of the published release on a stable release event. A manual deployment uses the requested tag if it contains the configurator. The page shows the deployed version, and the page and README tell the person to use that version for the build.
+  - **R56f:** A pushed tag `v<version>` makes the release workflow publish that tag's release page from `.github/release-notes/v<version>.md` of the tag, as a pre-release for a version with a suffix (D123), and start the Pages deployment of R56e for a stable one; a tag without its notes file publishes nothing (D475).
   - **R56d:** Loading an existing profile preserves values for recognised keys, fills missing keys from `generic.conf` and marks them as new, and names removed keys without showing their values in the report. The resulting profile uses the current key set. Retained values still undergo the selected release's `build.sh` validation (R57).
   - **R56b:** From the form the configurator makes the text of a profile: each key once, in the order of `generic.conf`, as `KEY='value'` lines, which the person copies (for `LW_PROFILE`) or saves as `<name>.conf`.
   - **R56a:** An unchanged form exports every key with its `generic.conf` value. Saved as `profiles/<name>.conf`, it passes `build.sh --render-only <name> <dir>`.
@@ -1957,6 +1958,7 @@ The guard is **armed** from a `start` that succeeds until `ok`, `undo` or puttin
 | D470 | The countdown uses the uptime (R144a) | without internet the clock can be wrong, and NTP can move it during the change | 2026-12-10 delegated |
 | D471 | Putting back checks the snapshot's entries and checksum first (R141d) | it removes every file the snapshot does not hold, so a damaged snapshot would empty `/etc` | 2026-12-10 delegated |
 | D472 | Putting back records its steps on flash and never restarts without them (R144d) | a flash that takes no writes would otherwise make every boot put back and restart again, and a power cut in the middle leaves a step the next boot can finish | 2026-12-10 delegated |
+| D475 | Releases published by a workflow on the pushed tag, with notes committed in the tag (R56f) | no machine that cuts a release needs a GitHub token: the deploy key pushes the tag, and the run's own token publishes; a release made by that token starts no other workflow, so the release workflow starts Pages itself | 2026-12-11 owner |
 | D455 | A walk uses 2G only, with no try in 3G (R136e) | a 3G try is untested: on the one operator tried, 3G-only mode did not register within 25 s (measured: one MF289F, 2026-12-10, one try) | 2026-12-10 owner |
 
 ### Builder decides
@@ -2265,4 +2267,4 @@ A private image is accepted after points 1 to 4 and 6, the generic image after p
 - Two working uplinks for hours (R124, R131f): both links up was seen only for minutes on rh's IPv4-only session (rh, 2026-12-07); a session with IPv6 or IPv6 only (CLAT, R76) next to manual use, the withdrawal of the LAN's IPv6 (R124) on such a session, and LTE quality (R93) judging a link that carries little, are not tried. Next check: an evening of manual use on rh with LTE quality on, then the same with an IPv6 SIM.
 - A sign-in page in practice (R122a): the 204 check is read from the address's answer on an open internet, not from a network with a sign-in page. Next check: by hand on a network with a sign-in page (a hotel or a café).
 
-IDs used: up to R147, D472, O77
+IDs used: up to R147, D475, O77 (D473 and D474 are on the remote SIM control branch)

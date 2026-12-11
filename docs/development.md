@@ -120,7 +120,7 @@ The tailscale image shares 180 flash blocks between its root and the writable ov
 
 The release version is the one line of `VERSION` at the repository root (`0.6.0`; a pre-release is `0.7.0-rc.1`, SPEC R3b).
 The build puts it into `/etc/lw-build`, together with the profile name, the build date and a hash of `src/`, and after a flash or a reset with the button the router logs that file once as `lw-firstboot`, so a router tells which release it runs.
-To release: change `VERSION` and `LW_VERSION` in `configurator/index.html`, commit, tag that commit `v<version>`, then build. Publishing the release (not a pre-release) starts `.github/workflows/pages.yml`, which puts that tag's configurator on GitHub Pages; its actions are pinned to commits and move only by hand.
+To release: change `VERSION` and `LW_VERSION` in `configurator/index.html`, write the release page to `.github/release-notes/v<version>.md`, commit, tag that commit `v<version>` and push the tag, then build. The pushed tag starts `.github/workflows/release.yml`, which publishes the release page from that file with the run's own token (no token on the machine that releases; SPEC R56f). Publishing the release (not a pre-release) starts `.github/workflows/pages.yml`, which puts that tag's configurator on GitHub Pages; its actions are pinned to commits and move only by hand.
 A build stops when `VERSION` is missing or malformed.
 
 ## Recovery

@@ -1,0 +1,40 @@
+# SPEC R56f, D475: a pushed tag v<version> publishes its release page from the notes committed with it,
+# so no machine that cuts a release needs a GitHub token; the run's own token does it. A release made
+# by that token starts no other workflow, so a stable one starts the Pages deployment of R56e by hand.
+# Every action is pinned to a commit (the tag is in the comment); a pin moves only by hand.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the tag has its notes
+        run: |
+          test -f ".github/release-notes/$GITHUB_REF_NAME.md" || {
+            echo "::error::no .github/release-notes/$GITHUB_REF_NAME.md in this tag"
+            exit 1
+          }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # D123: a version with a suffix (0.7.0-rc.1) is a pre-release
+          case $GITHUB_REF_NAME in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "$GITHUB_REF_NAME" \
+            --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"
+      - name: Start the Pages deployment of a stable release (R56e)
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref "$GITHUB_REF_NAME" -f tag="$GITHUB_REF_NAME"
