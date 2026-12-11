@@ -10,6 +10,7 @@
 . /fw/tests/notify/helpers.inc
 export LW_SMSCTL_MAX=1000
 notify_setup ''
+ussd_idle_worker
 A1=+48000000001
 A2=+48000000002
 admins_set "$A1,$A2"
@@ -69,6 +70,7 @@ say "$A2" 'forward off'
 say "$A2" 'forward'
 say "$A2" 'forward last 2'
 say "$A2" 'ussd *123#'
+passes 2
 say "$A2" 'sms 4040 hi'
 expect_new 5 'commands at 20 forwarded'
 lw_expect_eq "$(body_n 1)" "$N: forwarding off." "forward off at 20 forwarded"
@@ -76,7 +78,7 @@ lw_expect_eq "$(body_n 3)" "$N: no SMS to forward." "forward last at 20 forwarde
 lw_expect_eq "$(body_n 4)" "hi" "the sms at 20 forwarded"
 lw_expect_eq "$(body_n 5)" "$N: SMS sent to 4040." "the reply of the sms at 20 forwarded"
 lw_expect_grep "$T/syslog" 'lw-sms: remote: sms from \.\.\.002 4040: sent'
-lw_expect_eq "$(grep -c 'not built yet' "$T/syslog")" 1 "entry of the ussd, which runs at 20 forwarded"
+lw_expect_eq "$(grep -c 'remote: ussd from.*ok, session ended' "$T/syslog")" 1 "entry of the ussd, which runs at 20 forwarded"
 # entries older than a day are not counted
 rm -f "$RS"
 seed f 20 86500
@@ -104,11 +106,12 @@ lw_expect_eq "$(used)" 30 "count after the notice"
 : >"$T/syslog"
 say "$A1" 'forward now'
 say "$A2" 'ussd *123#'
+passes 2
 say "$A2" 'sms 4040 hi'
 say "$A1" 'forward on'
 expect_new 3 'commands after the 30'
 lw_expect_eq "$(used)" 30 "count after commands over the limit"
-lw_expect_no_grep "$T/syslog" 'not built yet'
+lw_expect_no_grep "$T/syslog" 'ok, session ended'
 lw_expect_eq "$(grep -c 'lw-sms: remote: 30 SMS in the last day' "$T/syslog")" 1 "limit entries"
 # SMS control (R46c) goes on: its own count, its own limit
 say "$A1" 'help'
@@ -156,7 +159,7 @@ seed o 28
 mark
 say "$A1" 'ussd *123#'
 lw_expect_eq "$(body_n 1)" "$ROOM2" "R137e scenario"
-lw_expect_no_grep "$T/syslog" 'not built yet'
+lw_expect_no_grep "$T/syslog" 'ok, session ended'
 lw_expect_no_grep "$T/at-calls" 'CUSD'
 lw_expect_grep "$T/syslog" 'lw-sms: remote: ussd from \.\.\.001 \*123#: refused, no room'
 # at 29 the room reply is the last SMS but one: "only 1", then the 30th with its notice; at 30 nothing

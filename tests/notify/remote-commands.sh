@@ -2,7 +2,7 @@
 # From an admin number, `forward`, `sms` and `ussd` are recognised (any case, one or more spaces,
 # `ussd*123#` without a space); a text that has the first word but no shape gets that command's usage
 # reply and the special refusals their own text; a well-formed one leaves one `lw-sms` syslog entry
-# (forward and sms run, ussd runs nothing yet; tests/notify/remote-forward.sh covers the forwarding,
+# (forward and sms run, ussd starts a walk that the idle worker of helpers.inc ends at once; tests/notify/remote-forward.sh covers the forwarding,
 # tests/notify/remote-sms.sh the send); the age and start rules of `reboot` apply to `sms` and `ussd`; a text of
 # several SMS is refused; a text that looks like a router's own gets no reply; with the key at 0
 # the three words are like any other text. All numbers and codes here are made up.
@@ -12,6 +12,7 @@
 . /fw/tests/notify/helpers.inc
 export LW_SMSCTL_MAX=1000
 notify_setup ''
+ussd_idle_worker
 ADMIN=+48000000001
 admins_set "$ADMIN"
 remote_on
@@ -59,13 +60,15 @@ sms_runs() {
     lw_expect_eq "$(grep -c 'lw-sms: remote: sms from' "$T/syslog")" 1 "syslog entries for '$1'"
     lw_expect_grep "$T/syslog" "lw-sms: remote: sms from \.\.\.001 $2: sent"
 }
-# runs TEXT KIND DETAIL: a well-formed ussd passes its checks and sends nothing, and the one
-# syslog entry of R137b names the kind, the last 3 digits of the admin and the detail
+# runs TEXT KIND DETAIL: a well-formed ussd passes its checks and starts a walk (here the idle worker of
+# helpers.inc: the walk is tests/notify/remote-ussd*.sh) that sends nothing, and the one syslog entry of
+# R137b for it names the kind, the last 3 digits of the admin, the detail and the result
 runs() {
     : >"$T/syslog"
     no_reply "$1"
-    lw_expect_eq "$(grep -c 'lw-sms: remote' "$T/syslog")" 1 "syslog entries for '$1'"
-    lw_expect_grep "$T/syslog" "lw-sms: remote: $2 from \.\.\.001${3:+ $3}: not built yet"
+    passes 2
+    lw_expect_eq "$(grep -c "lw-sms: remote: $2 from" "$T/syslog")" 1 "syslog entries for '$1'"
+    lw_expect_grep "$T/syslog" "lw-sms: remote: $2 from \\.\\.\\.001${3:+ $3}: ok, session ended"
 }
 # fwd_runs TEXT DETAIL RESULT: a well-formed forward command runs: one syslog entry (R137b) with its
 # detail and result, and a state that starts from nothing each time
@@ -76,11 +79,11 @@ fwd_runs() {
     lw_expect_eq "$(grep -c 'lw-sms: remote' "$T/syslog")" 1 "syslog entries for '$1'"
     lw_expect_grep "$T/syslog" "lw-sms: remote: forward from \\.\\.\\.001${2:+ $2}: $3"
 }
-# refused TEXT: no run, no "not built yet" entry
+# refused TEXT: no run, no entry of a walk
 refused() {
     : >"$T/syslog"
     reply_is "$1" "$2"
-    lw_expect_no_grep "$T/syslog" 'not built yet'
+    lw_expect_no_grep "$T/syslog" 'ok, session ended'
 }
 
 # --- R132: the shapes that run, in any case, with repeated and surrounding spaces
@@ -97,11 +100,12 @@ runs 'ussd *123#' ussd '\*123#'
 runs 'ussd*123#' ussd '\*123#'
 runs 'USSD  #12#   1   2' ussd '#12# 1 2'
 runs 'ussd*123# 5' ussd '\*123# 5'
-runs 'ussd 5' ussd 5
-runs 'ussd +5' ussd '+5'
-runs 'ussd #' ussd '#'
-runs 'ussd *' ussd '\*'
-runs 'Ussd Back' ussd back
+# a choice or back with no menu open (R135a, R135h): the reply, no walk
+for t in 'ussd 5' 'ussd +5' 'ussd #' 'ussd *' 'Ussd Back'; do
+    : >"$T/syslog"
+    reply_is "$t" "$N: no USSD menu open. A menu closes at [end], 10 min after its last step or at a restart. Start with ussd and the code."
+    lw_expect_no_grep "$T/syslog" 'ok, session ended'
+done
 # the text of an sms stays out of the syslog (R137b)
 : >"$T/syslog"
 rm -f "$RS"
@@ -131,7 +135,7 @@ refused 'ussd #12 5' "$N: a USSD code ends with #. Nothing sent."
 refused 'ussd*100' "$N: a USSD code ends with #. Nothing sent."
 refused 'ussd *1x' "$N: a USSD code ends with #. Nothing sent."
 # two characters starting with * or # are a choice, as is #
-runs 'ussd *1' ussd '\*1'
+reply_is 'ussd *1' "$N: no USSD menu open. A menu closes at [end], 10 min after its last step or at a restart. Start with ussd and the code."
 # R132j: two or more choices and no code; and a first word that is nothing
 refused 'ussd 1 2' "$N: send one number at a time, like ussd 2. Nothing sent."
 refused 'ussd 1 2 3' "$N: send one number at a time, like ussd 2. Nothing sent."
@@ -272,7 +276,8 @@ rm -f "$RS"
 n=$(sms_out)
 sms_cmd "$ADMIN" 'ussd *123#' "$(smsc_ts 7200)"
 lw_expect_eq "$(sms_out)" "$n" "replies to a fresh ussd with the clock behind and no NTP time"
-lw_expect_grep "$T/syslog" 'lw-sms: remote: ussd from \.\.\.001 \*123#: not built yet'
+passes 2
+lw_expect_grep "$T/syslog" 'lw-sms: remote: ussd from \.\.\.001 \*123#: ok, session ended'
 # and without NTP one that is too old by that clock still is
 sms_cmd "$ADMIN" 'ussd *123#' "$(smsc_ts -3600)"
 lw_expect_eq "$(sms_body "$(sms_out)")" "$N: ussd not done, $AGE" "an old ussd without NTP time"

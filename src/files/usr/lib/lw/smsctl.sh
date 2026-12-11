@@ -451,6 +451,11 @@ sc_run() {
     sync
     _srto=
     while read -r _srk _srn _srf _srx <&3; do
+        # R135e: during a walk no command runs, a restart included; each gets the one busy reply
+        if [ "${NT_REMOTE:-0}" = 1 ] && rs_walking; then
+            rs_ubusy "$_srn"
+            continue
+        fi
         case $_srk in
             forward | sms | ussd | parts)
                 # remote SIM control: its own replies and counter (R137), apart from the 10 of R46c

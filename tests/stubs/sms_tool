@@ -10,15 +10,29 @@
 # Responses use CRLF and blank lines like the real tool on the MF289F.
 # Like the real tool (obsy/sms_tool 491ffdb0), the final OK, ERROR, COMMAND NOT SUPPORT or
 # +CME ERROR line is printed only with -D; the exit status is 0 for OK and 1 for the others.
+#
+# The USSD walk (SPEC R135 to R138, tests/notify/remote-ussd.sh) needs more of the modem, all of it
+# off until a test writes the file for it:
+#   AT+ZPAS?     "GSM" (or what modem/zpas holds, e.g. EDGE) while AT+ZSNT is 1,0,0, else "LTE";
+#                ussd/no2g: always "LTE"; ussd/zpas-lag K: the first K reads after the switch say "LTE"
+#   AT+ZSNT=     modem/zsnt-lag K: after the first set to another mode than 1,0,0 the next K reads still give
+#                1,0,0 (R138: it "can answer OK and read back 1 for about 10 s"); modem/zsnt-ignore N:
+#                the next N such sets are dropped, the mode stays 1,0,0 (a return that never holds)
+#   AT+CSCS?, AT+CSCS="x"   the character set, modem/cscs (default IRA)
+#   AT+CUSD=2    ends the open session
+#   ussd CODE    the verb of upstream sms_tool 6d84013 (sms_main.c, case "ussd"), called as the walk calls
+#                it: -t N -D -R -r ussd CODE. Scripted menu tree in $LW_TEST/ussd/ (see ussd_step below)
 T=${LW_TEST:-/lwtest}
 M=$T/modem
 mkdir -p "$M/sms" "$T/at"
 port=
 debug=0
+tmo=10
 while [ $# -gt 0 ]; do
     case $1 in
         -d) port=$2; shift 2 ;;
-        -s | -b | -f) shift 2 ;;
+        -s | -b | -f | -c | -w) shift 2 ;;
+        -t) tmo=$2; shift 2 ;;
         -j | -R | -r | -a | -h) shift ;;
         -D) debug=1; shift ;;
         *) break ;;
@@ -48,6 +62,102 @@ override() {
 }
 get() { cat "$M/$1" 2>/dev/null || echo "$2"; }
 
+# ussd_step CODE: one step as the real tool answers it with -D -R -r (upstream 6d84013, sms_main.c):
+#   stdout  "debug: AT+CUSD=1,"<code>",15" + CR LF + LF (line 739: printf("debug: %s\n", cmdstr), cmdstr
+#           ends CR LF), then "debug: <line>" + CR LF + LF for each line it reads from the first "+CUSD:"
+#           on (line 766), then, because of -r, the payload once more (line 786, CR LF inside it)
+#   stderr  a "+CME ERROR: <text>" as "error: <text>" + CR LF + LF (line 755), exit 0; no answer in the
+#           time of -t as "No response from modem." (line 128), exit 2; "+CUSD: 4" or "+CUSD: 5" has no
+#           text, which the tool takes for an unfinished line, so it waits for -t: here it ends at once
+#           with the same output and exit 2; so does any other `+CUSD: <m>` with no text (header of one digit)
+# The tree: $LW_TEST/ussd/menu/<path>, the path being the steps of the session joined with _, with
+# * as s, # as h and + as p (*100# 1 2 is s100h_1_2). Line 1 of a file: "<m> <dcs> [<seconds the answer
+# takes, real, with the lock held>]", or HANG (no answer, the tool's alarm runs out), ERR <text> (a
+# +CME ERROR), a single digit m: 0 to 5 (a header with no text); the rest is the payload as the modem prints it
+# under AT+CSCS="GSM": text (the escape 0x1B before "[" and such), or hex for UCS2 and 8-bit data.
+# A code opens a new session; a choice goes on in the open one; with none, or after ussd/expire seconds
+# of the test clock, the answer is menu/nosession (default: "0 15 Unknown choice"). ussd/retry K: the
+# first K steps in 2G get "+CME ERROR: retry operation"; in LTE-only mode a step gets "no network
+# service", in the automatic mode "retry operation". ussd/advance S: each step moves the test clock
+# S s. Every step is logged in ussd/log (begin and end, with the state of wwan and of the hold).
+ussd_step() {
+    U=$T/ussd
+    mkdir -p "$U/menu"
+    now=$(cut -d. -f1 "$T/uptime")
+    wwan=down
+    grep -q '"up": *true' "$T/ifstatus/wwan.json" 2>/dev/null && wwan=up
+    hold=0
+    [ -f /var/run/lw-ussd/hold ] && hold=1
+    # autostart: netifd would set wwan up again (the retries of a setup that fails, R136a)
+    auto=0
+    grep -q '"autostart": *true' "$T/ifstatus/wwan.json" 2>/dev/null && auto=1
+    echo "begin $1 t=$now wwan=$wwan hold=$hold autostart=$auto" >>"$U/log"
+    echo "$1" >>"$U/steps"
+    printf 'debug: AT+CUSD=1,"%s",15\r\n\n' "$1"
+    fail() { printf 'error: %s\r\n\n' "$1" >&2; echo "end $1 error" >>"$U/log"; exit 0; }
+    case $(get zsnt 0,0,0 | cut -d, -f1) in
+        6) fail 'no network service' ;;
+        0) fail 'retry operation' ;;
+    esac
+    k=$(cat "$U/retry" 2>/dev/null || echo 0)
+    if [ "$k" -gt 0 ]; then
+        echo $((k - 1)) >"$U/retry"
+        fail 'retry operation'
+    fi
+    key=$(printf '%s' "$1" | tr '*#+' 'shp')
+    case $1 in
+        [*#]*'#') path=$key ;;
+        *)
+            path=nosession
+            if [ -f "$U/session" ]; then
+                last=$(cat "$U/session-t" 2>/dev/null || echo "$now")
+                if [ -f "$U/expire" ] && [ $((now - last)) -gt "$(cat "$U/expire")" ]; then
+                    rm -f "$U/session" "$U/session-t"
+                else
+                    path=$(cat "$U/session")_$key
+                fi
+            fi
+            ;;
+    esac
+    f=$U/menu/$path
+    [ -f "$f" ] || f=$U/menu/nosession
+    [ -f "$f" ] || { mkdir -p "$U/menu"; printf '0 15\nUnknown choice\n' >"$U/menu/nosession"; }
+    # shellcheck disable=SC2046  # the header line is words on purpose
+    set -- $(head -n 1 "$f")
+    adv=$(cat "$U/advance" 2>/dev/null || echo 0)
+    case $1:$# in
+        HANG:*)
+            sleep "$tmo"
+            echo "No response from modem." >&2
+            echo "end hang" >>"$U/log"
+            exit 2
+            ;;
+        ERR:*) shift; fail "$*" ;;
+        [0-9]:1)
+            # a header of one word is an answer with no text: no closing quote, so the tool waits its
+            # time out (here at once)
+            printf 'debug: +CUSD: %s\r\n\n' "$1"
+            echo "No response from modem." >&2
+            echo "end m=$1" >>"$U/log"
+            exit 2
+            ;;
+    esac
+    m=$1 dcs=$2
+    [ -z "${3:-}" ] || sleep "$3"
+    if [ "$m" = 1 ]; then
+        echo "$path" >"$U/session"
+        echo "$now" >"$U/session-t"
+    else
+        rm -f "$U/session" "$U/session-t"
+    fi
+    [ "$adv" = 0 ] || echo "$((now + adv)).00 $((now + adv)).00" >"$T/uptime"
+    LC_ALL=C awk -v m="$m" -v d="$dcs" 'NR > 1 { l[++n] = $0 }
+        END { for (i = 1; i <= n; i++)
+                  printf "debug: %s%s%s\r\n\n", (i == 1) ? "+CUSD: " m ",\"" : "", l[i], (i == n) ? "\"," d : ""
+              for (i = 1; i <= n; i++) printf "%s%s", l[i], (i < n) ? "\r\n" : "\n" }' "$f"
+    echo "end m=$m" >>"$U/log"
+}
+
 case $1 in
     at)
         cmd=$2
@@ -61,8 +171,39 @@ case $1 in
         override "$T/at/$key"
         case $cmd in
             AT) : ;;
-            'AT+ZSNT?') reply "+ZSNT: $(get zsnt 0,0,0)" ;;
-            AT+ZSNT=*) echo "${cmd#AT+ZSNT=}" >"$M/zsnt" ;;
+            'AT+ZSNT?')
+                lag=$(get zsnt-lagleft 0)
+                if [ "$lag" -gt 0 ]; then
+                    echo $((lag - 1)) >"$M/zsnt-lagleft"
+                    reply "+ZSNT: 1,0,0"
+                else
+                    reply "+ZSNT: $(get zsnt 0,0,0)"
+                fi ;;
+            AT+ZSNT=*)
+                new=${cmd#AT+ZSNT=}
+                echo "$new" >>"$M/zsnt-sets"
+                if [ "$new" = 1,0,0 ]; then
+                    echo "$new" >"$M/zsnt"
+                    echo 0 >"$M/zsnt-lagleft"
+                    cp "$T/ussd/zpas-lag" "$T/ussd/zpas-left" 2>/dev/null || :
+                elif [ "$(get zsnt-ignore 0)" -gt 0 ]; then
+                    echo $(($(get zsnt-ignore 0) - 1)) >"$M/zsnt-ignore"
+                else
+                    echo "$new" >"$M/zsnt"
+                    # the lag is armed by the first set after the switch only (a rewrite does not re-arm it)
+                    if [ -f "$M/zsnt-lag" ]; then mv "$M/zsnt-lag" "$M/zsnt-lagleft"; fi
+                fi ;;
+            'AT+ZPAS?')
+                left=$(cat "$T/ussd/zpas-left" 2>/dev/null || echo 0)
+                if [ "$(get zsnt 0,0,0 | cut -d, -f1)" = 1 ] && [ ! -e "$T/ussd/no2g" ] && [ "$left" -le 0 ]; then
+                    reply "+ZPAS: \"$(get zpas GSM)\""
+                else
+                    [ "$left" -le 0 ] || echo $((left - 1)) >"$T/ussd/zpas-left"
+                    reply '+ZPAS: "LTE"'
+                fi ;;
+            'AT+CSCS?') reply "+CSCS: \"$(get cscs IRA)\"" ;;
+            AT+CSCS=*) echo "${cmd#AT+CSCS=}" | tr -d '"' >"$M/cscs" ;;
+            'AT+CUSD=2') rm -f "$T/ussd/session" "$T/ussd/session-t" ;;
             'AT+ZNLOCKBAND?')
                 if [ -f "$M/drop-band-read" ]; then
                     rm "$M/drop-band-read"
@@ -101,6 +242,7 @@ case $1 in
         done
         printf ']}\n'
         ;;
+    ussd) ussd_step "$2" ;;
     delete) rm -f "$M/sms/$2.json" ;;
     *) echo "stub sms_tool: unsupported $*" >&2; exit 2 ;;
 esac

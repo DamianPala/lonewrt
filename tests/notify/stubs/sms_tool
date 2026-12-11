@@ -29,7 +29,7 @@ for a in "$@"; do
     fi
     case $a in
         -d) skip=d ;;
-        -s | -b | -f) skip=x ;;
+        -s | -b | -f | -t | -c | -w) skip=x ;;
         -*) ;;
         *) cmd=$a && break ;;
     esac
@@ -40,6 +40,13 @@ case $cmd in
     *) exec /fw/tests/stubs/sms_tool "$@" ;;
 esac
 echo "$port $*" >>"$T/at-calls"
+# the USSD walk's tests (tests/notify/remote-ussd-busy.sh) read the order of reads and sends next to
+# the steps of the stand-in, in $LW_TEST/ussd/log: recv-end, send-begin and send-end with busy or
+# other (a text that holds "busy with a USSD menu" is a busy reply)
+ulog() { [ ! -d "$T/ussd" ] || echo "$1" >>"$T/ussd/log"; }
+kind=other
+case $* in *'busy with a USSD menu'*) kind=busy ;; esac
+[ "$cmd" != send ] || ulog "send-begin $kind"
 for f in "$T/at/ALL" "$T/at/$key"; do
     [ -f "$f" ] || continue
     case $(head -n 1 "$f") in
@@ -78,7 +85,14 @@ if [ "$cmd" = send ]; then
     else
         echo gsm >"$T/sms-sent.d/$n.enc"
     fi
+    ulog "send-end $kind"
     echo "sms sent sucessfully: 1"
     exit 0
+fi
+if [ "$cmd" = recv ]; then
+    rc=0
+    /fw/tests/stubs/sms_tool "$@" || rc=$?
+    ulog recv-end
+    exit "$rc"
 fi
 exec /fw/tests/stubs/sms_tool "$@"

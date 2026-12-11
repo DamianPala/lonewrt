@@ -81,8 +81,14 @@ case $restarts in
     *) lw_fail "restart commands in the notification code: $restarts" ;;
 esac
 lw_expect_eq "$(printf '%s\n' "$restarts" | wc -l | tr -d ' ')" 1 "restart commands in the notification code"
-hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' /fw/src/files)
-lw_expect_eq "$(printf '%s\n' "$hits" | wc -l)" 1 "SMS or USSD sends in the image"
+# the walk worker's library (ussd.sh, outside list N) has the two USSD lines: a step of the tool's ussd
+# verb under the AT lock and the one that ends the session the network kept open (R135b, R138)
+uhits=$(grep -nE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' /fw/src/files/usr/lib/lw/ussd.sh | sed 's/^[0-9]*://')
+# shellcheck disable=SC2016  # literal source lines
+lw_expect_eq "$uhits" '    timeout "$US_STEP" flock "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" -t "$_uss" -D -R -r ussd "$1" \
+    [ "$US_OPEN" != 1 ] || us_at '"'"'AT+CUSD=2'"'"' 5 >/dev/null || :' "USSD lines of the walk worker"
+hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' /fw/src/files | grep -v '^/fw/src/files/usr/lib/lw/ussd.sh:')
+lw_expect_eq "$(printf '%s\n' "$hits" | wc -l)" 1 "SMS or USSD sends in the image besides the walk worker"
 # shellcheck disable=SC2016  # literal $LW_AT_PORT of the source line
 case $hits in
     /fw/src/files/usr/lib/lw/notify.sh:*'sms_tool -d "$LW_AT_PORT" send "$number" "$text"'*) ;;

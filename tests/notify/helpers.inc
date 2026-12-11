@@ -421,7 +421,7 @@ st_run() {
 }
 # no_orphans: no helper of the service left running (R12b, R38).
 no_orphans() {
-    ! pgrep -f 'sms_tool|uclient-fetch|flock /tmp/lw-at.lock|lw-notify' >/dev/null || {
+    ! pgrep -f 'sms_tool|uclient-fetch|flock /tmp/lw-at.lock|lw-notify|lw-ussd' >/dev/null || {
         ps >&2
         lw_fail "orphaned process"
     }
@@ -499,4 +499,13 @@ rec_close() {
 
 boot_cause() {
     sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/link-records.sh; lw_link_boot'
+}
+
+# ussd_idle_worker: the walk worker of the image replaced by one that ends at once with the result of
+# a session the network ended and sends nothing (no reply marker), for the tests of the counts, the
+# limits and the grammar of `ussd` that are not about the walk (the walk is tests/notify/remote-ussd*.sh)
+ussd_idle_worker() {
+    printf '%s\n' '#!/bin/sh' 'W=/tmp/lw-notify/ussd/w' \
+        "printf 'kind=ok\\nmenu=0\\n' >\"\$W/out\"" 'echo ok >"$W/done"' >/usr/sbin/lw-ussd
+    chmod +x /usr/sbin/lw-ussd
 }

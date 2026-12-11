@@ -7,8 +7,9 @@
 # The flow: sc_collect (smsctl.sh) notes a command as "KIND NUMBER FLAG N" in $NT_RUN/sc_todo, the
 # free text in $NT_RUN/sc_txt.N (never on the note line: it holds spaces, quotes and line breaks),
 # and sc_run calls rs_run once the seen list is on flash. A command that passes its checks reaches
-# one of the rs_act_* functions: forward is in remote-fwd.sh, sms is at the end of this file, and
-# the USSD walk of a later slice fills rs_act_ussd, which only writes the syslog entry until then.
+# one of the rs_act_* functions: forward is in remote-fwd.sh, sms and ussd are at the end of this
+# file. The walk of a ussd is a worker of its own, /usr/sbin/lw-ussd (ussd.sh); rs_act_ussd writes its
+# request, starts it, and rs_ussd_tick sends its reply and ends its record.
 # Nothing here knows an operator: the codes, numbers and texts come from the owner's SMS (R139).
 #
 # The counter (R137) is a file on flash with one line per SMS sent: "<wall-clock time> <f|o>", f for
@@ -501,9 +502,7 @@ rs_ussd() {
     esac
 }
 
-# The function below is where a later slice acts: it only writes the entry of R137b with the result
-# "not built yet" and sends nothing, so a well formed ussd that has room does nothing (and gets no
-# reply) until it is filled. forward is in remote-fwd.sh, sms is below.
+# forward is in remote-fwd.sh, sms and ussd are below.
 
 # rs_is_balance NUMBER TEXT (R134c): the sms is the balance query of the SIM's operator preset (R47,
 # R47d): the same number, a "+" aside, and exactly the same text.
@@ -560,8 +559,281 @@ rs_act_sms() {
     rs_log sms "$1" "$_rssn" sent
 }
 
-# rs_act_ussd ADMIN ACTION PATH: ACTION is code (PATH is the code and its choices), choice (PATH is
-# the one choice) or back (R135 to R136i); the USSD walk fills it.
+# --- the walk of a ussd (R135 to R136): the command side. The worker is /usr/sbin/lw-ussd; its files
+# are in $RS_U (RAM), see the head of ussd.sh. The service writes the request and the record of the
+# walk ($RS_U/walk, which rs_walking looks at: every other command gets busy, R135e), starts the
+# worker, and in every pass sends the reply the worker left and ends the record when it is done. The
+# paths of the admins, with the screen each step got (R135d, R135f), are $RS_U/p/<digits>/.
+
+RS_U=$NT_RUN/ussd
+# R135d: a path holds at most 8 steps, the code included, and is forgotten this long after its last walk
+RS_UMAX=8
+RS_ULIFE=${LW_USSD_LIFE:-600}
+# the time limit of the worker: its hold (R136a) and some margin to end; R135e: how long the scan of
+# the store waits for its turn at the lock, which has to cover a step (R138)
+RS_UTOTAL=${LW_USSD_TOTAL:-$((LW_USSD_HOLD_MAX + 30))}
+RS_USCAN_WAIT=${LW_USSD_SCAN_WAIT:-$((${LW_USSD_STEP:-25} + 10))}
+
+# rs_upath ADMIN: the directory of the path of an admin number.
+rs_upath() {
+    printf '%s/p/%s' "$RS_U" "$(printf '%s' "$1" | tr -cd '0-9')"
+}
+
+# rs_upath_fresh DIR (R135d): DIR holds a path whose last walk is not 10 min back; an older one is
+# forgotten.
+rs_upath_fresh() {
+    [ -f "$1/steps" ] || return 1
+    [ $(($(nt_now) - $(nt_get "$1/last" 0))) -le "$RS_ULIFE" ] && return 0
+    rm -rf "$1"
+    return 1
+}
+
+# rs_ualive PID: PID is a running lw-ussd (its command line is looked at, a pid may be reused).
+rs_ualive() {
+    case ${1:-} in '' | *[!0-9]*) return 1 ;; esac
+    grep -q lw-ussd "/proc/$1/cmdline" 2>/dev/null
+}
+
+# rs_uwalk KEY: a value of the record of the walk.
+rs_uwalk() {
+    sed -n "s/^$1=//p" "$RS_U/walk" 2>/dev/null | head -n 1
+}
+
+# rs_ukill: stop the worker with everything under it (the service's stop and start; a hard kill of the
+# service leaves it running to its end, and the hold ends by its own deadline, R136d). The record stays
+# for the pass that finds the worker gone (rs_ussd_cut).
+rs_ukill() {
+    _rskp=$(rs_uwalk pid)
+    if rs_ualive "$_rskp"; then
+        # busybox kill takes "-PID" for a group only without "--"
+        kill -TERM "-$_rskp" 2>/dev/null || kill -TERM "$_rskp" 2>/dev/null || :
+    fi
+    return 0
+}
+
+# rs_ubusy NUMBER (R135e): a command that arrives during a walk runs nothing.
+rs_ubusy() {
+    rs_reply "$1" "$NT_NAME: busy with a USSD menu, send it again in a few minutes." || :
+    rs_log command "$1" '' 'refused, a USSD walk runs'
+}
+
+# rs_ustart: the worker, detached (like nt_st_start does the speed test): its own session, so one group
+# kill reaches it and what it runs, and none of the service's locks (fds 6 to 9).
+rs_ustart() {
+    setsid timeout -k 3 "$RS_UTOTAL" /usr/sbin/lw-ussd </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
+    echo "pid=$!" >>"$RS_U/walk"
+}
+
+# rs_act_ussd ADMIN ACTION PATH (R135 to R135h): ACTION is code (PATH is the code and its choices),
+# choice (PATH is the one choice) or back. The path to walk is made from the stored one, written for
+# the worker, and the walk starts: its record exists before this returns, so a command that comes in
+# the same scan already gets busy. The room was checked (R137e).
 rs_act_ussd() {
-    rs_log ussd "$1" "$3" 'not built yet'
+    _rsua=$1
+    _rsuact=$2
+    _rsup=$(rs_upath "$1")
+    _rsuold=0
+    ! rs_upath_fresh "$_rsup" || _rsuold=$(grep -c '' "$_rsup/steps")
+    rm -rf "$RS_U/w"
+    mkdir -p "$RS_U/w/old" 2>/dev/null || { rs_log ussd "$1" "$3" 'not done, no state directory'; return 0; }
+    case $_rsuact in
+        code)
+            set -f
+            # shellcheck disable=SC2086  # the code and its choices are separate words, none a glob
+            printf '%s\n' $3 >"$RS_U/w/steps"
+            set +f
+            ;;
+        choice | back)
+            if [ "$_rsuold" = 0 ]; then
+                rs_refuse "$NT_NAME: no USSD menu open. A menu closes at [end], 10 min after its last step or at a restart. Start with ussd and the code." \
+                    ussd "$3" 'refused, no menu open'
+                return 0
+            fi
+            if [ "$_rsuact" = back ]; then
+                if [ "$_rsuold" -le 1 ]; then
+                    rs_refuse "$NT_NAME: nothing to go back to. Start over with ussd and the code." \
+                        ussd back 'refused, nothing to go back to'
+                    return 0
+                fi
+                head -n $((_rsuold - 1)) "$_rsup/steps" >"$RS_U/w/steps"
+            else
+                { cat "$_rsup/steps"; printf '%s\n' "$3"; } >"$RS_U/w/steps"
+            fi
+            ;;
+    esac
+    _rsun=$(grep -c '' "$RS_U/w/steps")
+    if [ "$_rsun" -gt "$RS_UMAX" ]; then
+        rs_refuse "$NT_NAME: a USSD path has at most $RS_UMAX steps." ussd "$3" "refused, more than $RS_UMAX steps"
+        return 0
+    fi
+    # R135f: the screens the steps before the last got in the walk before, which the worker compares
+    if [ "$_rsuact" != code ]; then
+        _rsui=1
+        while [ "$_rsui" -lt "$_rsun" ]; do
+            [ ! -f "$_rsup/s$_rsui" ] || cp "$_rsup/s$_rsui" "$RS_U/w/old/s$_rsui"
+            _rsui=$((_rsui + 1))
+        done
+    fi
+    printf '%s\n' "$1" >"$RS_U/w/admin"
+    printf 'admin=%s\naction=%s\nsteps=%s\n' "$1" "$_rsuact" "$_rsun" >"$RS_U/walk"
+    # R134a: the answer to the walk comes back to the admin; the notice of R133h waits for its end (R135e)
+    rs_window_start "$1" $((LW_USSD_HOLD_MAX + RS_WIN))
+    printf '%s\n' "${RS_MOVE:-}" >"$RS_U/notice"
+    RS_MOVE=''
+    rs_ustart
+}
+
+# rs_ussd_text: the reply of the finished walk in $RS_U/w, as the text for rs_pack on stdout and its
+# ending, which stays whole (R133d), in $RS_UEND. NT_NAME first (R135b).
+rs_ussd_text() {
+    RS_UEND=''
+    _rskind=$(sed -n 's/^kind=//p' "$RS_U/w/out")
+    _rsstep=$(sed -n 's/^step=//p' "$RS_U/w/out")
+    _rserr=$(sed -n 's/^err=//p' "$RS_U/w/out")
+    _rsmenu=$(sed -n 's/^menu=//p' "$RS_U/w/out")
+    # R135g: a reply with a menu to a path that holds a choice says how to go on
+    _rskeep=0
+    [ ! -f "$RS_U/w/path/steps" ] || _rskeep=$(grep -c '' "$RS_U/w/path/steps")
+    _rsg=''
+    [ "$_rskeep" -lt 2 ] || _rsg='
+Reply: ussd and a number, or ussd back'
+    case $_rskind in
+        ok)
+            printf '%s: ' "$NT_NAME"
+            cat "$RS_U/w/screen"
+            if [ "$_rsmenu" = 1 ]; then RS_UEND=$_rsg; else RS_UEND=' [end]'; fi
+            ;;
+        changed)
+            if [ "$(rs_uwalk action)" = back ]; then
+                printf '%s: menu changed, nothing sent:\n' "$NT_NAME"
+            else
+                printf '%s: menu changed, your %s not sent:\n' "$NT_NAME" "$(tail -n 1 "$RS_U/w/steps")"
+            fi
+            cat "$RS_U/w/screen"
+            RS_UEND=$_rsg
+            ;;
+        busy) printf '%s: router busy, send the ussd again in a few minutes.' "$NT_NAME" ;;
+        *)
+            printf '%s: USSD stopped at step %s: ' "$NT_NAME" "$_rsstep"
+            if [ -n "$_rserr" ]; then printf '%s' "$_rserr"; else printf '%s' "$(cat "$RS_U/w/screen")"; fi
+            printf '.'
+            ;;
+    esac
+}
+
+# rs_ussd_reply: send the reply the worker left, in the parts that still fit the day (R133d, R137e), at
+# once, though the mode may not be back yet (R135).
+rs_ussd_reply() {
+    _rsra=$(cat "$RS_U/w/admin")
+    _rsrl=$((RS_MAX - $(rs_used all)))
+    [ "$_rsrl" -le 3 ] || _rsrl=3
+    [ "$_rsrl" -ge 1 ] || return 0
+    # a file, not a pipe: the ending rs_ussd_text sets must stay in this shell
+    rs_ussd_text >"$RS_U/text"
+    _rsrn=$(rs_pack "$_rsrl" "$RS_U/pack" "$RS_UEND" <"$RS_U/text")
+    _rsrn=${_rsrn%% *}
+    _rsrp=1
+    while [ "$_rsrp" -le "$_rsrn" ]; do
+        rs_send "$_rsra" "$(cat "$RS_U/pack/$_rsrp")" o "$_rsra" || break
+        _rsrp=$((_rsrp + 1))
+    done
+    rm -f "$RS_U/text"
+}
+
+# rs_ussd_result: the result of the walk in $RS_U/w as the words of the syslog entry (R137b), never a screen.
+rs_ussd_result() {
+    case $(sed -n 's/^kind=//p' "$RS_U/w/out") in
+        ok) if [ "$(sed -n 's/^menu=//p' "$RS_U/w/out")" = 1 ]; then echo 'ok, menu'; else echo 'ok, session ended'; fi ;;
+        changed) echo "menu changed at step $(sed -n 's/^step=//p' "$RS_U/w/out")" ;;
+        busy) echo 'refused, router busy' ;;
+        *)
+            _rsre=$(sed -n 's/^err=//p' "$RS_U/w/out")
+            echo "stopped at step $(sed -n 's/^step=//p' "$RS_U/w/out")${_rsre:+: $_rsre}"
+            ;;
+    esac
+}
+
+# rs_ussd_finish: the worker is done (the mode is back, or not): the path it left is the admin's now, a
+# new one replacing the old, or none (R135b, R135c); the window of R134a runs 10 min more, with the notice of R133h
+# that waited for the walk's end (R135e); the one syslog entry (R137b); the record goes, so the other commands run again.
+rs_ussd_finish() {
+    _rsfa=$(cat "$RS_U/w/admin")
+    _rsfk=$(sed -n 's/^kind=//p' "$RS_U/w/out")
+    _rsfr=$(rs_ussd_result)
+    [ "$(cat "$RS_U/w/done" 2>/dev/null)" != not-restored ] || _rsfr="$_rsfr, mode not restored"
+    _rsfp=$(rs_upath "$_rsfa")
+    if [ "$_rsfk" = busy ]; then
+        # R136b: the walk did not run, so the path stays as it was for the ussd sent again
+        rs_window_cancel "$_rsfa"
+    else
+        rm -rf "$_rsfp"
+        if [ -d "$RS_U/w/path" ]; then
+            mkdir -p "$RS_U/p" && mv "$RS_U/w/path" "$_rsfp" && nt_now >"$_rsfp/last"
+        fi
+        rs_window_end "$_rsfa"
+        RS_MOVE=$(cat "$RS_U/notice" 2>/dev/null)
+        rs_move_notice "$_rsfa"
+    fi
+    rs_log ussd "$_rsfa" "$(tr '\n' ' ' <"$RS_U/w/steps" | sed 's/ *$//')" "$_rsfr"
+    rm -rf "$RS_U/walk" "$RS_U/w" "$RS_U/notice"
+}
+
+# rs_ussd_cut: the worker is gone and did not say it was done: a walk cut short (R136d). Its record
+# goes, so the other commands run again, and the path and the window of the admin with it. Left to the
+# slice of R136d: the mode back, wwan up again and the hold ended by a pass that finds this, from
+# $RS_U/w/state (mode, wwan, phase), and the text of R136g for the next ussd of this admin.
+rs_ussd_cut() {
+    _rsca=$(cat "$RS_U/w/admin" 2>/dev/null)
+    rs_log ussd "$_rsca" "$(tr '\n' ' ' <"$RS_U/w/steps" 2>/dev/null | sed 's/ *$//')" \
+        "cut short at step $(sed -n 's/^step=//p' "$RS_U/w/state" 2>/dev/null)"
+    [ -z "$_rsca" ] || rm -rf "$(rs_upath "$_rsca")"
+    [ -z "$_rsca" ] || rs_window_end "$_rsca"
+    rm -rf "$RS_U/walk" "$RS_U/w" "$RS_U/notice"
+}
+
+# rs_ussd_tick: every pass of the service while a walk runs: the reply the worker left goes out, and a
+# worker that is done or gone ends the record. Also forgets the paths that ran out (R135d).
+rs_ussd_tick() {
+    if [ -d "$RS_U/p" ]; then
+        for _rstp in "$RS_U"/p/*; do
+            [ -d "$_rstp" ] || continue
+            rs_upath_fresh "$_rstp" || :
+        done
+    fi
+    [ -f "$RS_U/walk" ] || return 0
+    # the end is looked at before the reply: the worker writes the reply first, so a walk seen as over
+    # never ends without the reply it left
+    _rsud=0
+    if [ -f "$RS_U/w/done" ] || ! rs_ualive "$(rs_uwalk pid)"; then _rsud=1; fi
+    if [ -f "$RS_U/w/reply" ] && [ ! -f "$RS_U/w/sent" ]; then
+        : >"$RS_U/w/sent"
+        rs_ussd_reply
+    fi
+    [ "$_rsud" = 1 ] || return 0
+    if [ -f "$RS_U/w/done" ]; then rs_ussd_finish; else rs_ussd_cut; fi
+    return 0
+}
+
+# rs_walk_inbox (R135e): the pass of the store scan while a walk runs. It does not skip when the lock
+# is busy (R34b) but waits for it, up to a step and its margin, and says so in $RS_U/scan, so the worker
+# starts no step while the scan has its turn (flock is not first come first served: a worker that
+# takes the lock again at once could starve the scan). The scan then reads the list and sends the busy
+# reply to a command it finds in one hold of the lock (the sends of rs_xmit are told the lock is
+# held), and the worker's next step comes after it. Every command that arrives gets busy, so no
+# other SMS goes out here.
+rs_walk_inbox() {
+    echo "$$" >"$RS_U/scan"
+    if ! exec 6>"$LW_AT_LOCK"; then
+        rm -f "$RS_U/scan"
+        return 0
+    fi
+    if timeout "$RS_USCAN_WAIT" flock 6; then
+        NT_AT_HELD=1 RS_LOCKED=locked RS_LIMIT=$NT_SEND_LIMIT
+        if nt_balance_inbox_read; then
+            sc_run
+        fi
+        NT_AT_HELD='' RS_LOCKED='' RS_LIMIT=''
+    fi
+    exec 6>&-
+    rm -f "$RS_U/scan" "$NT_RUN/need_recv"
 }

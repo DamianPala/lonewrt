@@ -12,7 +12,12 @@ for f in $MINE; do [ -f "$f" ] || lw_fail "missing $f"; done
 # R27 (D47, R46): the only SMS of the image are RACUN to 1466 and the replies to SMS admins; both go
 # through the one send line of nt_sms_send in the notification library (tests/notify/isolation.sh
 # lists its callers)
-hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' "$F" || :)
+# the USSD walk (R135, R138) is the worker's library, ussd.sh: its step of the tool's ussd verb and the
+# AT+CUSD=2 that ends a session; it sends no SMS and holds no other modem command of the kind
+hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' "$F" | grep -v "^$F/usr/lib/lw/ussd.sh:" || :)
+uhits=$(grep -nE 'sms_tool[^|;]* send|AT\+CMGS' "$F/usr/lib/lw/ussd.sh" || :)
+[ -z "$uhits" ] || lw_fail "R27: the walk worker sends an SMS: $uhits"
+[ "$(grep -cE 'sms_tool[^|;]* ussd|AT\+CUSD' "$F/usr/lib/lw/ussd.sh")" = 2 ] || lw_fail "R27: the walk worker's USSD lines are not the step and the end of the session"
 # shellcheck disable=SC2016  # literal $LW_AT_PORT of the source line
 send=$(grep -Hn 'sms_tool -d "$LW_AT_PORT" send "$number" "$text"' "$F/usr/lib/lw/notify.sh" || :)
 [ -z "$hits" ] || [ "$hits" = "$send" ] || lw_fail "R27: send or USSD: $hits"

@@ -30,8 +30,8 @@ RS_BOOT_CAP=${LW_REMOTE_BOOT_CAP:-1800}
 # R134a: a window ends this long after the send or the walk
 RS_WIN=${LW_REMOTE_WINDOW:-600}
 
-# rs_walking: a USSD walk is running (R135e): forwarded SMS wait for its end. The walk of the later
-# slice writes this file.
+# rs_walking: a USSD walk is running (R135e): forwarded SMS and every other command wait for its end.
+# rs_act_ussd writes this file before it returns, rs_ussd_finish removes it.
 rs_walking() { [ -e "$NT_RUN/ussd/walk" ]; }
 
 # rs_fwd_load: the state file into RS_FN, RS_FE, RS_FB (forwarding: number, end, boot) and RS_WN,
@@ -225,6 +225,9 @@ rs_deliver() {
 # queue goes out, oldest first, unless a walk runs (R135e).
 rs_tick() {
     [ "${NT_REMOTE:-0}" = 1 ] || return 0
+    # R135: the reply of a walk goes out at once, and a finished walk ends its record, first of all, so
+    # the forwarded SMS below wait for the walk's end and not longer
+    rs_ussd_tick
     rs_fwd_tick
     [ -d "$RS_DIR/fwq" ] || return 0
     rs_walking && return 0
@@ -311,6 +314,14 @@ rs_window_end() {
     rs_fwd_load
     [ "$RS_WN" = "$1" ] && rs_w_active || return 0
     RS_WE=$(($(nt_wall) + RS_WIN))
+    rs_fwd_save
+}
+
+# rs_window_cancel ADMIN: the walk of ADMIN did not run (R136b): its window is not wanted.
+rs_window_cancel() {
+    rs_fwd_load
+    [ "$RS_WN" = "$1" ] || return 0
+    RS_WN='' RS_WE='' RS_WB=''
     rs_fwd_save
 }
 
