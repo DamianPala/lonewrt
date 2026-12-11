@@ -108,6 +108,7 @@ why.power	power cut or manual restart
 why.self	restarted by self-repair
 why.tg	restarted from Telegram ({1})
 why.sms	restarted by SMS from {1}
+why.guard	settings put back by lw-guard
 st.out.none	🔧 Last outage: none recorded
 st.out.open	🔧 Last outage: since {1}, still going, {2} so far
 st.out.closed	🔧 Last outage: {1}, {2}, {3}
@@ -358,6 +359,9 @@ rb.now	🔄 Restarting now ({1} tapped Restart).
 rb.back	🟢 Router back after restart ({1}), down {2}.
 rb.by.tg	asked by {1}
 rb.by.sms	asked by SMS from {1}
+guard.undone	⏪ The router put its settings back as they were before a change made over SSH: nobody confirmed the change within {1} min.
+guard.undone.boot	⏪ The router put its settings back as they were before a change made over SSH: it restarted twice before anyone confirmed the change.
+guard.failed	⚠️ The router tried to put its settings back after an unconfirmed change over SSH and could not. It restarted anyway; ask whoever made the change to check it.
 # Tailscale
 ts.none	🔒 Tailscale is not in this image. Set TS_ENABLED to 1 in the profile and build again.
 ts.b.link	🔗 New link

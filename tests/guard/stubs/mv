@@ -1,0 +1,19 @@
+#!/bin/sh
+# Test stand-in for mv: with $LW_TEST/mv-fail-from (a number) every rename onto the guard's record (a path
+# that ends in /state) from that number on fails, like a flash that stopped taking writes; the others are the
+# real mv.
+T=${LW_TEST:-/lwtest}
+for dest; do :; done
+case $dest in
+    */state)
+        if [ -s "$T/mv-fail-from" ]; then
+            n=$(($(cat "$T/mv-calls" 2>/dev/null || echo 0) + 1))
+            echo "$n" >"$T/mv-calls"
+            if [ "$n" -ge "$(cat "$T/mv-fail-from")" ]; then
+                echo "mv: write error" >&2
+                exit 1
+            fi
+        fi
+        ;;
+esac
+exec /bin/mv "$@"

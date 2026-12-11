@@ -181,6 +181,8 @@ function restartText(info) {
 		cause = 'Restarted from Telegram' + (who ? ' (' + who + ')' : '');
 	else if (r.cause === 'sms')
 		cause = 'Restarted by SMS from ' + (who || 'unknown');
+	else if (r.cause === 'guard')
+		cause = 'Settings put back by lw-guard';
 	else if (r.cause === 'power')
 		cause = 'Power cut or manual restart';
 	else

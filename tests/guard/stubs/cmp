@@ -1,0 +1,14 @@
+#!/bin/sh
+# Test stand-in for cmp: with $LW_TEST/die-at (a number) the Nth call kills every lw-guard process like a
+# power cut in the middle of putting back; everything else is the real cmp.
+T=${LW_TEST:-/lwtest}
+if [ -s "$T/die-at" ]; then
+    n=$(($(cat "$T/cmp-calls" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$T/cmp-calls"
+    if [ "$n" -ge "$(cat "$T/die-at")" ]; then
+        killall -9 lw-guard
+        sleep 1
+        exit 1
+    fi
+fi
+exec /usr/bin/cmp "$@"
