@@ -15,7 +15,7 @@ Both tables are binding (SPEC R2): the full build test compares them with the pa
 | `wireguard-tools`, `luci-proto-wireguard` | remote access through a WireGuard server | official |
 | `tailscale`, `kmod-tun` | remote access through the owner's Tailscale account (R63, D133); only with `TS_ENABLED='1'`, so images without Tailscale keep their flash (D134) | official |
 | `watchcat`, `luci-app-watchcat` | soft link repair (restarts `wwan` after `LINK_RESTART_AFTER_S`, 120 s by default) | official |
-| `sms-tool` | AT commands and SMS from the console; every script of the image that talks to the modem uses it | official |
+| `sms-tool` | AT commands and SMS from the console; every script of the image that talks to the modem uses it | built by lonewrt from unchanged `obsy/sms_tool` at `6d84013450b17ed6567eab42c55d820b17e52e7e` (`2026.11.13~6d840134-r1`), Apache-2.0; pinned project release asset (R138b) |
 | `comgt` | required by `modemdata`, `luci-app-modemdata` and `luci-app-sms-tool-js` (apk dependency); the image does not use it directly | official |
 | `luci-app-sms-tool-js` | AT commands and SMS from LuCI: on-site repair without SSH, balance queries | 4IceG (GitHub), third-party |
 | `modemdata`, `luci-app-modemdata` | signal (RSRP, SNR) in LuCI; `lw-siglog` reads the signal through `modemdata` for the signal log and the bot's status | eko.one.pl feed and 4IceG (GitHub), third-party |

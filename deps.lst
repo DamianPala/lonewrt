@@ -8,6 +8,7 @@
 # ("apk fetch" stops with "ADB integrity error"). OpenWrt now and then rebuilds a package of a
 # release without a new version number (libjpeg-turbo on 2026-11-19 and again by 2026-12-10);
 # fetch-deps.sh then stops with "sha256 mismatch", and the sum here moves after the same comparison.
+# The sms-tool asset is the project's own build (tools/build-sms-tool.sh): its sum is the built file's.
 #
 # ib      ImageBuilder for the router (ipq40xx/generic), build.sh
 # extra   .apk files from outside the official feeds, copied into the ImageBuilder (packages.md)
@@ -18,6 +19,8 @@
 # rescue  stock images for a recovery over the serial console (docs/development.md "Recovery")
 
 ib 9e377a6c51ad667b6aa277934714174467b44723b1456153317d7a4aef3f1fd2 dl/openwrt-imagebuilder-25.12.6-ipq40xx-generic.Linux-x86_64.tar.zst https://downloads.openwrt.org/releases/25.12.6/targets/ipq40xx/generic/openwrt-imagebuilder-25.12.6-ipq40xx-generic.Linux-x86_64.tar.zst
+
+extra f6dd318b9ead3dfc776edc106ce0fc8ccadc927e0921f7339438cde84f5bd4c3 dl/extra/sms-tool-2026.11.13~6d840134-r1.apk https://github.com/DamianPala/lonewrt/releases/download/sms-tool-6d84013/sms-tool-2026.11.13~6d840134-r1.apk
 
 extra f5569308fb17cdd9f8c0277b2330c2a6e06dd7dfcadbd40d3f507899244ab56a dl/extra/modemband-20260806-r1.apk https://dl.eko.one.pl/openwrt-25.12/packages/arm_cortex-a7_neon-vfpv4/base/modemband-20260806-r1.apk
 extra e1b0313ff57fe362b301fce26370c9149025b9837d52995e15eaa5bec7d0bc00 dl/extra/modemdata-20261017-r1.apk https://dl.eko.one.pl/openwrt-25.12/packages/arm_cortex-a7_neon-vfpv4/base/modemdata-20261017-r1.apk
