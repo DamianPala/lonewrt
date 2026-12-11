@@ -62,16 +62,19 @@ touch "/etc/line${NL}break"
 mkdir "/etc/dir${NL}break"
 echo z >"/etc/dir${NL}break/z"
 touch '/etc/trailing space '
+rm "/etc/tab end$(printf '\t')"
 echo changed >/etc/hosts
 echo after >/root/after
 SSH_CONNECTION=$CONN_B expect_g 0 'lw-guard: putting back now, the router restarts.' undo
 
 lw_expect_eq "$(reboots)" 1 "restarts asked for"
-# names the guard cannot carry in its lists stay as they are, and it says so
+# a name with a line break cannot be carried in the guard's lists: it stays as it is, and the guard says so;
+# a name that ends in a space or a tab is an entry like any other (what the change added is removed)
 [ -e "/etc/line${NL}break" ] && [ -e "/etc/dir${NL}break/z" ] || lw_fail "a name with a line break was removed"
-[ -e '/etc/trailing space ' ] || lw_fail "a name that ends in a space was removed"
+[ ! -e '/etc/trailing space ' ] || lw_fail "a name that ends in a space stays"
+[ -e "/etc/tab end$(printf '\t')" ] || lw_fail "a name that ends in a tab is not back"
 syslog_has 'lw-guard: a name with a line break under /etc stays as it is' || lw_fail "the names with a line break are not logged"
-rm -r "/etc/line${NL}break" "/etc/dir${NL}break" '/etc/trailing space '
+rm -r "/etc/line${NL}break" "/etc/dir${NL}break"
 etc_sig >"$T/sig.after"
 cmp -s "$T/sig.before" "$T/sig.after" || {
     cat "$T/sig.before" "$T/sig.after" | sort | uniq -u >&2
