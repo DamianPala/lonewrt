@@ -20,7 +20,7 @@ Each command prints one line that starts with `lw-guard: ` and exits 0 when it d
 3. Check from a new connection that the router still answers, and send `lw-guard ok` over it.
 
 Without `ok` within the minutes you gave, the router puts the saved files back and restarts. The chat gets one message, and Status > Internet says `Settings put back by lw-guard`.
-A path after the minutes is saved too, when it is a file or directory inside `/usr`, `/lib`, `/bin`, `/sbin` or `/www`, for example `lw-guard start 10 /usr/sbin/lw-notify`. `/etc` is always saved.
+A path after the minutes is saved too, when it is a file or directory inside `/usr`, `/lib`, `/bin`, `/sbin` or `/www`, for example `lw-guard start 10 /usr/sbin/lw-notify`. `/etc` is always saved. A path with a link anywhere above it (`/usr/lib/x/file` where `/usr/lib/x` is a link) is refused, so putting back never writes through a link out of the saved paths; the path itself may be a link.
 
 ## `ok` comes from a new connection
 

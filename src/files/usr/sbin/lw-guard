@@ -256,6 +256,12 @@ lg_tree() {
     find "$1" -mindepth 1 ! -path "*$NL*" 2>/dev/null
 }
 
+# lg_parent_ok DIR: DIR is a real directory and no part of its path is a link (R144, R141b). Every write and
+# every removal of putting back is checked against it, as a guarded change can put a link where a directory was.
+lg_parent_ok() {
+    [ -d "$1" ] && [ "$(readlink -f "$1")" = "$1" ]
+}
+
 # lg_dirs: the paths of the state that are directories reached without a link in any part of the path, one per
 # line (R144: removing never follows a link, so nothing outside the named trees goes)
 lg_dirs() {
@@ -495,9 +501,19 @@ lg_remove_extra() {
     if [ -n "$(find /etc -path "*$NL*" 2>/dev/null | head -n 1)" ]; then
         lw_log "$LG_TAG" "a name with a line break under /etc stays as it is"
     fi
+    _rlast=
     while IFS= read -r _rp; do
         lg_excluded "$_rp" && continue
         lg_odd "$_rp" && continue
+        if [ "${_rp%/*}" != "$_rlast" ]; then
+            if lg_parent_ok "${_rp%/*}"; then
+                _rlast=${_rp%/*}
+            else
+                _rlast=
+                lg_note "cannot remove $_rp"
+                continue
+            fi
+        fi
         lg_rm1 "$_rp" || lg_note "cannot remove $_rp"
     done <"$LG_WORK/del"
 }
@@ -559,12 +575,28 @@ lg_restore1() {
     [ "$LG_M" = "$_m" ] || chmod "$_m" "$_p"
 }
 
+# lg_write_back: R144, R144c. A parent goes back before its children whatever the order of the named paths
+# (the entries are ordered by depth), and an entry whose parent is not a real directory with no link in its
+# path is not written: that is a failure, and nothing outside the saved paths is touched.
 lg_write_back() {
+    mkdir -p "$LG_WORK"
+    awk '{ p = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ [^ ]+ /, "", p); printf "%d %s\n", gsub(/\//, "/", p), $0 }' \
+        "$LG_STAGE$LG_MANIFEST" | sort -n -s | cut -d' ' -f2- >"$LG_WORK/order"
+    _wlast=
     while read -r _wt _wm _wu _wg _wp; do
         [ -n "$_wp" ] || continue
         lg_excluded "$_wp" && continue
+        if [ "${_wp%/*}" != "$_wlast" ]; then
+            if lg_parent_ok "${_wp%/*}"; then
+                _wlast=${_wp%/*}
+            else
+                _wlast=
+                lg_note "cannot write $_wp"
+                continue
+            fi
+        fi
         lg_restore1 "$_wt" "$_wm" "$_wu" "$_wg" "$_wp" || lg_note "cannot write $_wp"
-    done <"$LG_STAGE$LG_MANIFEST"
+    done <"$LG_WORK/order"
 }
 
 # lg_files_back: steps b to e of putting back; LG_ERR says what failed first
@@ -802,7 +834,10 @@ case ${1:-} in
                 ;;
         esac
         for _a in "$@"; do
-            lg_path_ok "$_a" && [ -e "$_a" ] || lg_usage
+            # a link in the path of the parent would let a later write leave the saved paths (R141b)
+            lg_path_ok "$_a" || lg_usage
+            [ -e "$_a" ] || lg_usage
+            lg_parent_ok "${_a%/*}" || lg_usage
         done
         lg_run_locked lg_start "$_min" "$@"
         ;;

@@ -25,16 +25,16 @@ echo secret >/etc/t-mode
 chmod 0600 /etc/t-mode
 echo other >/usr/lib/lw/other-before
 echo root >/root/precious
-# a named directory reached through a link (its files really live in /root), and a name that ends in a tab
+# a link that the change adds to a named directory, to a directory outside it, and a name that ends in a tab
 mkdir -p /root/pt/sub
-ln -s /root/pt /usr/lib/lw/plink
 touch "/etc/tab end$(printf '\t')"
 etc_sig >"$T/sig.before"
 lw_expect_eq "$(grep -c . "$T/sig.before")" "$(find /etc ! -path '/etc/lw-*' ! -path /etc/config/lw_state ! -path '/etc/config/.lw_state.*' ! -path '/etc/wwan-recover.state*' ! -path '/etc/nlbwmon*' ! -path '/etc/tailscale*' | wc -l | tr -d ' ')" "signature lines"
-expect_g 0 'lw-guard: armed for 5 min. Confirm with lw-guard ok from a new connection, or /etc goes back and the router restarts.' start 5 /usr/lib/lw/gdir /usr/lib/lw/plink/sub
+expect_g 0 'lw-guard: armed for 5 min. Confirm with lw-guard ok from a new connection, or /etc goes back and the router restarts.' start 5 /usr/lib/lw/gdir
 
 # the change
 echo after >/root/pt/sub/after
+ln -s /root/pt /usr/lib/lw/gdir/plink
 echo new >/usr/lib/lw/gdir/added
 mkdir /usr/lib/lw/gdir/newdir
 echo x >/usr/lib/lw/gdir/newdir/y
@@ -88,7 +88,7 @@ lw_expect_eq "$(cat /usr/lib/lw/other-after)" after "a file next to the named di
 lw_expect_eq "$(cat /usr/lib/lw/other-before)" other "a file next to the named directory"
 lw_expect_eq "$(cat /root/after)" after "a file in /root"
 lw_expect_eq "$(cat /root/precious)" root "a file in /root"
-lw_expect_eq "$(cat /root/pt/sub/after)" after "a file in /root under a named path that goes through a link"
+lw_expect_eq "$(cat /root/pt/sub/after)" after "a file in /root under a link that the change added to a named path"
 [ ! -e /etc/rootlink ] && [ ! -e /etc/lwlink ] || lw_fail "a link added to /etc stays"
 lw_expect_eq "$(cat /usr/lib/lw/other-after)" after "a link was followed"
 # the answer of undo: its line, the log, the cause, no message of the bot
