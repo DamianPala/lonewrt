@@ -231,6 +231,21 @@ mv_ok() { rm -f /opt/mvfail/suffix; }
 sms_out() { if [ -f "$T/sms-sent" ]; then wc -l <"$T/sms-sent" | tr -d ' '; else echo 0; fi; }
 sms_to() { sed -n "${1}p" "$T/sms-sent" | cut -d' ' -f1; }
 sms_body() { sed -n "${1}p" "$T/sms-sent" | cut -d' ' -f2-; }
+# sms_text N: the raw text of the Nth send (line breaks and all; $(...) drops the ones at its end);
+# sms_enc N: gsm or ucs2, as the real tool would choose from the bytes (any byte >= 0x80 is ucs2);
+# sms_units N: its septets (GSM-7, "[ \ ] ^ { | } ~" count 2) or its UCS2 characters, which the
+# library keeps within 160 and 67 so the tool never splits (tests/notify/stubs/sms_tool)
+sms_text() { cat "$T/sms-sent.d/$1.txt"; }
+sms_enc() { cat "$T/sms-sent.d/$1.enc"; }
+sms_units() {
+    if [ "$(sms_enc "$1")" = ucs2 ]; then
+        LC_ALL=C tr -d '\200-\277' <"$T/sms-sent.d/$1.txt" | wc -c | tr -d ' '
+    else
+        LC_ALL=C tr '\n' ' ' <"$T/sms-sent.d/$1.txt" | LC_ALL=C awk '{ n = length($0)
+            for (i = 1; i <= n; i++) if (index("[\\]^{|}~", substr($0, i, 1))) n++
+            print n }'
+    fi
+}
 # reboots_n: how often the router was asked to restart
 reboots_n() { grep -c '^reboot' "$T/events" || :; }
 

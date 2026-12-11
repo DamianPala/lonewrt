@@ -48,16 +48,19 @@ seed f 19
 : >"$T/syslog"
 mark
 say "$A1" 'forward on'
-expect_new 0 'forward on at 19 forwarded'
-lw_expect_grep "$T/syslog" 'lw-sms: remote: forward from \.\.\.001 on: not built yet'
-lw_expect_eq "$(used)" 19 "count when nothing was sent"
+expect_new 1 'forward on at 19 forwarded'
+lw_expect_eq "$(body_n 1)" "$N: forwarding on for 30 min to this number." "forward on at 19 forwarded"
+lw_expect_grep "$T/syslog" 'lw-sms: remote: forward from \.\.\.001 on 30: started'
+lw_expect_eq "$(used)" 20 "count after the reply of forward on"
+lw_expect_eq "$(used_f)" 19 "forwarded count after the reply of forward on"
+rm -f /etc/lw-notify/fwd
 seed f 1
 mark
 say "$A1" 'forward on 15'
 expect_new 1 'forward on at 20 forwarded'
 lw_expect_eq "$(body_n 1)" "$N: 20 SMS forwarded today, forward on works again tomorrow." "R137c text"
 lw_expect_eq "$(to_n 1)" 48000000001 "number of the R137c reply"
-lw_expect_eq "$(used)" 21 "count after the refusal (a reply counts)"
+lw_expect_eq "$(used)" 22 "count after the refusal (a reply counts)"
 lw_expect_eq "$(used_f)" 20 "forwarded count after the refusal (a reply is not forwarded)"
 # the others still run at 20; only turning forwarding on is refused
 : >"$T/syslog"
@@ -67,14 +70,18 @@ say "$A2" 'forward'
 say "$A2" 'forward last 2'
 say "$A2" 'sms 4040 hi'
 say "$A2" 'ussd *123#'
-expect_new 0 'commands at 20 forwarded'
-lw_expect_eq "$(grep -c 'not built yet' "$T/syslog")" 5 "entries of the commands that run at 20 forwarded"
+expect_new 3 'commands at 20 forwarded'
+lw_expect_eq "$(body_n 1)" "$N: forwarding off." "forward off at 20 forwarded"
+lw_expect_eq "$(body_n 3)" "$N: no SMS to forward." "forward last at 20 forwarded"
+lw_expect_eq "$(grep -c 'not built yet' "$T/syslog")" 2 "entries of sms and ussd, which run at 20 forwarded"
 # entries older than a day are not counted
 rm -f "$RS"
 seed f 20 86500
 mark
 say "$A1" 'forward on'
-expect_new 0 'forward on with the 20 a day old'
+expect_new 1 'forward on with the 20 a day old'
+lw_expect_eq "$(body_n 1)" "$N: forwarding on for 30 min to this number." "forward on with the 20 a day old"
+rm -f /etc/lw-notify/fwd
 
 # --- R137f: the SMS that makes 30 gets the notice, which the count does not include; then silence
 rm -f "$RS"
@@ -179,8 +186,8 @@ lw_expect_eq "$(used)" 30 "count after a restart"
 # --- written only for a sent SMS; SMS control keeps its own file
 rm -f "$RS" /etc/lw-notify/sms-replies
 mark
-say "$A1" 'forward'
-say "$A1" 'forward off'
+say "$A1" 'sms 4040 hi'
+say "$A1" 'ussd *123#'
 say "$A1" 'status'
 say "$A1" 'help'
 [ ! -e "$RS" ] || lw_fail "the remote counter was written for a command with no SMS, or for an SMS of R46c"
@@ -218,8 +225,9 @@ no_orphans
 # --- the library's own send, for the forwarded SMS of the next slice: KIND f counts toward the 20
 # and the 30; the 20th makes the notice of R137c, the 30th the one of R137f
 rs_call() {
-    sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/lang.sh; . /usr/lib/lw/notify.sh; . /usr/lib/lw/smsctl.sh
-        . /usr/lib/lw/remote.sh; nt_config || :; "$@"' sh "$@"
+    sh -c '. /usr/lib/lw/common.sh; . /usr/lib/lw/lang.sh; . /usr/lib/lw/notify.sh; . /usr/lib/lw/reboot.sh; . /usr/lib/lw/smsctl.sh
+        . /usr/lib/lw/remote.sh; . /usr/lib/lw/remote-text.sh; . /usr/lib/lw/remote-fwd.sh
+        nt_config || :; "$@"' sh "$@"
 }
 rm -f "$RS"
 seed f 19

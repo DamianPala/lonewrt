@@ -1140,6 +1140,8 @@ nt_absorb() {
         # a command is only noted here and runs after the seen list is on flash (sc_run), so a
         # REBOOT can never run twice
         sc_collect
+        # R133: an SMS to forward, noted for the forwarding of rs_tick
+        rs_collect "$_k"
         if ! nt_absorb_balance "$_k" "$_m" && [ "$NT_TG" = 1 ]; then
             ! nt_in_queue "$_k" || continue
             nt_enqueue "$_k" "$(nt_format)"
@@ -1252,6 +1254,14 @@ nt_balance_inbox_read() (
     nt_absorb "$_json"
     bal_read_done || :
 )
+
+# nt_store_json: the list of the modem's SMS as sms_tool prints it, repaired for jsonfilter (R34h), read
+# under the AT lock within NT_READ_LIMIT; fails when it cannot be read. For forward last (R133g).
+nt_store_json() {
+    _nsj=$(timeout "$NT_READ_LIMIT" flock "$LW_AT_LOCK" sms_tool -d "$LW_AT_PORT" -s ME -j recv \
+        </dev/null 2>/dev/null) || return 1
+    lw_sms_list "$_nsj"
+}
 
 # nt_sms_send NUMBER TEXT [locked LIMIT]: the only SMS send (R27), for preset queries and the
 # replies to the SMS admins (R46), under the shared lock. Returns 0 when sent, else sms_tool's exit code (1 for

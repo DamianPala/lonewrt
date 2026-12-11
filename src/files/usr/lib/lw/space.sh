@@ -10,7 +10,7 @@
 # (target SP_TARGET2) the active log emptied in place, old nlbwmon files, the old recovery snapshot.
 # Above SP_LOW it writes nothing to flash except the piece of a new rotated log. What it never
 # touches: /etc/config, /etc/dropbear, /etc/tailscale, the bot's devnames, seen, names and outage
-# and outage-sent files, the SMS counters (sms-replies, sms-reboots, sms-remote, under 1 KB each),
+# and outage-sent files, the SMS counters (sms-replies, sms-reboots, sms-remote, fwd, under 1 KB each),
 # /etc/lw-link.outage, the current presence month and the current nlbwmon month. Guard markers live
 # in RAM.
 # shellcheck disable=SC2034  # the constants are read by lw-space and the tests

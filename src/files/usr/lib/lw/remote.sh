@@ -142,22 +142,24 @@ rs_ending() {
     printf ' Balance: sms %s %s.' "$NT_P_QTO" "$NT_P_QTEXT"
 }
 
-# rs_need KIND: the SMS a command of KIND needs room for (R137e): sms the send, its reply and the
-# operator's answer; ussd a reply of up to 3 SMS and the answer. The notice of R133h, when the
-# command moves forwarding, is added here by the forwarding slice.
+# rs_need KIND ADMIN: the SMS a command of KIND from ADMIN needs room for (R137e): sms the send, its
+# reply and the operator's answer; ussd a reply of up to 3 SMS and the answer; one more for the notice
+# of R133h when the command's window moves forwarding away from another number (rs_win_move).
 rs_need() {
     case $1 in
-        sms) echo 3 ;;
-        ussd) echo 4 ;;
-        *) echo 1 ;;
+        sms) _rsnd=3 ;;
+        ussd) _rsnd=4 ;;
+        *) _rsnd=1 ;;
     esac
+    [ "$1" = forward ] || [ -z "$(rs_win_move "$2")" ] || _rsnd=$((_rsnd + 1))
+    echo "$_rsnd"
 }
 
 # rs_room KIND ADMIN (R137e): the count leaves room for all the SMS of a command of KIND; else the
 # reason goes to ADMIN while an SMS is left, and nothing runs.
 rs_room() {
     _rsleft=$((RS_MAX - $(rs_used all)))
-    [ "$_rsleft" -lt "$(rs_need "$1")" ] || return 0
+    [ "$_rsleft" -lt "$(rs_need "$1" "$2")" ] || return 0
     [ "$_rsleft" -lt 1 ] ||
         rs_reply "$2" "$NT_NAME: only $_rsleft SMS left today, too few for this. Nothing sent."
     return 1
@@ -435,15 +437,9 @@ rs_ussd() {
     esac
 }
 
-# The functions below are where the later slices act. This slice only writes the entry of R137b
-# with the result "not built yet" and sends nothing, so a command that is well formed and has room
-# does nothing (and gets no reply) until they are filled.
-
-# rs_act_forward ADMIN ACTION ARG: forward status, on [ARG minutes], off or last [ARG], from ADMIN
-# (R133 to R133h, R134a); the forwarding slice fills it.
-rs_act_forward() {
-    rs_log forward "$1" "$2${3:+ $3}" 'not built yet'
-}
+# The functions below are where the later slices act: they only write the entry of R137b with the
+# result "not built yet" and send nothing, so a command that is well formed and has room does nothing
+# (and gets no reply) until they are filled. forward is in remote-fwd.sh.
 
 # rs_act_sms ADMIN NUMBER TEXT: send TEXT to NUMBER and answer ADMIN (R134 to R134c); the send slice
 # fills it. TEXT is printable ASCII on one line.
@@ -456,7 +452,3 @@ rs_act_sms() {
 rs_act_ussd() {
     rs_log ussd "$1" "$3" 'not built yet'
 }
-
-# rs_forward_end WHY: forwarding ends because the daily limit is reached (R137c, R137f); the
-# forwarding slice fills it and writes the entry of R137b.
-rs_forward_end() { :; }

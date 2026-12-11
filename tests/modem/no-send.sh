@@ -16,9 +16,11 @@ hits=$(grep -rnE 'sms_tool[^|;]* (send|ussd)|AT\+CMGS|AT\+CUSD' "$F" || :)
 # shellcheck disable=SC2016  # literal $LW_AT_PORT of the source line
 send=$(grep -Hn 'sms_tool -d "$LW_AT_PORT" send "$number" "$text"' "$F/usr/lib/lw/notify.sh" || :)
 [ -z "$hits" ] || [ "$hits" = "$send" ] || lw_fail "R27: send or USSD: $hits"
-# the library of remote SIM control holds no send line of its own and no modem command (R27, R138
-# belongs to the walk script of a later slice, which this check does not yet name)
-! grep -nE '^[^#]*(sms_tool|AT\+|ttyUSB)' "$F/usr/lib/lw/remote.sh" || lw_fail "R27: remote.sh talks to the modem"
+# the libraries of remote SIM control hold no send line of their own and no modem command (R27, R138
+# belongs to the walk script of a later slice, which this check does not yet name); the list of the
+# store for forward last is read by nt_store_json in notify.sh
+! grep -nE '^[^#]*(sms_tool|AT\+|ttyUSB)' "$F/usr/lib/lw/remote.sh" "$F/usr/lib/lw/remote-text.sh" \
+    "$F/usr/lib/lw/remote-fwd.sh" || lw_fail "R27: a remote*.sh library talks to the modem"
 # shellcheck disable=SC2086
 ! grep -nE '^[^#]*\buqmi\b' $MINE || lw_fail "R12c: uqmi"
 # shellcheck disable=SC2086

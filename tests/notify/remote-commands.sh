@@ -1,8 +1,8 @@
 # R132, R132a, R132c, R132d, R132e, R132g, R132j, R134b, R137b: remote SIM control by SMS, slice 1.
 # From an admin number, `forward`, `sms` and `ussd` are recognised (any case, one or more spaces,
 # `ussd*123#` without a space); a text that has the first word but no shape gets that command's usage
-# reply and the special refusals their own text; a well-formed one runs nothing yet and leaves one
-# `lw-sms` syslog entry; the age and start rules of `reboot` apply to `sms` and `ussd`; a text of
+# reply and the special refusals their own text; a well-formed one leaves one `lw-sms` syslog entry
+# (forward runs, sms and ussd run nothing yet, tests/notify/remote-forward.sh covers the forwarding); the age and start rules of `reboot` apply to `sms` and `ussd`; a text of
 # several SMS is refused; a text that looks like a router's own gets no reply; with the key at 0
 # the three words are like any other text. All numbers and codes here are made up.
 # shellcheck source=tests/lib.sh
@@ -52,6 +52,15 @@ runs() {
     lw_expect_eq "$(grep -c 'lw-sms: remote' "$T/syslog")" 1 "syslog entries for '$1'"
     lw_expect_grep "$T/syslog" "lw-sms: remote: $2 from \.\.\.001${3:+ $3}: not built yet"
 }
+# fwd_runs TEXT DETAIL RESULT: a well-formed forward command runs: one syslog entry (R137b) with its
+# detail and result, and a state that starts from nothing each time
+fwd_runs() {
+    rm -f "$RS" /etc/lw-notify/fwd
+    : >"$T/syslog"
+    sms_cmd "$ADMIN" "$1"
+    lw_expect_eq "$(grep -c 'lw-sms: remote' "$T/syslog")" 1 "syslog entries for '$1'"
+    lw_expect_grep "$T/syslog" "lw-sms: remote: forward from \\.\\.\\.001${2:+ $2}: $3"
+}
 # refused TEXT: no run, no "not built yet" entry
 refused() {
     : >"$T/syslog"
@@ -60,12 +69,12 @@ refused() {
 }
 
 # --- R132: the shapes that run, in any case, with repeated and surrounding spaces
-runs 'forward' forward status
-runs '  Forward   ON ' forward on
-runs 'forward on 15' forward 'on 15'
-runs 'FORWARD off' forward off
-runs 'forward last' forward last
-runs 'forward   last   3' forward 'last 3'
+fwd_runs 'forward' '' 'status, off'
+fwd_runs '  Forward   ON ' 'on 30' started
+fwd_runs 'forward on 15' 'on 15' started
+fwd_runs 'FORWARD off' off 'was off'
+fwd_runs 'forward last' 'last 3' 'nothing to send'
+fwd_runs 'forward   last   3' 'last 3' 'nothing to send'
 runs 'sms +15550100123 hello there' sms 15550100123
 runs 'SMS   4040    BAL' sms 4040
 runs 'sms 123 a b' sms 123
@@ -218,13 +227,15 @@ sms_cmd "$ADMIN" 'sms 4040 hi' "$(smsc_ts 700)"
 lw_expect_eq "$(sms_body $((n + 5)))" "$N: sms not done, the SMS has a wrong time. Send it again." "an sms from the future"
 lw_expect_eq "$(sms_out)" $((n + 5)) "replies of the age rules"
 # a reboot keeps its own text for a time in the future
-# a malformed command that is too old gets the age reply, a forward gets none and runs
-rm -f "$RS"
+# a malformed command that is too old gets the age reply, a forward has no age check and runs
+rm -f "$RS" /etc/lw-notify/fwd
 : >"$T/syslog"
 n=$(sms_out)
 sms_cmd "$ADMIN" 'forward on 15' "$(smsc_ts -86400)"
-lw_expect_eq "$(sms_out)" "$n" "replies to an old forward"
-lw_expect_grep "$T/syslog" 'lw-sms: remote: forward from \.\.\.001 on 15: not built yet'
+lw_expect_eq "$(sms_out)" $((n + 1)) "replies to an old forward"
+lw_expect_eq "$(sms_body $((n + 1)))" "$N: forwarding on for 15 min to this number." "reply to an old forward"
+lw_expect_grep "$T/syslog" 'lw-sms: remote: forward from \.\.\.001 on 15: started'
+rm -f /etc/lw-notify/fwd
 # the number of minutes of the profile is the one in the reply
 uci -q set lonewrt.notify.sms_reboot_max_age=3
 uci -q commit lonewrt
@@ -262,14 +273,15 @@ sms_put "$ADMIN" 'ussd *123#' "$(smsc_ts -30)"
 sms_put "$ADMIN" 'forward on' "$(smsc_ts -30)"
 : >"$T/syslog"
 passes 3
-lw_expect_eq "$(sms_out)" $((n + 2)) "replies to commands waiting at the start"
+lw_expect_eq "$(sms_out)" $((n + 3)) "replies to commands waiting at the start"
 lw_expect_eq "$(sms_body $((n + 1)))" "$N: sms not done, it was already waiting when the router started. Send it again." \
     "sms waiting at the start"
 lw_expect_eq "$(sms_body $((n + 2)))" "$N: ussd not done, it was already waiting when the router started. Check the balance before you send it again. Balance: sms 1466 RACUN." \
     "ussd waiting at the start"
-lw_expect_grep "$T/syslog" 'lw-sms: remote: forward from \.\.\.001 on: not built yet'
+lw_expect_eq "$(sms_body $((n + 3)))" "$N: forwarding on for 30 min to this number." "a forward waiting at the start runs"
+lw_expect_grep "$T/syslog" 'lw-sms: remote: forward from \.\.\.001 on 30: started'
 passes 4
-lw_expect_eq "$(sms_out)" $((n + 2)) "replies after more passes"
+lw_expect_eq "$(sms_out)" $((n + 3)) "replies after more passes"
 # a card whose preset has no balance query of fewer than 6 digits, or no preset at all: no ending
 echo 260030000000123 >"$T/modem/imsi"
 rm -f /tmp/lw-notify/mccmnc /tmp/lw-notify/mccmnc_try

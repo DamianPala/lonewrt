@@ -1,6 +1,10 @@
 #!/bin/sh
 # Notify tests' wrapper around tests/stubs/sms_tool: adds "send" and lets recv hang or stay silent.
-#   send NUMBER TEXT   recorded in $LW_TEST/sms-sent as "NUMBER TEXT" and answered like the real
+#   send NUMBER TEXT   recorded in $LW_TEST/sms-sent as one line "NUMBER TEXT" (a line break of the
+#                      text as the two characters \n) and in $LW_TEST/sms-sent.d/<n>.{to,txt,enc}, n
+#                      the number of the line: the raw bytes of the text, and enc, ucs2 when any byte
+#                      is 0x80 or more (the real tool then sends UCS2, upstream 6d84013), else gsm;
+#                      answered like the real
 #                      tool ("sms sent sucessfully: 1"); $LW_TEST/at/SEND with HANG never answers,
 #                      with FAIL exits 1, with NOTSENT prints "sms not sent, code: 330" and exits 0
 #                      (the exit code of the real tool on a failure was not measured); SLOW and
@@ -47,7 +51,17 @@ for f in "$T/at/ALL" "$T/at/$key"; do
 done
 if [ "$cmd" = send ]; then
     shift $(($# - 2))
-    echo "$1 $2" >>"$T/sms-sent"
+    printf '%s %s\n' "$1" "$(printf '%s' "$2" | LC_ALL=C awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')" \
+        >>"$T/sms-sent"
+    n=$(wc -l <"$T/sms-sent" | tr -d ' ')
+    mkdir -p "$T/sms-sent.d"
+    echo "$1" >"$T/sms-sent.d/$n.to"
+    printf '%s' "$2" >"$T/sms-sent.d/$n.txt"
+    if [ -n "$(printf '%s' "$2" | LC_ALL=C tr -d '\000-\177')" ]; then
+        echo ucs2 >"$T/sms-sent.d/$n.enc"
+    else
+        echo gsm >"$T/sms-sent.d/$n.enc"
+    fi
     echo "sms sent sucessfully: 1"
     exit 0
 fi

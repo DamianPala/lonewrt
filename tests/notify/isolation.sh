@@ -57,7 +57,7 @@ lw_expect_eq "$(uci get network.wwan.modes)" lte "network.wwan.modes"
 lw_expect_eq "$(cat "$T/sms-sent" 2>/dev/null)" "" "SMS sent for a command from before the start"
 
 # static: no interface or modem change, and the only SMS are the balance query of the preset, the replies to SMS
-# admins (R27, R46) and those of remote SIM control (R137, library remote.sh), all through nt_sms_send; the one restart command is the reboot invocation of
+# admins (R27, R46) and those of remote SIM control (R137, libraries remote*.sh), all through nt_sms_send; the one restart command is the reboot invocation of
 # nt_rb_go in reboot.sh, which the tap handler of R45 and the SMS command of R46b call
 N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/etc/init.d/lw-notify /fw/src/files/etc/hotplug.d/iface/95-lw-notify
@@ -65,7 +65,8 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
 /fw/src/files/usr/lib/lw/reboot.sh /fw/src/files/usr/lib/lw/names.sh /fw/src/files/usr/lib/lw/smsctl.sh
 /fw/src/files/usr/lib/lw/operators.sh /fw/src/files/usr/lib/lw/multipart.sh
 /fw/src/files/usr/lib/lw/presence.sh /fw/src/files/usr/lib/lw/botsetup.sh
-/fw/src/files/usr/lib/lw/remote.sh
+/fw/src/files/usr/lib/lw/remote.sh /fw/src/files/usr/lib/lw/remote-text.sh
+/fw/src/files/usr/lib/lw/remote-fwd.sh
 /fw/src/files/usr/sbin/lw-heartbeat"
 # (the hotplug's test of "$ACTION" = ifup is the only allowed mention of ifup)
 # shellcheck disable=SC2016  # literal $ACTION and $LW_AT_PORT in the patterns below

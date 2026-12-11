@@ -3,7 +3,7 @@
 # shellcheck source=tests/lib.sh
 . /fw/tests/lib.sh
 F=/fw/src/files
-SCRIPTS="$F/usr/lib/lw/remote.sh"
+SCRIPTS="$F/usr/lib/lw/remote.sh $F/usr/lib/lw/remote-text.sh $F/usr/lib/lw/remote-fwd.sh"
 for f in $SCRIPTS; do [ -f "$f" ] || lw_fail "missing $f"; done
 # shellcheck disable=SC2086  # word splitting of the file list is intended
 ! grep -nE '\*111#|1467|29702' $SCRIPTS || lw_fail "an operator's code or number in a script of remote SIM control"
