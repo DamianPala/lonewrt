@@ -202,11 +202,12 @@ sp_archive() {
 
 sp_arch_failed() { sp_once "$SP_FLAG_ARCH" "cannot archive the rotated log, it stays until it can"; }
 
-# sp_sms: R104e, the SMS archive down to its newest SP_ARCH_KEEP dumps by modification time
+# sp_sms: R104e, the SMS archive down to its newest SP_ARCH_KEEP dumps by modification time, the raw ones
+# of R34k with the JSON ones
 sp_sms() {
     _sp_n=0
     # shellcheck disable=SC2012  # busybox find cannot sort by time; the names are the archive's own
-    for _sp_f in $(ls -t "$SP_ARCH"/*.json 2>/dev/null | tail -n +$((SP_ARCH_KEEP + 1))); do
+    for _sp_f in $(ls -t "$SP_ARCH"/*.json "$SP_ARCH"/*-raw.txt 2>/dev/null | tail -n +$((SP_ARCH_KEEP + 1))); do
         rm -f "$_sp_f" && _sp_n=$((_sp_n + 1))
     done
     [ "$_sp_n" -gt 0 ] || return 0

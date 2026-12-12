@@ -149,7 +149,8 @@ sms.part.missing	(brakuje części {1} z {2})
 sms.head	📥 <b>Najnowsze: {1} z {2} SMS</b>
 sms.none	📥 W modemie nie ma SMS-ów.
 sms.readfail	⚠️ Nie udało się odczytać SMS-ów z modemu (jest zajęty albo nie odpowiada).\nSpróbuj za minutę.
-sms.unreadable	⚠️ Jeden SMS w modemie jest nieczytelny.\nNowe SMS-y nie są tu publikowane, a polecenia SMS nie działają, dopóki go nie usuniesz.\nUsuń go w LuCI: Modem, SMS.
+sms.unreadable	⚠️ Jeden SMS w modemie jest nieczytelny.\nNowe SMS-y nie są tu publikowane, a polecenia SMS nie działają, dopóki go nie usuniesz.\nUsuń go w LuCI: Modem, SMS.\nJeśli tego nie zrobisz, router sam wyczyści pamięć SMS po 30 minutach.
+sms.cleared	⚠️ Router wyczyścił pamięć SMS modemu, bo jednego SMS nie dało się odczytać.\nPolecenie wysłane SMS-em w ciągu ostatnich 30 minut nie zostało wykonane: wyślij je jeszcze raz.
 # notatka, że oczekujące wiadomości zostały obcięte (R104r)
 queue.drop.one	⚠️ Router długo nie mógł połączyć się z Telegramem i zabrakło miejsca na wiadomości.\nUsunięto {1} starszą wiadomość.
 queue.drop.few	⚠️ Router długo nie mógł połączyć się z Telegramem i zabrakło miejsca na wiadomości.\nUsunięto {1} starsze wiadomości.

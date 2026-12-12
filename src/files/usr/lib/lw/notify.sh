@@ -1190,17 +1190,30 @@ nt_absorb_balance() {
     return 0
 }
 
-# nt_list_bad (R34h): sms_tool answered with exit code 0, but the list is not readable even after
-# the repair of the sender. After NT_BAD_LIST reads in a row one syslog entry and one chat message
-# say so; the flag in RAM holds them back until a read worked again, so a long outage is one report
-# and the next occurrence is a new one. Nothing is forwarded or run while the list is unreadable.
+# R34j: the SMS store is cleared when the list could not be read for NT_HEAL_AFTER s of uptime, at
+# most once per NT_HEAL_EVERY s (RAM only, so a restart starts the 30 minutes again); the dump goes to
+# NT_ARCH (R34k), the deletion of all gets NT_HEAL_LIMIT s and of one message NT_HEAL_ONE s
+NT_HEAL_AFTER=${LW_NOTIFY_HEAL_AFTER:-1800}
+NT_HEAL_EVERY=${LW_NOTIFY_HEAL_EVERY:-21600}
+NT_HEAL_LIMIT=${LW_NOTIFY_HEAL_LIMIT:-60}
+NT_HEAL_ONE=${LW_NOTIFY_HEAL_ONE:-5}
+NT_ARCH=/root/sms-archive
+
+# nt_list_bad (R34h): a read of the SMS list failed, with exit code 0 and a list that is not readable
+# even after the repair of the sender, or with another exit code (a crash, the timeout), but not with a
+# busy lock. After NT_BAD_LIST reads in a row one syslog entry and one chat message say so; the flag in
+# RAM holds them back until a read worked again, so a long outage is one report and the next occurrence
+# is a new one. Nothing is forwarded or run while the list is unreadable. The uptime of the first
+# failure is kept for the clearing of the store (nt_sms_heal).
 nt_list_bad() {
     _nbad=$(($(nt_get "$NT_RUN/list_bad" 0) + 1))
     echo "$_nbad" >"$NT_RUN/list_bad"
+    [ -e "$NT_RUN/list_since" ] || nt_now >"$NT_RUN/list_since"
     [ "$_nbad" -ge "$NT_BAD_LIST" ] && [ ! -e "$NT_RUN/list_warned" ] || return 0
     : >"$NT_RUN/list_warned"
     lw_log "$NT_TAG" "the SMS list of the modem cannot be read ($_nbad reads in a row), forwarding" \
-        "and SMS control wait until the bad message is deleted"
+        "and SMS control wait until it can be read; the router clears the SMS store itself after" \
+        "$((NT_HEAL_AFTER / 60)) min"
     [ "$NT_TG" != 1 ] || nt_enqueue unreadable "$(nt_t sms.unreadable)"
 }
 
@@ -1221,6 +1234,81 @@ nt_sms_clean_try() {
         lw_log "$NT_TAG" "SMS store holds $1 messages, starting cleaning"
         setsid timeout -k 3 "$NT_CLEAN_EVERY" "$NT_CLEAN_BIN" </dev/null >/dev/null 2>&1 &
     ) 9>"$NT_RUN/clean.lock"
+}
+
+# nt_heal_count: the number of messages in the ME store by AT+CPMS?, empty when it cannot be told. The
+# caller holds the AT lock.
+nt_heal_count() {
+    _nho=$(timeout "$NT_AT_LIMIT" sms_tool -d "$LW_AT_PORT" at 'AT+CPMS?' </dev/null 2>/dev/null) || return 1
+    printf '%s\n' "$_nho" | tr -d '\r' | sed -n 's/^+CPMS: *"ME",\([0-9]*\),.*/\1/p'
+}
+
+# nt_sms_heal (R34j, R34k, D486): the reads of the list have failed for NT_HEAL_AFTER s without a good
+# one, so one message that cannot be read must not end SMS control for good: when the modem answers
+# with a count above 0, the store is saved raw (no decoder in the way) and then deleted whole, which
+# needs no decoder either. A dump that cannot be written does not stop the deletion: the channel matters
+# more than the content. Not during a USSD walk, and at most once per NT_HEAL_EVERY s. Runs in the
+# subshell of nt_balance_inbox_read, which holds the AT lock on fd 8.
+nt_sms_heal() {
+    [ "${NT_AT_HELD:-}" != 1 ] || return 0
+    if [ "${NT_REMOTE:-0}" = 1 ] && rs_walking; then return 0; fi
+    _nhnow=$(nt_now)
+    _nhsince=$(nt_get "$NT_RUN/list_since")
+    [ -n "$_nhsince" ] && [ $((_nhnow - _nhsince)) -ge "$NT_HEAL_AFTER" ] || return 0
+    _nhlast=$(nt_get "$NT_RUN/heal_last")
+    [ -z "$_nhlast" ] || [ $((_nhnow - _nhlast)) -ge "$NT_HEAL_EVERY" ] || return 0
+    # a modem that does not answer is another matter than a message it cannot hand over
+    _nhc=$(nt_heal_count) || return 0
+    [ -n "$_nhc" ] && [ "$_nhc" -gt 0 ] || return 0
+    _nhmin=$(((_nhnow - _nhsince) / 60))
+    _nhfile=
+    _nhidx=
+    # R34k: the raw dump needs no decoder; a tool that fails or an archive that cannot be written
+    # leaves _nhfile empty. Its MSG lines are the indices the modem uses (it may use 50 to 99, which
+    # the delete verb "all" does not reach)
+    _nhrr=0
+    _nhraw=$(timeout "$NT_READ_LIMIT" sms_tool -d "$LW_AT_PORT" -s ME -r recv </dev/null 2>/dev/null) || _nhrr=$?
+    if [ "$_nhrr" = 0 ] && [ -n "$_nhraw" ]; then
+        _nhidx=$(printf '%s\n' "$_nhraw" | tr -d '\r' | sed -n 's/^MSG: \([0-9]\{1,3\}\)$/\1/p')
+        _nhdump=$NT_ARCH/$(date +%Y%m%d-%H%M%S)-raw.txt
+        if (umask 077 && mkdir -p "$NT_ARCH" && printf '%s\n' "$_nhraw" | lw_write_atomic "$_nhdump"); then
+            _nhfile=$_nhdump
+        fi
+    fi
+    sync
+    # the read above selected the ME store (-s ME), which the deletion works on; the tool's delete verb
+    # selects none (R38b: the notification code sends no AT setting). Every message goes by its own
+    # index; without one, all of 0 to 49 and then 50 to 99 (the notification code may not ask the
+    # modem for its used indices, R38b)
+    _nhrc=0
+    if [ -n "$_nhidx" ]; then
+        _nhlist=$_nhidx
+    else
+        timeout "$NT_HEAL_LIMIT" sms_tool -d "$LW_AT_PORT" -s ME delete all </dev/null >/dev/null 2>&1 || _nhrc=$?
+        _nhlist=$(awk 'BEGIN { for (i = 50; i < 100; i++) print i }')
+    fi
+    for _nhi in $_nhlist; do
+        timeout "$NT_HEAL_ONE" sms_tool -d "$LW_AT_PORT" -s ME delete "$_nhi" </dev/null >/dev/null 2>&1 || _nhrc=$?
+        # a modem that does not answer is not asked 50 times
+        [ "$_nhrc" != 124 ] || break
+    done
+    _nhc=$(nt_heal_count) || _nhc=
+    # a failed clearing counts for the hold of NT_HEAL_EVERY too, so the dump is not made every pass
+    nt_now >"$NT_RUN/heal_last"
+    if [ "$_nhrc" != 0 ] || [ "$_nhc" != 0 ]; then
+        lw_log "$NT_TAG" "the SMS list could not be read for $_nhmin min and the SMS store could not be cleared" \
+            "(exit $_nhrc, ${_nhc:-unknown} messages left)${_nhfile:+, saved to $_nhfile}"
+        return 0
+    fi
+    if [ -n "$_nhfile" ]; then
+        lw_log "$NT_TAG" "the SMS list could not be read for $_nhmin min, the SMS store was saved to" \
+            "$_nhfile and cleared"
+    else
+        lw_log "$NT_TAG" "the SMS list could not be read for $_nhmin min, the SMS store could not be saved" \
+            "and was cleared"
+    fi
+    [ "$NT_TG" != 1 ] || nt_enqueue smscleared "$(nt_t sms.cleared)"
+    rm -f "$NT_RUN/list_bad" "$NT_RUN/list_warned" "$NT_RUN/list_since" "$NT_RUN/need_recv" "$NT_RUN/passes"
 }
 
 # nt_inbox: one inbox pass with at most one short AT command under the shared lock, never waiting
@@ -1270,11 +1358,21 @@ nt_balance_inbox_read() (
     exec 7>"$BAL_LOCK" || return 1
     flock -n 7 || return 1
     bal_read_started
-    _rc=0
+    _rc=0 _busy=0 _fail=0
     # R135e: the scan of a walk holds the AT lock already (rs_walk_inbox), for this read and its replies
-    if [ "${NT_AT_HELD:-}" = 1 ]; then set --; else set -- flock -n "$LW_AT_LOCK"; fi
-    _json=$(timeout "$NT_AT_LIMIT" "$@" sms_tool -d "$LW_AT_PORT" -s ME -j recv \
-        </dev/null 2>/dev/null) || _rc=$?
+    if [ "${NT_AT_HELD:-}" != 1 ]; then
+        # R34j: the lock is taken here, not by a `flock -n` around the tool, so a busy lock is told
+        # from the exit code of the tool (flock and the tool both end with 1); the tool keeps the lock
+        exec 8>"$LW_AT_LOCK" || return 1
+        flock -n 8 || _busy=1
+    fi
+    if [ "$_busy" = 1 ]; then
+        _rc=1
+        _json=
+    else
+        _json=$(timeout "$NT_AT_LIMIT" sms_tool -d "$LW_AT_PORT" -s ME -j recv \
+            </dev/null 2>/dev/null) || { _rc=$?; _fail=1; }
+    fi
     # an answer that is not a list, though the exit code is 0, is not a busy modem (R34h)
     _bad=0
     if [ "$_rc" = 0 ] && [ -n "$_json" ]; then
@@ -1283,7 +1381,9 @@ nt_balance_inbox_read() (
         _rc=1
     fi
     if [ "$_rc" != 0 ] || [ "$_bad" = 1 ]; then
-        [ "$_bad" = 0 ] || nt_list_bad
+        [ "$_bad" = 0 ] || _fail=1
+        # R34h, R34j: a failed read of any kind is counted and may end in the clearing of the store
+        [ "$_fail" = 0 ] || { nt_list_bad; nt_sms_heal; }
         # one quick retry (busy lock), then back to the count every NT_POLL s, so a failing or
         # hung modem does not get a list read every second (R34b); a timeout gets no retry
         _try=$(($(nt_get "$NT_RUN/need_recv" 0) + 1))
@@ -1292,7 +1392,9 @@ nt_balance_inbox_read() (
         [ "$_try" -lt 2 ] || rm -f "$NT_RUN/need_recv"
         return 1
     fi
-    rm -f "$NT_RUN/need_recv" "$NT_RUN/passes" "$NT_RUN/list_bad" "$NT_RUN/list_warned"
+    # the AT lock of this read is not held through the handling of the list, as before R34j
+    [ "${NT_AT_HELD:-}" = 1 ] || exec 8>&-
+    rm -f "$NT_RUN/need_recv" "$NT_RUN/passes" "$NT_RUN/list_bad" "$NT_RUN/list_warned" "$NT_RUN/list_since"
     bal_read_completed
     nt_absorb "$_json"
     bal_read_done || :

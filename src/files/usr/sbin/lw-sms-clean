@@ -51,9 +51,10 @@ archive() {
     printf '%s\n' "$1" | lw_write_atomic "$ARCH_FILE" || return 1
     sync
     rm -f "$ARCH"/*.json.tmp.*
-    for _f in "$ARCH"/*.json; do
-        [ "$_f" = "$ARCH_FILE" ] || printf '%s\n' "$_f"
-    done | head -n "-$((ARCH_KEEP - 1))" | while IFS= read -r _old; do rm -f "$_old"; done
+    # R34k: the raw dumps of the router's own clearing count with the JSON ones; the names sort by time
+    for _f in "$ARCH"/*.json "$ARCH"/*-raw.txt; do
+        [ -e "$_f" ] && [ "$_f" != "$ARCH_FILE" ] && printf '%s\n' "$_f"
+    done | LC_ALL=C sort | head -n "-$((ARCH_KEEP - 1))" | while IFS= read -r _old; do rm -f "$_old"; done
 }
 
 # a reset puts incoming SMS back into SR; a modem that cannot take this cannot delete either

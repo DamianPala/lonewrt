@@ -84,7 +84,8 @@ lw_expect_eq "$(grep -c 'lw-notify:' "$T/syslog")" 1 "syslog entries for an unre
 lw_expect_eq "$(sent)" $((m + 1)) "chat messages for an unreadable list (only the warning)"
 WARN='⚠️ One SMS in the modem cannot be read.
 New SMS are not posted here and SMS commands do not work until it is deleted.
-Delete it in LuCI: Modem, SMS.'
+Delete it in LuCI: Modem, SMS.
+If you do not, the router clears the SMS store by itself after 30 minutes.'
 lw_expect_eq "$(last_text)" "$WARN" "text of the warning"
 rm -f "$T/modem/sms/160.json"
 passes 4
