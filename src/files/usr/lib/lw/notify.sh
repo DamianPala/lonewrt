@@ -55,6 +55,10 @@ NT_READ_LIMIT=${LW_NOTIFY_READ_LIMIT:-20}
 NT_SEND_LIMIT=${LW_NOTIFY_SEND_LIMIT:-30}
 # Reads of the SMS list in a row that must fail before the owner is told (R34h)
 NT_BAD_LIST=3
+# R26g, D484: trigger lw-sms-clean when ME nears its 50-slot limit, at most once per 10 min
+NT_CLEAN_AT=${LW_NOTIFY_CLEAN_AT:-40}
+NT_CLEAN_EVERY=${LW_NOTIFY_CLEAN_EVERY:-600}
+NT_CLEAN_BIN=${LW_NOTIFY_CLEAN_BIN:-/usr/sbin/lw-sms-clean}
 NT_BALANCE_WAIT=${LW_NOTIFY_BALANCE_WAIT:-120}
 NT_DOWN_GRACE=${LW_NOTIFY_DOWN_GRACE:-120}
 # The restart question stands for this long (R45); the message after the boot waits for ntpd this
@@ -1198,6 +1202,25 @@ nt_list_bad() {
     [ "$NT_TG" != 1 ] || nt_enqueue unreadable "$(nt_t sms.unreadable)"
 }
 
+# nt_sms_clean_try COUNT: start the SMS store cleaner in the background when ME nears its 50-slot
+# limit, at most once per NT_CLEAN_EVERY s and never two runs at once (R26g, D484). The child
+# inherits fd 9 so clean.lock stays held until the cleaner exits; the time limit keeps a hung
+# cleaner from holding it, and so stopping the trigger, until the next boot.
+nt_sms_clean_try() {
+    case $1 in '' | *[!0-9]*) return 0 ;; esac
+    [ "$1" -ge "$NT_CLEAN_AT" ] && [ -x "$NT_CLEAN_BIN" ] || return 0
+    _nc_now=$(nt_now)
+    case $_nc_now in '' | *[!0-9]*) return 0 ;; esac
+    _nc_last=$(nt_get "$NT_RUN/clean_at")
+    [ -z "$_nc_last" ] || [ $((_nc_now - _nc_last)) -ge "$NT_CLEAN_EVERY" ] || return 0
+    (
+        flock -n 9 || exit 0
+        echo "$_nc_now" >"$NT_RUN/clean_at"
+        lw_log "$NT_TAG" "SMS store holds $1 messages, starting cleaning"
+        setsid timeout -k 3 "$NT_CLEAN_EVERY" "$NT_CLEAN_BIN" </dev/null >/dev/null 2>&1 &
+    ) 9>"$NT_RUN/clean.lock"
+}
+
 # nt_inbox: one inbox pass with at most one short AT command under the shared lock, never waiting
 # for it (R34b): AT+CPMS? for the count, and the full list only in the pass after the count
 # changed (or every NT_FULL_EVERY passes, for a deletion and an arrival in the same window).
@@ -1225,7 +1248,11 @@ nt_inbox() {
         if [ "$_n" -lt "$NT_FULL_EVERY" ]; then
             _out=$(lw_at_nowait "$NT_AT_LIMIT" 'AT+CPMS?') || return 0
             _c=$(printf '%s\n' "$_out" | sed -n 's/^+CPMS: *"ME",\([0-9]*\),.*/\1/p')
-            [ -n "$_c" ] && [ "$_c" = "$(nt_get "$NT_RUN/count")" ] && return 0
+            if [ -n "$_c" ] && [ "$_c" = "$(nt_get "$NT_RUN/count")" ]; then
+                # R26g: only a store the last full read saw whole, so no unread command is deleted
+                nt_sms_clean_try "$_c" || :
+                return 0
+            fi
         fi
         : >"$NT_RUN/need_recv"
         return 0
