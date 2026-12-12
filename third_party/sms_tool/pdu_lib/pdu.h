@@ -47,6 +47,22 @@ int pdu_decode(const unsigned char* pdu, int pdu_len,
 	       int* part_number,
 	       int* skip_bytes);
 
+/*
+ * Same as pdu_decode, and *zone_seconds is the zone of the SMS centre's time
+ * stamp (local time minus UTC, in seconds; 0 when its octet is not BCD), so
+ * UTC is *sms_time - *zone_seconds. Changed by lonewrt (SPEC R138f, D482):
+ * this function is the addition.
+ */
+int pdu_decode_zone(const unsigned char* pdu, int pdu_len,
+		    time_t* sms_time, int* zone_seconds,
+		    char* phone_number, int phone_number_size,
+		    char* text, int text_size,
+		    int* tp_dcs,
+		    int* ref_number,
+		    int* total_parts,
+		    int* part_number,
+		    int* skip_bytes);
+
 int ucs2_to_utf8 (int ucs2, unsigned char * utf8);
 
 int DecodePDUMessage_GSM_7bit(const unsigned char* buffer,

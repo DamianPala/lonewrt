@@ -2,6 +2,10 @@
  * 2017 - 2024 Cezary Jackiewicz <cezary@eko.one.pl>
  * 2014 lovewilliam <ztong@vt.edu>
  * sms tool for various of 3G/4G/5G modem
+ *
+ * Changed by lonewrt (SPEC R138d to R138f, D482), in the list of received SMS ("recv") only:
+ * a PDU line is checked before it is decoded, the sender and the time stamp are written as JSON
+ * strings, a raw entry is closed, and each decoded entry has "epoch". See third_party/sms_tool.md.
  */
 #define _GNU_SOURCE
 
@@ -275,6 +279,28 @@ static void print_json_escape_char(char c1, char c2)
 	}
 }
 
+/*
+ * R138e: write s as the inside of a JSON string, as print_json_escape_char does for the content:
+ * the quote, the backslash, control characters and bytes above '~' are escaped, any other byte is
+ * written as it is. gsm7 is set for text from G7bitToAscii, where 0xCE and the byte after it are
+ * a Greek capital in UTF-8.
+ */
+static void print_json_string(const char* s, int gsm7)
+{
+	for (; *s; s++) {
+		unsigned char c = (unsigned char)*s;
+
+		if (c == '"') printf("\\\"");
+		else if (c == '\\') printf("\\\\");
+		else if (gsm7 && c == 0xCE && s[1]) {
+			printf("\\u%04X", ((c & 0x1F) << 6) | ((unsigned char)s[1] & 0x3F));
+			s++;
+		}
+		else if (c < ' ' || c > '~') printf("\\u%04x", c);
+		else printf("%c", c);
+	}
+}
+
 int main(int argc, char* argv[])
 {
 	int ch;
@@ -507,13 +533,17 @@ int main(int argc, char* argv[])
 				break;
 			if(starts_with("+CMGL:", buf))
 			{
+				if(count >= (int)(sizeof(idx) / sizeof(idx[0])))
+					continue;  // R138d: idx is full
 				if(sscanf(buf, "+CMGL: %d,", &idx[count]) != 1)
 				{
 					fprintf(stderr, "unparsable CMGL response: %s\n", buf+7);
 					continue;
 				}
-				if(!fgets(buf, sizeof buf, pfi))
+				if(!fgets(buf, sizeof buf, pfi)) {
 					fprintf(stderr,"reading pdu %d\n", count);
+					buf[0] = 0;
+				}
 
 				if(jsonoutput == 1) {
 					if (count > 0) {
@@ -529,19 +559,25 @@ int main(int argc, char* argv[])
 				if(rawoutput == 1)
 				{
 					if(jsonoutput == 1) {
-						printf("\"content\":\"%s\"", buf);
+						// R138e: the line's CR and LF stay out of the string, and the entry is closed
+						buf[strcspn(buf, "\r\n")] = 0;
+						printf("\"content\":\"");
+						print_json_string(buf, 0);
+						printf("\"}");
 					} else {
 						printf("%s\n", buf);
 					}
 					continue;
 				}
 
-				int l = strlen(buf);
-				int i;
-				for(i = 0; i < l; i+=2)
-					pdu[i/2] = 16*char_to_hex(buf[i]) + char_to_hex(buf[i+1]);
+				// R138d: only a whole line of hex that fits pdu[] is decoded
+				buf[strcspn(buf, "\r\n")] = 0;
+				for(int e = strlen(buf); e > 0 && (buf[e - 1] == ' ' || buf[e - 1] == '\t'); e--)
+					buf[e - 1] = 0;
+				int pdu_len = decode_hex(buf, pdu, sizeof(pdu));
 
 				time_t sms_time;
+				int zone_seconds;
 				char phone_str[40];
 				char sms_txt[322];
 
@@ -551,7 +587,7 @@ int main(int argc, char* argv[])
 				int part_number;
 				int skip_bytes;
 
-				int sms_len = pdu_decode(pdu, l/2, &sms_time, phone_str, sizeof(phone_str), sms_txt, sizeof(sms_txt),&tp_dcs_type,&ref_number,&total_parts,&part_number,&skip_bytes);
+				int sms_len = pdu_len < 0 ? -1 : pdu_decode_zone(pdu, pdu_len, &sms_time, &zone_seconds, phone_str, sizeof(phone_str), sms_txt, sizeof(sms_txt),&tp_dcs_type,&ref_number,&total_parts,&part_number,&skip_bytes);
 				if (sms_len <= 0) {
 					fprintf(stderr, "error decoding pdu %d: %s\n", count-1, buf);
 					if(jsonoutput == 1) {
@@ -561,14 +597,18 @@ int main(int argc, char* argv[])
 				}
 
 				if(jsonoutput == 1) {
-					printf("\"sender\":\"%s\",",phone_str);
+					printf("\"sender\":\"");
+					print_json_string(phone_str, 1);
+					printf("\",");
 				} else {
 					printf("From: %s\n",phone_str);
 				}
 				char time_data_str[64];
 				strftime(time_data_str, 64, dateformat, gmtime(&sms_time));
 				if(jsonoutput == 1) {
-					printf("\"timestamp\":\"%s\",",time_data_str);
+					printf("\"timestamp\":\"");
+					print_json_string(time_data_str, 0);
+					printf("\",\"epoch\":%lld,", (long long)sms_time - zone_seconds);
 				} else {
 					printf("Date/Time: %s\n",time_data_str);
 				}

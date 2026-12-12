@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# R138b, D474: compile kept upstream source with the pinned release SDK, offline without host HOME.
+# R138b, D474, D482: compile the kept source (upstream plus the project's changes) with the pinned
+# release SDK, offline without host HOME.
 set -euo pipefail
 FW="$(cd "$(dirname "$0")/.." && pwd)"
 SDK_WORK=${LW_SMS_SDK_WORK:-${TMPDIR:-/var/tmp}/sdk}
@@ -10,7 +11,10 @@ SDK_SHA=72b2a064190a46b8026e192e29b8ff357dc040850eb3309573124509acbb8a05
 COMMIT=6d84013450b17ed6567eab42c55d820b17e52e7e
 SOURCE_SHA=ec087d9471b5c735c1ee2a34fc98f646b649f9278aadbaae7208f4183074969a
 SOURCE_NAME=sms_tool-$COMMIT.tar.gz
-PACKAGE=sms-tool-2026.11.13~6d840134-r1.apk
+PACKAGE=sms-tool-2026.11.13~6d840134-r2.apk
+# The files the project changed (R138d to R138f, D482), listed in third_party/sms_tool.md; every
+# other kept file must equal the pinned archive.
+CHANGED="sms_main.c pdu_lib/pdu.c pdu_lib/pdu.h"
 
 die() {
     echo "build-sms-tool: error: $*" >&2
@@ -59,11 +63,21 @@ flock 9
 fetch "$SDK_NAME.tar.zst" "$SDK_SHA" \
     "https://downloads.openwrt.org/releases/25.12.6/targets/ipq40xx/generic/$SDK_NAME.tar.zst"
 fetch "$SOURCE_NAME" "$SOURCE_SHA" "https://github.com/obsy/sms_tool/archive/$COMMIT.tar.gz"
+UPSTREAM=$(mktemp -d "$SDK_WORK/upstream.XXXXXX")
+tar -xzf "$SDK_WORK/downloads/$SOURCE_NAME" --strip-components=1 -C "$UPSTREAM"
+diff_args=()
+for f in $CHANGED; do
+    diff_args+=(-x "${f##*/}")
+    # Apache License 2.0, section 4: a changed file says so (R138b)
+    rg -q 'Changed by lonewrt' "$FW/third_party/sms_tool/$f" ||
+        die "$f is a changed file and lacks its 'Changed by lonewrt' notice (R138b)"
+done
+diff -r "${diff_args[@]}" "$UPSTREAM" "$FW/third_party/sms_tool" ||
+    die "kept source differs from $COMMIT beyond $CHANGED; restore it before rebuilding (D474, D482)"
+# The sandbox compiles a snapshot of the kept tree (checked above), never the upstream archive: the
+# r2 package was once built from the archive and held none of the project's changes.
 SOURCE=$(mktemp -d "$SDK_WORK/source.XXXXXX")
-# Keep a verified source snapshot for the sandbox; the upstream tree is never changed.
-tar -xzf "$SDK_WORK/downloads/$SOURCE_NAME" --strip-components=1 -C "$SOURCE"
-diff -r "$SOURCE" "$FW/third_party/sms_tool" ||
-    die "kept source differs from $COMMIT; restore it before rebuilding (D474)"
+cp -a "$FW/third_party/sms_tool/." "$SOURCE/"
 if [ ! -d "$SDK_WORK/$SDK_NAME" ]; then
     # Unpack aside, so an interrupted run never leaves a partial tree that passes for the SDK.
     unpack=$(mktemp -d "$SDK_WORK/unpack.XXXXXX")
@@ -82,12 +96,19 @@ CONFIG_SIGNED_PACKAGES=n
 CONFIG_PACKAGE_sms-tool=m
 CONFIG
 # The release SDK emits missing-feed and Kconfig warnings with no feeds installed.
-# D474 keeps SDK and upstream source unchanged; those unrelated packages are not built.
+# D474 keeps the SDK unchanged; those unrelated packages are not built.
 sandbox make defconfig
 sandbox make package/sms-tool/clean
 sandbox make -j"${LW_JOBS:-2}" package/sms-tool/compile V=s BUILD_USER=builder BUILD_HOST=lonewrt
 mapfile -t packages < <(rg --files "$SDK_WORK/$SDK_NAME/bin/packages" -g "$PACKAGE")
 [ "${#packages[@]}" = 1 ] || die "expected one $PACKAGE in SDK bin/packages, found ${#packages[@]}"
+# The package must hold the kept source's changes: unpack it with the SDK's own apk and look for the
+# marker of the changed code, which the upstream archive lacks (R138d to R138f).
+check=$(mktemp -d "$SDK_WORK/check.XXXXXX")
+"$SDK_WORK/$SDK_NAME/staging_dir/host/bin/apk" extract --allow-untrusted --destination "$check" "${packages[0]}" >/dev/null
+rg -a -q -F '"epoch"' "$check/usr/bin/sms_tool" ||
+    die "the built sms_tool lacks the \"epoch\" field: it was not built from the kept source"
+rm -rf -- "$check"
 cp "${packages[0]}" "$LW_WORK/dl/extra/$PACKAGE"
 (cd "$LW_WORK/dl/extra" && sha256sum "$PACKAGE") >"$SDK_WORK/$PACKAGE.sha256"
 cat "$SDK_WORK/$PACKAGE.sha256"
