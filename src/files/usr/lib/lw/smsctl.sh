@@ -51,32 +51,59 @@ sc_is_admin() {
     return 1
 }
 
-# sc_age_class TIMESTAMP: ok, age or future for the SMSC time ("MM/DD/YY hh:mm:ss", the router's
-# zone). ok is at most NT_SMS_AGE minutes before now (R46b, D65). With an NTP-synced clock it is also
-# at most that far ahead; further ahead (future) means the clocks or zones disagree, so the age says
-# nothing, and a time that cannot be read is too old (age). Without NTP the clock is the one the
-# router had at the boot, never ahead of the real time, so an SMS older than the limit by that clock
-# is certainly too old, while the bound towards the future would refuse a fresh SMS: it is skipped,
-# and a time that cannot be read is not judged.
+# sc_age_class TIMESTAMP [EPOCH]: ok, age or future for the time of an SMS (R46b, D65, D483). There
+# are up to two readings of it: L, the SMSC stamp ("MM/DD/YY hh:mm:ss") read in the router's zone
+# because sms_tool drops the zone, and U, EPOCH, the UTC seconds sms_tool computes with the zone octet
+# (anything but 9 to 11 digits, or one that starts with 0, is no reading, nor is none from an older
+# tool). The command is ok when either reading is: a centre with a correct zone makes U right
+# whatever the router's zone, one that sends local digits with a zero zone makes L right. If neither
+# is, the class is the one L gives. A reading is ok at most NT_SMS_AGE minutes before now; with an
+# NTP-synced clock also at most that far ahead, since further ahead (future) means the clocks or
+# zones disagree, so the age says nothing.
+# A time that cannot be read is too old (age). Without NTP the clock is the one the router had at the
+# boot, never ahead of the real time, so an SMS older than the limit by that clock is certainly too
+# old, while the bound towards the future would refuse a fresh SMS: it is skipped, and a time that
+# cannot be read is not judged.
 sc_age_class() {
+    _scc=$(sc_digits_class "$1")
+    if [ "$_scc" != ok ]; then
+        case ${2:-} in
+            '' | *[!0-9]* | 0*) ;;
+            *)
+                if [ "${#2}" -ge 9 ] && [ "${#2}" -le 11 ] && [ "$(sc_epoch_class "$2")" = ok ]; then
+                    _scc=ok
+                fi
+                ;;
+        esac
+    fi
+    echo "$_scc"
+}
+
+# sc_epoch_class SECONDS: ok, age or future for a time of SECONDS since 1970 (sc_age_class).
+sc_epoch_class() {
+    _sce=$(($(nt_wall) - $1))
+    if [ "$_sce" -gt $((NT_SMS_AGE * 60)) ]; then echo age; return 0; fi
+    if nt_clock_ok && [ "$_sce" -lt $((-NT_SMS_AGE * 60)) ]; then echo future; return 0; fi
+    echo ok
+}
+
+# sc_digits_class TIMESTAMP: the class of the stamp read in the router's zone (reading L).
+sc_digits_class() {
     _scts=$(printf '%s\n' "$1" | awk '{ if (split($1, d, "/") == 3 && split($2, t, ":") == 3)
         printf "20%s-%s-%s %s:%s:%s\n", d[3], d[1], d[2], t[1], t[2], t[3] }')
     if [ -z "$_scts" ]; then
         if nt_clock_ok; then echo age; else echo ok; fi
         return 0
     fi
-    _sce=$(date -d "$_scts" +%s 2>/dev/null) || {
+    _scu=$(date -d "$_scts" +%s 2>/dev/null) || {
         if nt_clock_ok; then echo age; else echo ok; fi
         return 0
     }
-    _sce=$(($(nt_wall) - _sce))
-    if [ "$_sce" -gt $((NT_SMS_AGE * 60)) ]; then echo age; return 0; fi
-    if nt_clock_ok && [ "$_sce" -lt $((-NT_SMS_AGE * 60)) ]; then echo future; return 0; fi
-    echo ok
+    sc_epoch_class "$_scu"
 }
 
-# sc_fresh TIMESTAMP: sc_age_class says ok (R46b, D65).
-sc_fresh() { [ "$(sc_age_class "$1")" = ok ]; }
+# sc_fresh TIMESTAMP [EPOCH]: sc_age_class says ok (R46b, D65, D483).
+sc_fresh() { [ "$(sc_age_class "$1" "${2:-}")" = ok ]; }
 
 # sc_kind CONTENT: status, reboot or help for exactly that word (any case, spaces around it), and
 # tailscale in a tailscale image (R46), own for a text that starts with the router name, like our
@@ -135,14 +162,14 @@ sc_collect() {
     if [ "$_sck" = reboot ]; then
         if [ "$SC_OLD" = 1 ]; then
             _scf=start
-        elif ! sc_fresh "$NT_TS"; then
+        elif ! sc_fresh "$NT_TS" "$NT_EPOCH"; then
             _scf=age
         fi
     fi
     _scx=
     case $_sck in
         sms | ussd | data)
-            if [ "$SC_OLD" = 1 ]; then _scf=start; else _scf=$(sc_age_class "$NT_TS"); fi
+            if [ "$SC_OLD" = 1 ]; then _scf=start; else _scf=$(sc_age_class "$NT_TS" "$NT_EPOCH"); fi
             ;;
     esac
     case $_sck in

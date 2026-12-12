@@ -946,12 +946,14 @@ nt_flush() {
     ) 8>"$NT_RUN/queue.lock"
 }
 
-# nt_fields JSON: one modem message into NT_IDX, NT_FROM, NT_TS, NT_TEXT and, for the part of a long
-# SMS, NT_REF, NT_PART, NT_TOTAL (jsonfilter quotes the values for the shell).
+# nt_fields JSON: one modem message into NT_IDX, NT_FROM, NT_TS, NT_EPOCH (the UTC seconds of the
+# time, only for the age check of R46b and D483, which validates it; empty from an older sms_tool),
+# NT_TEXT and, for the part of a long SMS, NT_REF, NT_PART, NT_TOTAL (jsonfilter quotes the values for
+# the shell).
 nt_fields() {
-    NT_IDX='' NT_FROM='' NT_TS='' NT_TEXT='' NT_REF='' NT_PART='' NT_TOTAL=''
+    NT_IDX='' NT_FROM='' NT_TS='' NT_EPOCH='' NT_TEXT='' NT_REF='' NT_PART='' NT_TOTAL=''
     eval "$(printf '%s\n' "$1" | jsonfilter -e 'NT_IDX=@.index' -e 'NT_FROM=@.sender' \
-        -e 'NT_TS=@.timestamp' -e 'NT_TEXT=@.content' -e 'NT_REF=@.reference' \
+        -e 'NT_TS=@.timestamp' -e 'NT_EPOCH=@.epoch' -e 'NT_TEXT=@.content' -e 'NT_REF=@.reference' \
         -e 'NT_PART=@.part' -e 'NT_TOTAL=@.total' 2>/dev/null)"
 }
 
