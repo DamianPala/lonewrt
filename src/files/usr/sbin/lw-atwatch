@@ -1,0 +1,98 @@
+#!/bin/sh
+# A modem that stops answering AT commands restarts the router (SPEC R149, D481). Called at every
+# lw-siglog run, so every 5 min, with no crontab line of its own and under a limit of its own: one `AT`
+# with a 10 s limit under the shared lock. Silence is no answer at all (the limit, a port that does not
+# open, a tool that fails with no line); an ERROR line is an answer. The uptime at which the unbroken
+# silence began is in RAM; after 60 min of it the router restarts, at most once in 24 hours, with the
+# time of the last one on flash. No answer from the modem means no SMS command either, and neither the
+# ladder's passive mode (R19) nor `data off` (R148b) may stand in the way, so this rule reads neither.
+# It touches no interface and none of the ladder's state; the restart is the ladder's own path.
+
+# shellcheck source=src/files/usr/lib/lw/common.sh
+. /usr/lib/lw/common.sh
+# shellcheck source=src/files/usr/lib/lw/link-records.sh
+. /usr/lib/lw/link-records.sh
+
+TAG=lw-atwatch
+STATE=${LW_ATWATCH_STATE:-/tmp/lw-atwatch.state}
+STAMP=${LW_ATWATCH_STAMP:-/etc/lw-atwatch.stamp}
+# R149a: the limit of the one command, lock wait included; tests shorten it
+LIMIT=${LW_ATWATCH_LIMIT:-10}
+# R149b, R149c: the silence that restarts, the gap between two restarts
+SILENCE=3600
+DAY=86400
+
+# is_num VALUE: digits only, at most 12 of them
+is_num() {
+    case ${1:-x} in '' | *[!0-9]*) return 1 ;; esac
+    [ "${#1}" -le 12 ]
+}
+
+# silent: the command got no answer. The exit of lw_at_err says it: 124 is the limit, 0 an `OK`; any
+# other exit with a line is an error line of the modem, and with none the tool or the port failed.
+silent() {
+    _aw_rc=0
+    _aw_out=$(lw_at_err "$LIMIT" AT) || _aw_rc=$?
+    [ "$_aw_rc" != 0 ] || return 1
+    [ "$_aw_rc" = 124 ] || [ -z "$_aw_out" ]
+}
+
+# held: a thing that must not be broken by a restart is running (R149d). The predicates are the ones
+# of the ladder (lw_ussd_hold_tail), of the bot (the walk file rs_walking reads) and of the guard (its
+# state file); the sysupgrade has none in the image, its process is the sign.
+held() {
+    lw_ussd_hold_tail && return 0
+    [ -e "${LW_NOTIFY_RUN:-/tmp/lw-notify}/ussd/walk" ] && return 0
+    pidof sysupgrade >/dev/null 2>&1 && return 0
+    grep -qE '^phase=(armed|putting-back)$' "${LW_GUARD_DIR:-/root/lw-guard}/state" 2>/dev/null
+}
+
+# stamp_recent WALL: the last restart of this rule was less than 24 h ago. A stamp that is empty or
+# not a number counts as no restart yet; one ahead of the clock counts as just now (a start without NTP
+# begins at the last saved time), unless it is more than a day ahead: that is damage, and would
+# forbid the restart for good.
+stamp_recent() {
+    _aw_st=
+    [ -f "$STAMP" ] && read -r _aw_st <"$STAMP" || :
+    is_num "$_aw_st" || return 1
+    [ "$_aw_st" -le $(($1 + DAY)) ] || return 1
+    [ $(($1 - _aw_st)) -lt "$DAY" ]
+}
+
+# restart MINUTES: the stamp first, then the line and the ladder's path of a restart (R149e).
+restart() {
+    _aw_wall=$(lw_link_wall)
+    is_num "$_aw_wall" || return 0
+    if stamp_recent "$_aw_wall"; then
+        return 0
+    fi
+    if ! printf '%s\n' "$_aw_wall" | lw_write_atomic "$STAMP" 2>/dev/null; then
+        # one line per silence, not one per run
+        [ -e "$STATE.nostamp" ] ||
+            lw_log "$TAG" "the modem has not answered for $1 min, but the time of the restart cannot be saved: no restart"
+        : >"$STATE.nostamp"
+        return 0
+    fi
+    lw_log "$TAG" "the modem has not answered for $1 min, the router restarts"
+    lw_link_restart selfrepair || :
+    sync
+    reboot || rm -f "$LW_LINK_RESTART"
+}
+
+if ! silent; then
+    rm -f "$STATE" "$STATE.nostamp"
+    exit 0
+fi
+
+now=$(lw_uptime)
+is_num "$now" || exit 0
+since=
+[ -f "$STATE" ] && read -r since <"$STATE" || :
+if ! is_num "$since" || [ "$since" -gt "$now" ]; then
+    since=$now
+    printf '%s\n' "$since" | lw_write_atomic "$STATE" 2>/dev/null || exit 0
+fi
+[ $((now - since)) -ge "$SILENCE" ] || exit 0
+held && exit 0
+restart $(((now - since) / 60))
+exit 0
