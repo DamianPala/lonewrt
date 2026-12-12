@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # The LuCI pictures of the README (not a test: it asserts nothing and is not in run.sh, which runs only
-# [0-9][0-9]-*.sh): Status > Presence and Status > Internet, light theme, wide screen, with the real cascade.css of the
-# rootfs in the harness of the look tests and with made-up data. Each picture is cropped to the page.
+# [0-9][0-9]-*.sh): Status > Presence and Status > Internet, LuCI's dark mode (LW_SHOT_MODE=light for the light one),
+# wide screen, with the real cascade.css of the rootfs in the harness of the look tests and with made-up data.
+# Each picture is cropped to the page.
 # Usage: shots-readme.sh OUTDIR     (writes luci-presence.png and luci-internet.png)
+DARK=true
+[ "${LW_SHOT_MODE:-dark}" != light ] || DARK=false
 LWT_NAME=readme-shots
 # shellcheck source=tests/luci-browser/internet.bash
 source "$(dirname "$0")/internet.bash"
@@ -20,6 +23,7 @@ STATES="window.lwiRep['lw-balance-action state'] = lwbBase({ amount: '4.20', che
 # the clock is 25 Feb 2027 08:00 (epoch 1803542400); the last restart was on 19 Feb at 20:41
 mount_page "lwiBase(7, { now: 1803542400, now_local: '2027-02-25 08:00', check: { at: 1803542160, local: '2027-02-25 07:56', approx: false }, restart: { start: { at: 1803069660, local: '2027-02-19 20:41', approx: false }, uptime: 472740, cause: 'power', who: '' } })" "$STATES"
 # the picture shows the link, the history and the balance; the speed test and the firmware text follow on the real page
+js "document.documentElement.setAttribute('data-darkmode', '$DARK')" >/dev/null
 js 'document.body.style.margin = "0"; document.getElementById("mount").style.padding = "12px 16px"; [].forEach.call(document.querySelectorAll("[data-lw=speedtest], [data-lw=firmware]"), function(e) { e.style.display = "none"; }); true' >/dev/null
 ab screenshot '#mount' "$OUT/luci-internet.png" >/dev/null
 
@@ -95,5 +99,6 @@ EOF
 ab open "file://$SCRATCH/presence.html" >/dev/null
 wait_for 'window.lwpDone === true' || fail "the Presence page did not render"
 theme_load
+js "document.documentElement.setAttribute('data-darkmode', '$DARK')" >/dev/null
 ab screenshot '#mount' "$OUT/luci-presence.png" >/dev/null
 echo "ok: $OUT"
