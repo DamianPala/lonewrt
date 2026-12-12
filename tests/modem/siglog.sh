@@ -38,7 +38,7 @@ lw_expect_eq "$rest" "zsnt=? net=? pb=? s1=? rsrp=? rsrq=? sinr=? rssi=? pci=? l
 rm -f "$T/at/ALL"
 flock /tmp/lw-at.lock sleep 600 &
 t0=$(date +%s)
-LW_SIGLOG_LIMIT=2 LW_SIGLOG_AT_LIMIT=2 lw-siglog
+LW_SIGLOG_LIMIT=2 LW_SIGLOG_AT_LIMIT=2 LW_ATWATCH_LIMIT=2 lw-siglog
 [ $(($(date +%s) - t0)) -le 6 ] || lw_fail "run with a held lock took $(($(date +%s) - t0)) s"
 lw_expect_eq "$(wc -l <"$L")" 3 "lines"
 tail -n 1 "$L" | grep -q ' zsnt=? net=? ' || lw_fail "line with a held lock: $(tail -n 1 "$L")"

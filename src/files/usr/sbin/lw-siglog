@@ -4,7 +4,7 @@
 # lines (R28a). Every read has a limit, so the line comes also without modem or internet and a run
 # ends well before the next one (R28b); a field without a reading is '?'. With the debug log level
 # a short entry goes to syslog on the first run after boot, every 60 min and on change (R29c, D385).
-# The run ends with the silent overlay guard (R104).
+# The run ends with the silent AT check (R149a) and the silent overlay guard (R104).
 
 # shellcheck source=src/files/usr/lib/lw/common.sh
 . /usr/lib/lw/common.sh
@@ -236,6 +236,9 @@ line=$(printf '%s zsnt=%s net=%s pb=%s s1=%s rsrp=%s rsrq=%s sinr=%s rssi=%s pci
 printf '%s\n' "$line" >>"$LOG"
 tail -n "$LOG_LINES" "$LOG" | lw_write_atomic "$LOG"
 sig_debug_log
+# R149a, D481: a modem that stays silent for an hour restarts the router. After the line, so it is there
+# whatever happens; its own limit of 20 s keeps this run inside its time (R28b).
+timeout -k 2 "${LW_ATWATCH_RUN_LIMIT:-20}" /usr/sbin/lw-atwatch || :
 # R104: last, so the line above is there whatever the guard does; its own lock and a limit that
 # ends it well before the next run (this one ends within 240 s, R28b)
 timeout "${LW_SPACE_LIMIT:-30}" /usr/sbin/lw-space || :
