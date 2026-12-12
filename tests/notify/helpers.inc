@@ -35,6 +35,9 @@ notify_setup() {
         LW_NOTIFY_WWAN_STATS="$T/wwan0" LW_NOTIFY_ST_LIMIT=5 \
         LW_NOTIFY_ST_TOTAL=12 LW_NOTIFY_ST_POLL=1 LW_NOTIFY_BOOT_ID="$T/boot_id" \
         LW_NOTIFY_LEASES="$T/leases" LW_NOTIFY_TS_LIMIT=3 LW_PRESENCE_SYS="$T/pr/sys"
+    # R26g: tests that send 40+ commands without clearing the store must not race with a background
+    # lw-sms-clean; tests/notify/sms-clean.sh unsets this to exercise the real default
+    export LW_NOTIFY_CLEAN_AT=9999
     echo boot-0 >"$T/boot_id"
     # the keyboard message of the first start (R37e) is done: every test but keyboard.sh counts the
     # messages it caused itself
