@@ -8,7 +8,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sms-tool
 PKG_VERSION:=2026.11.13~6d840134
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_MAINTAINER:=Andrey Butirsky <butirsky@gmail.com>
 PKG_LICENSE:=Apache-2.0
@@ -27,7 +27,7 @@ define Package/sms-tool/description
   SMS tool for 3G/4G/5G modems
 endef
 
-# R138b, D474: /source is the verified, unchanged copy kept by lonewrt.
+# R138b, D474, D482: /source is the verified copy kept by lonewrt: upstream plus its changes to the list of received SMS.
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
 	$(CP) /source/. $(PKG_BUILD_DIR)/

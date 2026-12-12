@@ -6,6 +6,11 @@
 // Use of this source code is governed by the Apache License 2.0
 // that can be found in the LICENSE file.
 //
+// Changed by lonewrt (SPEC R138d, R138f, D482): pdu_decode checks every length and offset against
+// the size of the PDU and returns a negative number for a PDU that fails a check, G7bitToAscii
+// stays inside its buffers, DecodePDUMessage_GSM_7bit reads nothing from an empty buffer, and
+// pdu_decode_zone also gives the zone of the time stamp. See third_party/sms_tool.md.
+//
 //  SMS encoding/decoding functions, which are based on examples from:
 //  http://www.dreamfabric.com/sms/
 
@@ -102,8 +107,9 @@ int
 DecodePDUMessage_GSM_7bit(const unsigned char* buffer, int buffer_length, char* output_sms_text, int sms_text_length)
 {
 	int output_text_length = 0;
-	if (buffer_length > 0)
-		output_sms_text[output_text_length++] = BITMASK_7BITS & buffer[0];
+	if (buffer_length <= 0)
+		return 0;  // R138d: nothing to read, not even buffer[0]
+	output_sms_text[output_text_length++] = BITMASK_7BITS & buffer[0];
 
 	if (sms_text_length > 1) {
 		int carry_on_bits = 1;
@@ -173,10 +179,17 @@ G7bitToAscii(int skip, char* buffer, int buffer_length)
 	char temp[320];
 	int out_pos = skip;
 
+	// R138d: the skipped part is copied back below, and every step writes two bytes at most
+	if (skip < 0 || skip >= (int)sizeof(temp))
+		return 0;
+	memset(temp, 0, skip);
+
 	for (int i = skip; i < buffer_length; i++) {
+		if (out_pos + 2 > (int)sizeof(temp))
+			break;
 		unsigned char c = buffer[i];
 		if (c == GSM_7BITS_ESCAPE) {
-			unsigned char next = buffer[i + 1];
+			unsigned char next = i + 1 < buffer_length ? buffer[i + 1] & BITMASK_7BITS : 0;
 			if (gsm7bits_extend_to_latin1[next]) {
 				temp[out_pos++] = gsm7bits_extend_to_latin1[next];
 			}
@@ -605,6 +618,20 @@ pdu_encode(const char* service_center_number, const char* phone_number,
 	return length;
 }
 
+// R138f: the zone of a time stamp octet (3GPP TS 23.040, 9.2.3.11) in seconds, local time minus UTC.
+// The octet is two semi-octets, swapped like the other digits: the low one holds the sign in bit 3
+// and the tens of quarter hours in bits 0 to 2, the high one the units. A unit above 9 is not BCD
+// and counts as zone 0.
+static int
+DecodeTimeZoneSeconds(const unsigned char octet)
+{
+	const int units = octet >> 4;
+	if (units > 9)
+		return 0;
+	const int quarter_hours = (octet & 0x07) * 10 + units;
+	return ((octet & 0x08) ? -quarter_hours : quarter_hours) * 15 * 60;
+}
+
 int pdu_decode(const unsigned char* buffer, int buffer_length,
 	       time_t* output_sms_time,
 	       char* output_sender_phone_number, int sender_phone_number_size,
@@ -615,12 +642,32 @@ int pdu_decode(const unsigned char* buffer, int buffer_length,
 	       int* part_number,
 	       int* skip_bytes)
 {
+	int zone_seconds;
+
+	return pdu_decode_zone(buffer, buffer_length, output_sms_time, &zone_seconds,
+			       output_sender_phone_number, sender_phone_number_size,
+			       output_sms_text, sms_text_size, tp_dcs, ref_number,
+			       total_parts, part_number, skip_bytes);
+}
+
+// R138d: every index below is checked against buffer_length before it is read.
+int pdu_decode_zone(const unsigned char* buffer, int buffer_length,
+		    time_t* output_sms_time, int* zone_seconds,
+		    char* output_sender_phone_number, int sender_phone_number_size,
+		    char* output_sms_text, int sms_text_size,
+		    int* tp_dcs,
+		    int* ref_number,
+		    int* total_parts,
+		    int* part_number,
+		    int* skip_bytes)
+{
 	
 	if (buffer_length <= 0)
 		return -1;
 
+	// The SMSC field, then the first octet, the sender's length and its type of address.
 	const int sms_deliver_start = 1 + buffer[0];
-	if (sms_deliver_start + 1 > buffer_length)
+	if (sms_deliver_start + 3 > buffer_length)
 		return -2;
 
 	const int user_data_header_length = (buffer[sms_deliver_start]>>4);
@@ -629,10 +676,16 @@ int pdu_decode(const unsigned char* buffer, int buffer_length,
 	if (sender_number_length + 1 > sender_phone_number_size)
 		return -3;  // Buffer too small to hold decoded phone number.
 
+	// The sender's octets, PID, DCS, the seven time stamp octets and the length of the user data.
+	const int sender_octets = (sender_number_length + 1) / 2;
+	const int sms_pid_start = sms_deliver_start + 3 + sender_octets;
+	const int sms_start = sms_pid_start + 2 + 7;
+	if (sms_start + 1 > buffer_length) return -1;  // Invalid input buffer.
+
 	const int sender_type_of_address = buffer[sms_deliver_start + 2];
 	if (sender_type_of_address == TYPE_OF_ADDRESS_ALPHANUMERIC) {
-		int sender_len1 = DecodePDUMessage_GSM_7bit(buffer + sms_deliver_start + 3, ceil(sender_number_length * 1.0 / 2), output_sender_phone_number, sender_number_length);
-		if (output_sender_phone_number[sender_len1 - 1] == '\0')
+		int sender_len1 = DecodePDUMessage_GSM_7bit(buffer + sms_deliver_start + 3, sender_octets, output_sender_phone_number, sender_number_length);
+		if (sender_len1 > 0 && output_sender_phone_number[sender_len1 - 1] == '\0')
 			sender_len1--;
 		int sender_len2 = G7bitToAscii(0, output_sender_phone_number, sender_len1);
 		output_sender_phone_number[sender_len2] = 0;
@@ -640,10 +693,9 @@ int pdu_decode(const unsigned char* buffer, int buffer_length,
 		DecodePhoneNumber(buffer + sms_deliver_start + 3, sender_number_length, output_sender_phone_number);
 	}
 
-	const int sms_pid_start = sms_deliver_start + 3 + (buffer[sms_deliver_start + 1] + 1) / 2;
-
 	// Decode timestamp.
 	struct tm sms_broken_time;
+	memset(&sms_broken_time, 0, sizeof(sms_broken_time));
 	sms_broken_time.tm_year = 100 + SwapDecimalNibble(buffer[sms_pid_start + 2]);
 	sms_broken_time.tm_mon  = SwapDecimalNibble(buffer[sms_pid_start + 3]) - 1;
 	sms_broken_time.tm_mday = SwapDecimalNibble(buffer[sms_pid_start + 4]);
@@ -651,13 +703,14 @@ int pdu_decode(const unsigned char* buffer, int buffer_length,
 	sms_broken_time.tm_min  = SwapDecimalNibble(buffer[sms_pid_start + 6]);
 	sms_broken_time.tm_sec  = SwapDecimalNibble(buffer[sms_pid_start + 7]);
 	(*output_sms_time) = timegm(&sms_broken_time);
-
-	const int sms_start = sms_pid_start + 2 + 7;
-	if (sms_start + 1 > buffer_length) return -1;  // Invalid input buffer.
+	(*zone_seconds) = DecodeTimeZoneSeconds(buffer[sms_pid_start + 8]);
 
 	int tmp;
 	if((user_data_header_length&0x04)==0x04) {
+		// The header length octet, and the three octets of the concatenation element at its end.
+		if (sms_start + 2 > buffer_length) return -1;
 		tmp = buffer[sms_start + 1] + 1;
+		if (sms_start + tmp + 1 > buffer_length) return -1;
 		*skip_bytes = tmp;
 		*ref_number = 0x000000FF&buffer[sms_start + tmp - 2];
 		*total_parts = 0x000000FF&buffer[sms_start + tmp - 1];
@@ -690,6 +743,7 @@ int pdu_decode(const unsigned char* buffer, int buffer_length,
 		case 2:
 			{
 				// UCS2
+				if (sms_start + 1 + output_sms_text_length > buffer_length) return -1;  // Text is longer than the PDU.
 				memcpy(output_sms_text, buffer + sms_start + 1, output_sms_text_length);
 				break;
 			}

@@ -21,6 +21,7 @@ Moving lonewrt to another router: [`docs/porting.md`](docs/porting.md); a port i
 ./build.sh --render-only generic tests/.out/overlay   # rendered overlay only, seconds, no ImageBuilder
 tests/build/run.sh --quick               # profile checks, sh -n, rendered overlays, first boot
 tests/skill/run.sh                       # skills/lonewrt/SKILL.md exists and README.md and AGENTS.md link to it, seconds
+tests/smstool/run.sh                     # third_party/sms_tool under AddressSanitizer and UBSan, with a pty for the modem (gcc, python3), seconds
 tests/run-all.sh                         # all rootfs tests, 6 at once (-j N or LW_JOBS), one PASS/FAIL line each
 tests/ci/run.sh                          # ci/github-run.sh (the build on GitHub) on the host with stand-ins, seconds
 tests/configurator/run.sh                # configurator/index.html: static checks, then a headless browser (agent-browser), seconds
