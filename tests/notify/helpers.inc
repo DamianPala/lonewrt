@@ -158,11 +158,13 @@ sig_line() {
     echo 'rssi=-55dBm pci=157 loss=0% rtt=49.904 wg_age=102s' >>/tmp/lw-signal.log
 }
 
-# sms_in INDEX SENDER TIMESTAMP CONTENT: a message arrives in the modem's ME store (no quotes or
-# backslashes in CONTENT).
+# sms_in INDEX SENDER TIMESTAMP CONTENT [EPOCH]: a message arrives in the modem's ME store (no quotes
+# or backslashes in CONTENT). EPOCH is the JSON value of the "epoch" field that sms_tool prints after
+# "timestamp" (R46b, D483), as written: 1780000000 or "abc"; without it the field is left out, as
+# an older sms_tool does.
 sms_in() {
-    printf '{"index":%s,"sender":"%s","timestamp":"%s","content":"%s"}' "$1" "$2" "$3" "$4" \
-        >"$T/modem/sms/$1.json"
+    printf '{"index":%s,"sender":"%s","timestamp":"%s"%s,"content":"%s"}' "$1" "$2" "$3" \
+        "${5:+,\"epoch\":$5}" "$4" >"$T/modem/sms/$1.json"
 }
 
 # R36: a pending weekly query fixture for tests focused on notification formatting.
@@ -190,14 +192,14 @@ admins_set() {
 remote_on() { uci -q set lonewrt.notify.sms_remote_sim=1; uci -q commit lonewrt; }
 remote_off() { uci -q set lonewrt.notify.sms_remote_sim=0; uci -q commit lonewrt; }
 
-# sms_cmd SENDER TEXT [TIMESTAMP]: a new SMS arrives in the store and two passes read it (the
+# sms_cmd SENDER TEXT [TIMESTAMP [EPOCH]]: a new SMS arrives in the store and two passes read it (the
 # count, then the list), so a command is answered when this returns. The store indexes run on. The
 # default time is 11:21:00, a minute after the test clock starts.
 sms_cmd() {
     # the index lives in a file: the helper is often called inside $( )
     _si=$(($(cat "$T/sms_idx" 2>/dev/null || echo 100) + 1))
     echo "$_si" >"$T/sms_idx"
-    sms_in "$_si" "$1" "${3-11/07/26 11:21:00}" "$2"
+    sms_in "$_si" "$1" "${3-11/07/26 11:21:00}" "$2" "${4-}"
     passes 2
 }
 # smsc_ts [SECONDS]: the SMSC time of now (SECONDS later, or earlier when negative) in the modem's

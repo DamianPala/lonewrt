@@ -145,7 +145,7 @@ The count and forwarding survive a restart; an open USSD menu does not.
 **Age and message size.** `reboot`, `sms`, `ussd` and `data on` are refused when older than `SMS_REBOOT_MAX_AGE_MIN` minutes (10 by default), with or without a synced clock, or when already waiting as the SMS service starts.
 With a synced clock, a missing time or a time more than that many minutes in the future is refused too.
 `forward` and `data off` have no age check.
-The SMS centre's time stamp is read as the router's local time; a different time zone can make a fresh command fail the age check.
+The SMS centre's time stamp is read twice, as UTC from the zone it carries and as the router's local time, and a command passes when either reading is fresh, so a centre in another time zone or without daylight saving time does not make a fresh command fail.
 An `sms` or `ussd` command must fit in one SMS.
 The text sent with `sms` uses letters without accents, digits and common signs, without backticks; the number has 3 to 15 digits, and 6 or more digits need `+` and the country code.
 A long reply or forwarded text can use up to 3 SMS and be cut short.
