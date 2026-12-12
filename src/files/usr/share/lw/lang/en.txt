@@ -152,7 +152,8 @@ sms.part.missing	(part {1} of {2} missing)
 sms.head	📥 <b>Newest {1} of {2} SMS</b>
 sms.none	📥 No SMS in the modem.
 sms.readfail	⚠️ Could not read the SMS from the modem (busy or not answering).\nTry again in a minute.
-sms.unreadable	⚠️ One SMS in the modem cannot be read.\nNew SMS are not posted here and SMS commands do not work until it is deleted.\nDelete it in LuCI: Modem, SMS.
+sms.unreadable	⚠️ One SMS in the modem cannot be read.\nNew SMS are not posted here and SMS commands do not work until it is deleted.\nDelete it in LuCI: Modem, SMS.\nIf you do not, the router clears the SMS store by itself after 30 minutes.
+sms.cleared	⚠️ The router cleared the SMS store of the modem because one SMS could not be read.\nAn SMS command sent in the last half hour did not run: send it again.
 # the note that the waiting messages were cut (R104r)
 queue.drop.one	⚠️ The router could not reach Telegram for a long time and ran out of room to keep messages.\n{1} older message was dropped.
 queue.drop.few	⚠️ The router could not reach Telegram for a long time and ran out of room to keep messages.\n{1} older messages were dropped.

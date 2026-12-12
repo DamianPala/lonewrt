@@ -14,13 +14,19 @@
 #                      prints "sms not sent, command error" and exits 1, NOANSWER is silent and
 #                      exits 2; each of the three hits one send only (the file is removed), so the
 #                      reply that follows goes out
-#   recv               $LW_TEST/at/RECV with HANG or SILENT, like the modem tests' wrapper
+#   recv               $LW_TEST/at/RECV with HANG or SILENT, like the modem tests' wrapper, or EXIT <n>:
+#                      the tool ends with that code and prints nothing (a crash: 139). Only the decoded
+#                      list is affected; a raw read (-r) prints "MSG: <index>", the PDU in hex and an
+#                      empty line for every stored message, and fails only with EXIT <n> in
+#                      $LW_TEST/at/RAWRECV (R34k)
+#   delete             $LW_TEST/at/DELETE with HANG, SILENT or EXIT <n>, as for recv (R34j)
 # $LW_TEST/at/ALL (HANG or SILENT) covers send and recv too. Everything else goes to the shared
 # stub.
 T=${LW_TEST:-/lwtest}
 cmd=
 port=
 skip=
+raw=0
 for a in "$@"; do
     if [ -n "$skip" ]; then
         [ "$skip" = d ] && port=$a
@@ -30,6 +36,7 @@ for a in "$@"; do
     case $a in
         -d) skip=d ;;
         -s | -b | -f | -t | -c | -w) skip=x ;;
+        -r) raw=1 ;;
         -*) ;;
         *) cmd=$a && break ;;
     esac
@@ -37,6 +44,7 @@ done
 case $cmd in
     send) key=SEND ;;
     recv) key=RECV ;;
+    delete) key=DELETE ;;
     *) exec /fw/tests/stubs/sms_tool "$@" ;;
 esac
 echo "$port $*" >>"$T/at-calls"
@@ -44,6 +52,16 @@ echo "$port $*" >>"$T/at-calls"
 # the steps of the stand-in, in $LW_TEST/ussd/log: recv-end, send-begin and send-end with busy or
 # other (a text that holds "busy with a USSD menu" is a busy reply)
 ulog() { [ ! -d "$T/ussd" ] || echo "$1" >>"$T/ussd/log"; }
+if [ "$cmd" = recv ] && [ "$raw" = 1 ]; then
+    case $(head -n 1 "$T/at/RAWRECV" 2>/dev/null) in EXIT\ *) exit "$(head -n 1 "$T/at/RAWRECV" | cut -d' ' -f2)" ;; esac
+    for f in "$T"/modem/sms/*.json; do
+        [ -f "$f" ] || continue
+        i=${f##*/}
+        i=${i%.json}
+        printf 'MSG: %s\n07911234567890F0040B91%s\n\n' "$i" "$(printf '%08d' "$i" 2>/dev/null || echo 0)"
+    done
+    exit 0
+fi
 kind=other
 case $* in *'busy with a USSD menu'*) kind=busy ;; esac
 [ "$cmd" != send ] || ulog "send-begin $kind"
@@ -53,6 +71,7 @@ for f in "$T/at/ALL" "$T/at/$key"; do
         HANG) sleep 3600 && exit 0 ;;
         SILENT) exit 0 ;;
         FAIL) exit 1 ;;
+        EXIT\ *) exit "$(head -n 1 "$f" | cut -d' ' -f2)" ;;
         SLOW) rm -f "$f"; sleep 2 ;;
         SLOWFAIL) rm -f "$f"; sleep 2; exit 1 ;;
         NOTSENT)

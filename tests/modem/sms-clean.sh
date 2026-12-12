@@ -66,4 +66,22 @@ lw_expect_eq "$(jsonfilter -i "$dump" -e '@.msg[@.index=3].sender')" 'AB"CD' "qu
 lw_expect_eq "$(jsonfilter -i "$dump" -e '@.msg[@.index=4].sender')" 'AB\CD' "backslash sender in the dump"
 # R34i: the dump holds SMS texts, so only root reads it
 lw_expect_eq "$(find "$A" -perm /077)" "" "archive open to group or others"
+
+# R34k: the raw dumps of the router's own clearing count with the JSON dumps in the limit of 20 and go
+# oldest first with them
+rm -r -f "$A" "$T/modem/sms"
+mkdir -p "$T/modem/sms" "$A"
+for i in $(seq 0 34); do sms_add "$i" "10/$(printf %02d $((i % 28 + 1)))/26 08:00:00"; done
+for d in $(seq 10 21); do
+    echo '{"msg":[]}' >"$A/202601$d-000000.json"
+    echo 'MSG: 1' >"$A/202601$d-000000-raw.txt"
+done
+lw-sms-clean
+lw_expect_eq "$(find "$A" -type f | wc -l | tr -d ' ')" 20 "dumps of both kinds"
+for f in 20260110-000000-raw.txt 20260110-000000.json 20260111-000000-raw.txt 20260111-000000.json 20260112-000000-raw.txt; do
+    [ ! -e "$A/$f" ] || lw_fail "old dump $f kept"
+done
+for f in 20260112-000000.json 20260121-000000-raw.txt 20260121-000000.json; do
+    [ -e "$A/$f" ] || lw_fail "newer dump $f removed"
+done
 echo ok
