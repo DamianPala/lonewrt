@@ -1082,9 +1082,28 @@ rs_data_wait() {
     done
 }
 
+# R148g: how long data off waits for wwan to go down.
+RS_DATA_DOWN=${LW_DATA_DOWN:-20}
+
+# R148g: up, down or unknown for wwan as netifd sees it now (same check as us_wwan_live in ussd.sh,
+# which runs in the separate lw-ussd worker and is not sourced by lw-notify).
+rs_wwan_live() {
+    if ! _rswj=$(timeout 5 ifstatus wwan 2>&1); then
+        case $_rswj in *'not found'*) echo down ;; *) echo unknown ;; esac
+        return 0
+    fi
+    if [ "$(printf '%s\n' "$_rswj" | jsonfilter -e '@.up' 2>/dev/null)" = true ] ||
+        [ "$(printf '%s\n' "$_rswj" | jsonfilter -e '@.pending' 2>/dev/null)" = true ]; then
+        echo up
+    else
+        echo down
+    fi
+}
+
 rs_act_data() {
     _rsdm=''
     if [ "$2" = off ]; then
+        _rsdf=0
         if ! lw_data_off; then
             mkdir -p /var/run
             : >"$LW_DATA_RAM"
@@ -1098,10 +1117,32 @@ rs_act_data() {
             rm -f /var/run/lw-data-cycles
             rs_data_wait || :
             ifdown wwan
+            _rsdf=1
+        fi
+        # R148g, D485: verify wwan is down on every data off, retrying ifdown up to RS_DATA_DOWN s.
+        _rsw=$(rs_wwan_live)
+        if [ "$_rsw" != down ]; then
+            _rsd0=$(cut -d. -f1 /proc/uptime)
+            while :; do
+                if [ "$_rsdf" = 0 ]; then
+                    ifdown wwan
+                    _rsw=$(rs_wwan_live)
+                    [ "$_rsw" != down ] || break
+                fi
+                _rsdf=0
+                [ $(($(cut -d. -f1 /proc/uptime) - _rsd0)) -lt "$RS_DATA_DOWN" ] || break
+                sleep 1
+                _rsw=$(rs_wwan_live)
+                [ "$_rsw" != down ] || break
+            done
         fi
         [ "$(cat "$LW_DATA_DIR/off" 2>/dev/null)" = off ] || _rsdm=' Data comes back at the next restart.'
-        _rsdt="$NT_NAME: data off. SMS, forward, sms and ussd still work. Send data on to turn internet back on."
-        [ -z "$_rsdm" ] || _rsdt="$NT_NAME: data off. SMS, forward, sms and ussd still work.$_rsdm"
+        if [ "$_rsw" = down ]; then
+            _rsdt="$NT_NAME: data off. SMS, forward, sms and ussd still work. Send data on to turn internet back on."
+            [ -z "$_rsdm" ] || _rsdt="$NT_NAME: data off. SMS, forward, sms and ussd still work.$_rsdm"
+        else
+            _rsdt="$NT_NAME: data off is set, but the link is still up. Send data off again, or reboot to stop it.$_rsdm"
+        fi
     else
         if lw_data_off; then
             # R148a: never claim on if the persistent hold could not be removed.

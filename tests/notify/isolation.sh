@@ -76,7 +76,7 @@ N="/fw/src/files/usr/sbin/lw-notify /fw/src/files/usr/lib/lw/notify.sh
     grep -vE '/usr/lib/lw/remote.sh:[0-9]+: +if(up|down) wwan$' || lw_fail "the notification code changes the router or the modem"
 # shellcheck disable=SC2086
 restarts=$(grep -nE '^[^#]*\b(reboot|poweroff|halt)\b' $N |
-    grep -vE ':[0-9]+:.*(/reboot|nt_reboot|reboot\.sh|reboot_req|NT_DIR/reboot|nt_rb_|nt_bs_add reboot |SC_OPENINGS=|commands: status, reboot|: reboot not done)|:[0-9]+: *reboot\)|= reboot \]' || :)
+    grep -vE ':[0-9]+:.*(/reboot|nt_reboot|reboot\.sh|reboot_req|NT_DIR/reboot|nt_rb_|nt_bs_add reboot |SC_OPENINGS=|commands: status, reboot|: reboot not done|Send data off again, or reboot to stop it\.)|:[0-9]+: *reboot\)|= reboot \]' || :)
 case $restarts in
     /fw/src/files/usr/lib/lw/reboot.sh:*:'    if ! reboot; then rm -f "$LW_LINK_RESTART"; fi') ;;
     *) lw_fail "restart commands in the notification code: $restarts" ;;
