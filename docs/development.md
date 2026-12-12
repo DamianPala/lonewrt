@@ -118,6 +118,11 @@ tools/tg-preview/run.sh --transcript chat.json     # a hand-written chat, for a 
 
 The transcript format and the options are in `tools/tg-preview/README.md`; `tools/tg-preview/test.sh` checks the scenario and the renderer without a browser.
 
+## Other pictures of the README
+
+`tools/sms-preview/run.sh` draws the SMS thread of `docs/img/sms-remote.png` from `tools/sms-preview/chat.json` (the router's own reply texts; `test.sh` checks their fixed words against the scripts) with `agent-browser`.
+`tests/luci-browser/shots-readme.sh OUTDIR` takes `luci-presence.png` and `luci-internet.png` of the real LuCI views with made-up data, in the harness of the look tests (it needs `agent-browser` and the rootfs of `./fetch-deps.sh`).
+
 ## The font of the bot's pictures
 
 The texts in the presence pictures are DejaVu Sans, pre-rendered into `src/files/usr/share/lw/presence/glyphs.txt` (SPEC R86f, D316); the router has no font engine and the image no font package.
