@@ -288,8 +288,15 @@ sc_status_text() {
     # R127d: a backup network in use carries the internet; the pings go through cellular only (R124a)
     if lw_link_backup_hex >/dev/null; then
         if lw_data_off; then
-            sc_fit "$NT_NAME: internet OK (backup Wi-Fi). 4G off by SMS." \
-                "Signal $_scq." "$_scb"
+            # R148g: do not claim 4G is off while wwan is still up; a pending setup under the hold
+            # stops at the QMI gate (R148b) and carries no data.
+            if [ "$(timeout 5 ifstatus wwan 2>/dev/null | jsonfilter -e '@.up' 2>/dev/null)" = true ]; then
+                sc_fit "$NT_NAME: internet OK (backup Wi-Fi). data off is set, but the link is still up." \
+                    "Signal $_scq." "$_scb"
+            else
+                sc_fit "$NT_NAME: internet OK (backup Wi-Fi). 4G off by SMS." \
+                    "Signal $_scq." "$_scb"
+            fi
             return 0
         fi
         # R131i: a network the owner chose, with 4G working, is a working internet with a note
@@ -302,8 +309,14 @@ sc_status_text() {
         return 0
     fi
     if lw_data_off; then
-        sc_fit "$NT_NAME: data off by SMS, send data on to turn internet back on." \
-            "Signal $_scq." "$_scb"
+        # R148g: do not claim data is off while wwan is still up (up only, as above).
+        if [ "$(timeout 5 ifstatus wwan 2>/dev/null | jsonfilter -e '@.up' 2>/dev/null)" = true ]; then
+            sc_fit "$NT_NAME: data off is set, but the link is still up." \
+                "Signal $_scq." "$_scb"
+        else
+            sc_fit "$NT_NAME: data off by SMS, send data on to turn internet back on." \
+                "Signal $_scq." "$_scb"
+        fi
         return 0
     fi
     _sco=0
