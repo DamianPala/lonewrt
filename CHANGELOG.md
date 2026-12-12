@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.1] - 2026-12-12
+
+### Added
+
+- When the modem stops answering for an hour, the router restarts itself, at most once a day. This also works while mobile data is off by SMS and after the link repair has given up on a used-up package, the two states in which nothing else would bring SMS control back
+- When the list of stored SMS cannot be read for 30 minutes while the modem answers, the router saves the stored messages raw to `/root/sms-archive/` and clears them, at most once in 6 hours, so one bad message cannot end SMS control and forwarding. With Telegram, the chat says so; a command sent in the last half hour did not run and has to be sent again. A list that cannot be read is now reported whatever the cause
+
+### Fixed
+
+- The modem's SMS store is cleaned within minutes of holding 40 messages, not only at 04:10, so a burst of long SMS cannot fill it and stop new SMS, commands included, from arriving
+- `reboot`, `sms`, `ussd` and `data on` by SMS are no longer refused as too old when the operator's SMS centre and the router disagree about daylight saving time: the age now also counts from the time zone the SMS carries
+- `data off` no longer answers "data off" while the mobile link stays up: it takes the link down again for up to 20 seconds and otherwise says the link is still up, and `status` says the same
+- One malformed SMS, or a sender name with a quote in it, can no longer make the router unable to read its stored SMS (`sms_tool` fix)
+
 ## [0.14.0] - 2026-12-11
 
 ### Added
@@ -301,6 +315,7 @@ First public release, experimental: it runs on one router in daily use.
 - Listed phone numbers can text `status` or `reboot` to the SIM, at most 5 restarts a day
 - Optional WireGuard tunnel for remote access, LuCI apps for the modem, the LTE bands and SMS, persistent logs, and the release version in `/etc/lw-build`
 
+[0.14.1]: https://github.com/DamianPala/lonewrt/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/DamianPala/lonewrt/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/DamianPala/lonewrt/compare/v0.12.3...v0.13.0
 [0.12.3]: https://github.com/DamianPala/lonewrt/compare/v0.12.2...v0.12.3
