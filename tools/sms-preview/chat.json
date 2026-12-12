@@ -1,0 +1,14 @@
+{
+  "title": "Home router",
+  "day": "Thu, 25 Feb",
+  "messages": [
+    {"from": "admin", "time": "08:02", "text": "status"},
+    {"from": "router", "time": "08:02", "text": "Home router: internet OK (4G+), signal good. On since 19 Feb 20:41. Balance 4.20 EUR (24 Feb)."},
+    {"from": "admin", "time": "08:05", "text": "ussd *111#"},
+    {"from": "router", "time": "08:06", "text": "Home router: Choose:\n1 Packages\n2 Top up\n3 My number\n4 Balance"},
+    {"from": "admin", "time": "08:08", "text": "ussd 4"},
+    {"from": "router", "time": "08:09", "text": "Home router: Your balance is 4.20 EUR.\nData left: 1.2 GB until 31 Mar. [end]\nNext time in one SMS: ussd *111# 4"},
+    {"from": "admin", "time": "08:14", "text": "data off"},
+    {"from": "router", "time": "08:14", "text": "Home router: data off. SMS, forward, sms and ussd still work. Send data on to turn internet back on."}
+  ]
+}

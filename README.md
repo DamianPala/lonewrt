@@ -16,10 +16,25 @@ For a router you cannot walk up to: a rental flat, a holiday home, a cabin, a sm
 
 - **A guest presses reset.** The settings live in the image, so the router comes back as you configured it, not as bare OpenWrt. Changes made later in LuCI go with the reset, and so do the logs and the SMS archive on the router.
 - **The modem hangs.** The router restarts the connection, then the whole router, waiting longer each time. It stops when a restart cannot help: a used-up data package or a SIM asking for its PIN. When LTE-only stays down it tries automatic backup mode so the tunnel and bot can reconnect. If that mode has working LTE, the router holds off on restarting and tries LTE-only every six hours.
+  Three more repairs need no one on site.
+  A modem that stops answering for an hour gets the whole router restarted, at most once a day.
+  The modem's SMS store is cleaned when it holds 40 messages, before it fills and stops new ones.
+  An SMS list the router cannot read is cleared by itself after half an hour.
 - **The data package expires and you learn it a week later.** Every SMS on the SIM is posted to your Telegram chat. An SMS that arrives during an outage is posted once the internet is back. With a preset for your operator the router also checks the balance once a week and warns you when it is low.
 - **Someone asks for the Wi-Fi password at 23:00.** You tap a button in Telegram and the bot posts the Wi-Fi name and password with a QR code that a phone camera scans to join. Other buttons give the link state, the connected devices, the newest SMS, the balance, a speed test (about 330 MB of your data), Presence (who was in the flat), Settings and a restart.
 - **The internet is down and so is the bot.** A healthchecks.io heartbeat tells you from the outside, and the router posts when it is back and how long it was gone.
-- **Telegram is not an option.** Phone numbers you list can text `status` or `reboot` to the SIM. Restarts are limited to 5 a day by default. With `SMS_REMOTE_SIM='1'`, those numbers can also read and send SMS, buy a package through the operator's USSD menu and turn mobile data off/on. There is no PIN: a forged admin number can spend the SIM's credit or add to its bill, so read [SMS control](docs/profile.md#sms-control) before enabling it.
+- **Telegram is not an option.** Phone numbers you list can text `status` or `reboot` to the SIM. Restarts are limited to 5 a day by default.
+  With `SMS_REMOTE_SIM='1'` the same numbers can also do this, with the internet gone:
+  - get the SMS the SIM receives on your phone, the last few or each new one (`forward last 3`, `forward on`);
+  - send one SMS from the SIM (`sms <number> <text>`);
+  - walk the operator's USSD menu to buy a package (`ussd *111#`, then `ussd 4`); the last reply gives the whole path as one SMS to send next season;
+  - turn mobile data off before a top-up, so new credit is not spent, and on after it (`data off`, `data on`).
+
+  There is no PIN: a forged admin number can spend the SIM's credit or add to its bill, so read [SMS control](docs/profile.md#sms-control) before enabling it.
+  A thread with the router (made-up data):
+
+  <img src="docs/img/sms-remote.png" width="300" alt="An SMS thread on a phone: status, a USSD menu with a balance reply and the line for repeating it in one SMS, and data off with its reply">
+
 - **You want to reach the router yourself.** Through a WireGuard tunnel to your own server, or through Tailscale with no server at all, you open its settings page and SSH from your laptop or phone. Optional, see [Remote access](#remote-access).
 
 ## Presence
@@ -27,6 +42,8 @@ For a router you cannot walk up to: a rental flat, a holiday home, a cabin, a sm
 With presence on, the router notes every 5 minutes which guest devices (phones, laptops and the like) and home devices (the TV and the like) are in the flat and whether they are in use. It keeps a year of it.
 You see a month calendar of the days someone was there, the last 12 months in one picture (the Year button), the stays with their nights, the hours of the last 30 days and one day with a row per device. Telegram shows it with the `🏠 Presence` button; the LuCI page Status > Presence shows it too and downloads the stays and hours as CSV.
 Two alerts, "Someone arrived" and "Flat empty again", can be turned on in Settings.
+
+<img src="docs/img/luci-presence.png" width="650" alt="LuCI, Status > Presence: the cards for now, this month and the last 12 months, the stays of the last 30 days and a calendar for each month with the days someone was there filled in (made-up data)">
 
 - **Off by default.** The generic image has presence off. Your profile sets it for the first start (`PRESENCE`), and LuCI's Status > Presence switch changes it afterwards. The bot cannot switch it.
 - **Languages.** The bot speaks English and Polish. Pick one in `⚙️ Settings`, which also switches the 2G backup alert and the two presence alerts.
@@ -109,6 +126,9 @@ Give a coding agent (Claude Code, Codex and others) the file [skills/lonewrt/SKI
 These are the hints that the password card carries when the build draws a password.
 A build on GitHub writes no card, because both passwords are the ones you put in your profile, so the hints are here, for you and for whoever gets the router.
 The router's own settings page is called LuCI.
+Its Status > Internet page shows the link, the signal, the last outage and the balance (made-up data):
+
+<img src="docs/img/luci-internet.png" width="650" alt="LuCI, Status > Internet: the connection is up on 4G+, with signal, ping, the last restart and the balance with a Check balance button">
 
 - **Wi-Fi.** The network name is `WIFI_SSID` of the profile and the password is `WIFI_KEY`. It is one network on both the 2.4 and the 5 GHz band.
 - **Opening LuCI.** Join the router's Wi-Fi or plug a cable into its LAN port, and open `https://` followed by the router's address (`LAN_IP` of the profile, `192.168.1.1` unless you changed it) in a browser. The user is `root`; the password is `ROOT_PASSWORD` of the profile, or the password behind `ROOT_PASSWORD_HASH` if you gave a hash.
